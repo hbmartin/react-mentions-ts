@@ -82,7 +82,7 @@ importers:
         version: 4.4.5(eslint-plugin-import-x@4.17.1(@typescript-eslint/utils@8.63.0(eslint@10.6.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.6.0(jiti@2.7.0)))(eslint@10.6.0(jiti@2.7.0))
       eslint-plugin-code-complete:
         specifier: ^1.5.0
-        version: 1.5.0(eslint@10.6.0(jiti@2.7.0))
+        version: 1.6.1(eslint@10.6.0(jiti@2.7.0))
       eslint-plugin-import-x:
         specifier: ^4.17.1
         version: 4.17.1(@typescript-eslint/utils@8.63.0(eslint@10.6.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.6.0(jiti@2.7.0))
@@ -2647,8 +2647,8 @@ packages:
       '@eslint/json':
         optional: true
 
-  eslint-plugin-code-complete@1.5.0:
-    resolution: {integrity: sha512-prWhEma2Kegk/jgyckN1jzhKys2sNzstdO5Ii5w/7c1OQFgFkIYq7Sdxz7VQHLptI8U6PzXxJs6IoBXnUFiuzA==}
+  eslint-plugin-code-complete@1.6.1:
+    resolution: {integrity: sha512-MZSmkZPCGx28XrFax6+cgWtkUS1cq9ah/k2uKz931CHBlJzgPSHKc5kfBYz7ejf9PLg9wYqa9JbekypJWhyDvA==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       eslint: '>=9.0.0'
@@ -5241,7 +5241,7 @@ snapshots:
   '@emnapi/core@1.10.0':
     dependencies:
       '@emnapi/wasi-threads': 1.2.1
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@emnapi/core@1.11.2':
@@ -5263,7 +5263,7 @@ snapshots:
 
   '@emnapi/wasi-threads@1.2.1':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@emnapi/wasi-threads@1.2.2':
@@ -6038,7 +6038,7 @@ snapshots:
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@tybys/wasm-util@0.10.5':
@@ -7135,10 +7135,10 @@ snapshots:
       esquery: 1.7.0
       jsonc-eslint-parser: 3.1.0
 
-  eslint-plugin-code-complete@1.5.0(eslint@10.6.0(jiti@2.7.0)):
+  eslint-plugin-code-complete@1.6.1(eslint@10.6.0(jiti@2.7.0)):
     dependencies:
       eslint: 10.6.0(jiti@2.7.0)
-      tslib: 2.8.1
+      tslib: 2.9.1
 
   eslint-plugin-import-x@4.17.1(@typescript-eslint/utils@8.63.0(eslint@10.6.0(jiti@2.7.0))(typescript@6.0.3))(eslint@10.6.0(jiti@2.7.0)):
     dependencies:
@@ -9112,8 +9112,7 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tslib@2.9.1:
-    optional: true
+  tslib@2.9.1: {}
 
   tunnel@0.0.6: {}
 
