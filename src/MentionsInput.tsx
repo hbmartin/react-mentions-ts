@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
+import { findStoredAsShownMentionAround } from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -104,7 +105,15 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
 
-  const isInlineAutocomplete = suggestionsDisplay === 'inline'
+  // Inside a mention stored as shown (`@al|ice`) an inline hint would be drawn over the rest
+  // of it, so there the suggestions show as a list, picked with the keyboard as usual.
+  const isInlineAutocomplete =
+    suggestionsDisplay === 'inline' &&
+    !(
+      isNumber(state.selectionStart) &&
+      state.selectionStart === state.selectionEnd &&
+      findStoredAsShownMentionAround(currentSnapshot, state.selectionStart) !== undefined
+    )
 
   const suggestionsQuery = useSuggestionsQuery<Extra>({
     props,
@@ -114,8 +123,6 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     mentionChildren,
     getMentionChildren,
     getCurrentConfig,
-    currentSnapshot,
-    getCurrentSnapshot,
     isInlineAutocomplete,
   })
   const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null

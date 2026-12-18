@@ -29,6 +29,7 @@ import type {
   MentionsInputProps,
   MentionSearchContext,
   MentionSerializer,
+  QueryInfo,
 } from '../src/types'
 
 const data = [
@@ -114,8 +115,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       mentionChildren,
       getMentionChildren,
       getCurrentConfig,
-      currentSnapshot,
-      getCurrentSnapshot,
       isInlineAutocomplete,
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
@@ -1047,13 +1046,128 @@ describe('MentionsInput', () => {
       expect(onRemove).not.toHaveBeenCalled()
     })
 
-    it('hides the inline hint while the caret is inside a mention', async () => {
+    it('shows the list instead of an inline hint while the caret is inside a mention', async () => {
+      const onMentionsChange = vi.fn()
       render(
         <PlainTextInput
           initialValue="hi @alice"
-          onMentionsChange={vi.fn()}
+          onMentionsChange={onMentionsChange}
           suggestionsDisplay="inline"
         />
+      )
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(9, 9)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(document.querySelector('[data-slot="inline-suggestion"]')).not.toBeNull()
+      })
+      expect(screen.queryByRole('listbox', { hidden: true })).toBeNull()
+      expect(textarea).toHaveAttribute('aria-autocomplete', 'inline')
+
+      // A hint at `@al|ice` would cover `ice`, so the list opens there instead.
+      textarea.setSelectionRange(6, 6)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+      })
+      expect(document.querySelector('[data-slot="inline-suggestion"]')).toBeNull()
+      expect(textarea).toHaveAttribute('aria-autocomplete', 'list')
+
+      fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+      await waitFor(() => {
+        expect(textarea.value).toBe('hi @alan')
+      })
+      expect(getLastMentionsChange(onMentionsChange).trigger.type).toBe('mention-add')
+    })
+
+    it("keeps the rest of a handle when another trigger's pick ends inside it", async () => {
+      const onMentionsChange = vi.fn()
+      const Input = () => {
+        const [value, setValue] = React.useState('#topic @alice')
+        return (
+          <MentionsInput
+            value={value}
+            onMentionsChange={(change) => {
+              onMentionsChange(change)
+              setValue(change.value)
+            }}
+          >
+            <Mention
+              trigger={/(#([^#]*))$/}
+              data={() => [{ id: 't', display: 'Topic' }]}
+              markup="#[__display__](__id__)"
+            />
+            <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+          </MentionsInput>
+        )
+      }
+      render(<Input />)
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      // `#topic @al|ice`: the # query `topic @al` ends inside `@alice`, which isn't its own.
+      textarea.setSelectionRange(10, 10)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true })[0]).toHaveTextContent('Topic')
+      })
+      fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('#[Topic](t)ice')
+      })
+      expect(textarea.selectionStart).toBe('Topic'.length)
+    })
+
+    it('reports nothing for a pick that would not read back as a mention', () => {
+      const onMentionsChange = vi.fn()
+      const onAdd = vi.fn()
+      const ref = React.createRef<MentionsInputHandle>()
+      render(
+        <MentionsInputInternalsHarness
+          ref={ref}
+          value="#[Topic](42)@al hi @alice@bob"
+          onMentionsChange={onMentionsChange}
+        >
+          <Mention trigger="#" data={[]} markup="#[__display__](__id__)" />
+          <Mention
+            trigger={/(@([a-z]*))$/}
+            data={plainTextData}
+            markup={createPlainTextSerializer('@', { idPattern: /[a-z@]+/ })}
+            onAdd={onAdd}
+          />
+        </MentionsInputInternalsHarness>
+      )
+      const instance = ref.current as unknown as {
+        addMention: (suggestion: { id: string; display: string }, queryInfo: QueryInfo) => void
+      }
+
+      act(() => {
+        // `Topic@al`: plain text right after a markup mention reads back as text.
+        instance.addMention(
+          { id: 'alice', display: 'Alice' },
+          { childIndex: 1, query: 'al', querySequenceStart: 5, querySequenceEnd: 8 }
+        )
+        // `hi @alice@b|ob`: a query that starts inside a handle would merge into it.
+        instance.addMention(
+          { id: 'alan', display: 'Alan' },
+          { childIndex: 1, query: 'b', querySequenceStart: 18, querySequenceEnd: 20 }
+        )
+      })
+
+      expect(onMentionsChange).not.toHaveBeenCalled()
+      expect(onAdd).not.toHaveBeenCalled()
+      expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Topic@al hi @alice@bob')
+    })
+
+    it('reports a plain-text mention as selected while the caret is inside it', async () => {
+      const onMentionSelectionChange = vi.fn()
+      render(
+        <MentionsInput value="hi @alice" onMentionSelectionChange={onMentionSelectionChange}>
+          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+        </MentionsInput>
       )
 
       const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -1061,14 +1175,11 @@ describe('MentionsInput', () => {
       textarea.setSelectionRange(6, 6)
       fireEvent.select(textarea)
 
-      // The query runs (the hint would offer Alan), but no hint is drawn over `ice`.
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(document.querySelector('[data-slot="inline-suggestion"]')).toBeNull()
-
-      textarea.setSelectionRange(9, 9)
-      fireEvent.select(textarea)
       await waitFor(() => {
-        expect(document.querySelector('[data-slot="inline-suggestion"]')).not.toBeNull()
+        expect(onMentionSelectionChange).toHaveBeenLastCalledWith(
+          [expect.objectContaining({ id: 'alice', selection: 'inside' })],
+          expect.anything()
+        )
       })
     })
 

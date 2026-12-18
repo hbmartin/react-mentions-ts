@@ -516,11 +516,17 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 
 A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`.
 
-Mentions stored this way are edited as ordinary text:
+Mentions stored this way are edited as ordinary text; see [Mentions stored as shown](#mentions-stored-as-shown).
 
-- The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention.
-- Changing or deleting one reports `trigger.type: 'input'` to `onMentionsChange` and does not call `onRemove`; read the current mentions from `mentions`. Picking a suggestion still reports `'mention-add'` and calls `onAdd`.
-- Suggestions open when the text before the caret matches the `Mention`'s `trigger`, which for a string trigger means after white space or at the start, as for any mention. Editing `(@alice)` in place suggests nothing; pass a `RegExp` trigger to change that. They also open only where a mention can start, so not right after another mention (`Topic@al`, stored as `#[Topic](42)@al`).
+Suggestions open when the text before the caret matches the `Mention`'s `trigger`, which for a string trigger means after white space or at the start, as for any mention. Editing `(@alice)` in place suggests nothing; pass a `RegExp` trigger to change that. They also open only where a mention can start, so not right after another mention (`Topic@al`, stored as `#[Topic](42)@al`).
+
+### Mentions stored as shown
+
+A mention whose stored text is exactly what the input shows, such as a plain-text `@alice`, is edited as ordinary text. This applies to any serializer that stores a mention as shown, including `createMarkupSerializer('@__id__')` with a `displayTransform` that puts the `@` back:
+
+- The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention. With `suggestionsDisplay="inline"`, the caret inside one shows the suggestions list rather than a hint, which would cover the rest of the mention.
+- Changing or deleting one reports `trigger.type: 'input'` to `onMentionsChange` and does not call `onRemove`; read the current mentions from `mentions`. Picking a suggestion still reports `'mention-add'` and calls `onAdd`. A serializer that needs `onRemove` for every deletion should store hidden markup around the display, as `@[__display__](__id__)` does.
+- While the caret is inside one, the highlighter draws it as plain text, so its classes and `data-mention-selection` are not applied until the caret leaves. `onMentionSelectionChange` still reports it as `inside`.
 
 ### `MentionSerializer` Interface
 
@@ -677,6 +683,8 @@ Every rendered mention exposes a `data-mention-selection` attribute whenever the
 ```
 
 A mention sits behind the input's own text, so its padding, font and text color are structural styles that always match the input: classes for them have no effect. Style mentions with backgrounds, border radius, rings, outlines and shadows.
+
+A [mention stored as shown](#mentions-stored-as-shown), such as a plain-text `@alice`, is drawn as plain text while the caret is inside it, so it has no `data-mention-selection=inside` state; `onMentionSelectionChange` still reports it.
 
 See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) for a complete example that combines styling with the `onMentionSelectionChange` callback.
 

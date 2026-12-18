@@ -1,8 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findStoredAsShownMentionAround } from './MentionsInputDerived'
 import {
   getDataProvider,
   getFocusedSuggestionEntryForMentionChildren,
@@ -59,21 +57,8 @@ interface UseSuggestionsQueryArgs<Extra extends Record<string, unknown>> {
   mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
   getMentionChildren: () => React.ReactElement<MentionComponentProps<Extra>>[]
   getCurrentConfig: () => PreparedConfig<Extra>
-  currentSnapshot: MentionValueSnapshot<Extra>
-  getCurrentSnapshot: () => MentionValueSnapshot<Extra>
   isInlineAutocomplete: boolean
 }
-
-// Ghost text drawn inside a mention stored as shown (`@al|ice`) would cover the rest of
-// it, so the inline hint is left out there; the suggestions list still opens.
-const withoutHintInsideMention = <Extra extends Record<string, unknown>>(
-  details: InlineSuggestionDetails<Extra> | null,
-  snapshot: MentionValueSnapshot<Extra>
-): InlineSuggestionDetails<Extra> | null =>
-  details !== null &&
-  findStoredAsShownMentionAround(snapshot, details.queryInfo.querySequenceEnd) !== undefined
-    ? null
-    : details
 
 type PreparedConfig<Extra extends Record<string, unknown>> = ReadonlyArray<
   PreparedMentionChildConfig<Extra>
@@ -536,13 +521,10 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
 
   const getInlineSuggestionDetails = useEventCallback((): InlineSuggestionDetails<Extra> | null =>
     argsRef.current.isInlineAutocomplete
-      ? withoutHintInsideMention(
-          getInlineSuggestionDetailsForMentionChildren<Extra>(
-            argsRef.current.getMentionChildren(),
-            argsRef.current.stateRef.current.suggestions,
-            argsRef.current.stateRef.current.focusIndex
-          ),
-          argsRef.current.getCurrentSnapshot()
+      ? getInlineSuggestionDetailsForMentionChildren<Extra>(
+          argsRef.current.getMentionChildren(),
+          argsRef.current.stateRef.current.suggestions,
+          argsRef.current.stateRef.current.focusIndex
         )
       : null
   )
@@ -579,13 +561,10 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   )
 
   const inlineSuggestionDetails = args.isInlineAutocomplete
-    ? withoutHintInsideMention(
-        getInlineSuggestionDetailsForMentionChildren<Extra>(
-          args.mentionChildren,
-          args.state.suggestions,
-          args.state.focusIndex
-        ),
-        args.currentSnapshot
+    ? getInlineSuggestionDetailsForMentionChildren<Extra>(
+        args.mentionChildren,
+        args.state.suggestions,
+        args.state.focusIndex
       )
     : null
   const suggestionsStatusContent = getSuggestionsStatusContentForMentionChildren<Extra>(

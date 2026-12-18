@@ -14,7 +14,7 @@ import {
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findStoredAsShownMentionAround } from './MentionsInputDerived'
+import { findReplacedMention } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -564,10 +564,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const addMention = useEventCallback(
-    (
-      suggestion: SuggestionDataItem<Extra>,
-      { childIndex, querySequenceStart, querySequenceEnd }: QueryInfo
-    ): void => {
+    (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): void => {
+      const { childIndex, querySequenceStart, querySequenceEnd } = queryInfo
       const {
         props,
         inputElementRef,
@@ -591,49 +589,45 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       } = childConfig
 
       const start = mapPlainTextIndex(value, config, querySequenceStart, 'START') as number
-      // Picking with the caret inside a mention stored as shown (`@al|ice`) replaces the
-      // whole mention, not only the part before the caret.
-      const surroundingMention = findStoredAsShownMentionAround(previousSnapshot, querySequenceEnd)
+      // Picking with the caret inside the child's own mention stored as shown (`@al|ice`)
+      // replaces the whole mention, not only the part before the caret.
+      const replacedMention = findReplacedMention(previousSnapshot, queryInfo)
       const replacedEnd =
-        surroundingMention === undefined
+        replacedMention === undefined
           ? querySequenceEnd
-          : surroundingMention.plainTextIndex + surroundingMention.display.length
+          : replacedMention.plainTextIndex + replacedMention.display.length
       const end = start + replacedEnd - querySequenceStart
 
       const mentionDisplay = display
       const mentionMarkup = serializer.insert({ id, display: mentionDisplay })
       const insert = appendSpaceOnAdd ? `${mentionMarkup} ` : mentionMarkup
       const newValue = spliceString(value, start, end, insert)
+      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
 
       inputElementRef.current?.focus()
 
-      // The input shows what the serializer reads back from the value, which for a markup
-      // without __display__ (or plain text) is not the suggestion's display.
-      const insertedMention = serializer
-        .findAll(mentionMarkup)
-        .find((match) => match.index === 0 && match.markup === mentionMarkup)
-      let displayValue =
-        insertedMention === undefined
-          ? childConfig.displayTransform(id, mentionDisplay)
-          : childConfig.displayTransform(
-              insertedMention.id,
-              insertedMention.display ?? insertedMention.id
-            )
-      if (appendSpaceOnAdd) {
-        displayValue += ' '
+      // A pick that doesn't read back as this child's mention where it was inserted, such as
+      // plain text right after another mention (`#[Topic](42)@alice`), changes nothing.
+      if (
+        !nextMentions.mentions.some(
+          (mention) => mention.index === start && mention.childIndex === childIndex
+        )
+      ) {
+        clearSuggestions()
+        return
       }
-      const newCaretPosition = querySequenceStart + displayValue.length
+
+      // The caret goes after what the input shows for the inserted text, which for a markup
+      // without __display__ (or plain text) is not the suggestion's display.
+      const newCaretPosition =
+        replacedEnd + nextMentions.plainText.length - previousSnapshot.plainText.length
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,
         pendingSelectionUpdate: true,
       })
 
-      const nextSnapshot = cacheSnapshot(
-        newValue,
-        config,
-        getMentionsAndPlainText<Extra>(newValue, config)
-      )
+      const nextSnapshot = cacheSnapshot(newValue, config, nextMentions)
       lastPickRef.current = { plainText: nextSnapshot.plainText, caret: newCaretPosition }
 
       executeOnChange(
