@@ -1,5 +1,5 @@
 import createMarkupSerializer from './createMarkupSerializer'
-import { getSerializerIdentity } from './serializerTraits'
+import { getSerializerTemplate } from './serializerTraits'
 
 describe('createMarkupSerializer', () => {
   it('inserts markup using the provided template', () => {
@@ -216,24 +216,23 @@ describe('createMarkupSerializer', () => {
       ])
     })
 
-    it('keeps the template as its id and the patterns in its identity', () => {
+    it('puts its patterns in its id and keeps its template readable', () => {
       const plain = createMarkupSerializer('@[__display__](__id__)')
       const digits = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[0-9]+/ })
       const letters = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[a-z]+/ })
       const displays = createMarkupSerializer('@[__display__](__id__)', {
         displayPattern: /[0-9]+/,
       })
+      const serializers = [plain, digits, letters, displays]
 
-      // The id tells Mentions that share a template apart in a stored value, as in 6.0.
-      expect(new Set([plain.id, digits.id, letters.id, displays.id])).toEqual(
-        new Set(['@[__display__](__id__)'])
-      )
-      expect(getSerializerIdentity(plain)).toBe('@[__display__](__id__)')
+      expect(plain.id).toBe('@[__display__](__id__)')
+      expect(new Set(serializers.map(({ id }) => id)).size).toBe(4)
+      // A wrapped serializer keeps both, since they are read from the id.
       expect(
-        new Set(
-          [plain, digits, letters, displays].map((serializer) => getSerializerIdentity(serializer))
-        ).size
-      ).toBe(4)
+        [...serializers, { ...digits, insert: digits.insert }].map((serializer) =>
+          getSerializerTemplate(serializer)
+        )
+      ).toEqual(Array.from({ length: 5 }, () => '@[__display__](__id__)'))
     })
 
     it('finds no mention where a pattern captures nothing', () => {

@@ -1,7 +1,7 @@
 # React Mentions TS
 
 [![npm version](https://badge.fury.io/js/react-mentions-ts.svg)](https://www.npmjs.com/package/react-mentions-ts)
-[![codecov](https://codecov.io/gh/hbmartin/react-mentions-ts/graph/badge.svg?token=Po1nDYEr5f)](https://codecov.io/gh/hbmartin/react-mentions-ts)
+[![Coverage Status](https://coveralls.io/repos/github/hbmartin/react-mentions-ts/badge.svg?branch=master)](https://coveralls.io/github/hbmartin/react-mentions-ts?branch=master)
 [![npm bundle size](https://img.shields.io/bundlephobia/minzip/react-mentions-ts)](https://bundlephobia.com/package/react-mentions-ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-blue?logo=react)](https://reactjs.org/)
@@ -514,7 +514,7 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 <Mention trigger="@" data={searchUsers} markup={usernames} />
 ```
 
-A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`.
+A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`. Picking a suggestion with such an id changes nothing, and the error goes to `reportError` (the console, and `window.onerror`).
 
 Mentions stored this way are edited as ordinary text; see [Mentions stored as shown](#mentions-stored-as-shown).
 
@@ -547,7 +547,7 @@ interface MentionSerializerMatch {
 }
 ```
 
-- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children)
+- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children). The library's own serializers put their template and patterns in it, so keep it when wrapping one, as in `{ ...serializer, insert }`.
 - **`insert`** — given a mention's `id` and `display`, returns the markup string to splice into the value
 - **`findAll`** — scans a value string and returns every mention match with its position and extracted fields
 
@@ -690,7 +690,7 @@ See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) f
 
 ### Inline Autocomplete Styling
 
-When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key.
+When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key. While the caret is inside a [mention stored as shown](#mentions-stored-as-shown), such as a plain-text `@alice`, a hint would cover the rest of it, so the suggestions list opens there instead, with the list's keys.
 
 ```tsx
 <MentionsInput
@@ -717,7 +717,7 @@ See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentio
 
 `MentionsInput` implements the [WAI-ARIA editable combobox with list autocomplete pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/):
 
-- The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
+- The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`, except while the caret is inside a mention stored as shown, where the list opens instead), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
 - The open suggestions overlay is a `role="listbox"` (labeled via `a11ySuggestionsListLabel`) whose focused `role="option"` is referenced by `aria-activedescendant`, so focus never leaves the input while navigating with the arrow keys.
 - Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`.
 - Remember to give the input an accessible name — pass `aria-label` or associate a `<label>` yourself.

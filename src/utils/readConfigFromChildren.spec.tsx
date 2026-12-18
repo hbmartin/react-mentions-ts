@@ -169,6 +169,31 @@ describe('readConfigFromChildren', () => {
       ])
     })
 
+    it('reads two patterned serializers on one template apart', () => {
+      const users = createMarkupSerializer('@[__display__](__id__)', { idPattern: /user-\d+/ })
+      const teams = createMarkupSerializer('@[__display__](__id__)', { idPattern: /team-\d+/ })
+      const children = [
+        <Mention key="1" trigger="@" markup={users} data={[]} />,
+        // Wrapped by the app: the template is still read from the id.
+        <Mention key="2" trigger="@" markup={{ ...teams, insert: teams.insert }} data={[]} />,
+        <Mention key="3" trigger="@" data={[]} />,
+      ]
+
+      const config = readConfigFromChildren(children)
+      const { mentions } = getMentionsAndPlainText(
+        '@[Ada](user-1) @[Ops](team-2) @[Bob](bob)|0',
+        config
+      )
+
+      expect(new Set(config.map(({ serializer }) => serializer.id)).size).toBe(3)
+      expect(config[2].serializer.id).toBe('@[__display__](__id__)|0')
+      expect(mentions.map(({ childIndex, id }) => [childIndex, id])).toEqual([
+        [0, 'user-1'],
+        [1, 'team-2'],
+        [2, 'bob'],
+      ])
+    })
+
     it('should maintain existing behavior when custom markup is provided', () => {
       const customMarkup = '@[__display__](custom:__id__)'
       const children = [<Mention key="1" trigger="@" markup={customMarkup} data={[]} />]

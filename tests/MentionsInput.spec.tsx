@@ -1162,6 +1162,154 @@ describe('MentionsInput', () => {
       expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Topic@al hi @alice@bob')
     })
 
+    const PickInput = ({
+      initialValue,
+      onMentionsChange,
+      children,
+    }: {
+      initialValue: string
+      onMentionsChange: (change: MentionsInputChangeEvent) => void
+      children: React.ReactNode
+    }) => {
+      const [value, setValue] = React.useState(initialValue)
+      return (
+        <MentionsInput
+          value={value}
+          onMentionsChange={(change) => {
+            onMentionsChange(change)
+            setValue(change.value)
+          }}
+        >
+          {children}
+        </MentionsInput>
+      )
+    }
+
+    const pickFirstAt = async (caret: number): Promise<HTMLTextAreaElement> => {
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(caret, caret)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+      })
+      fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+      return textarea
+    }
+
+    it('changes nothing for a pick that would run into the next word', async () => {
+      const onMentionsChange = vi.fn()
+      const onAdd = vi.fn()
+      render(
+        <PickInput initialValue="#topic @alice" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger={/(#([^#]*))$/}
+            data={() => [{ id: 'news', display: 'News' }]}
+            markup={createPlainTextSerializer('#')}
+            onAdd={onAdd}
+          />
+          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+        </PickInput>
+      )
+
+      // `#news` + `ice` would read back as `#newsice`.
+      const textarea = await pickFirstAt(10)
+      await waitFor(() => {
+        expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
+      })
+      expect(textarea.value).toBe('#topic @alice')
+      expect(onMentionsChange).not.toHaveBeenCalled()
+      expect(onAdd).not.toHaveBeenCalled()
+    })
+
+    it('reports an id the serializer refuses instead of throwing', async () => {
+      const onMentionsChange = vi.fn()
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        render(
+          <PickInput initialValue="hi @a" onMentionsChange={onMentionsChange}>
+            <Mention
+              trigger="@"
+              data={() => [{ id: 'a-b', display: 'A-B' }]}
+              markup={createPlainTextSerializer('@', { idPattern: /a|a-b/ })}
+            />
+          </PickInput>
+        )
+
+        const textarea = await pickFirstAt(5)
+        await waitFor(() => {
+          expect(reportError).toHaveBeenCalledWith(expect.any(TypeError))
+        })
+        expect(textarea.value).toBe('hi @a')
+        expect(onMentionsChange).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('accepts a custom insert that puts text before the mention', async () => {
+      const onMentionsChange = vi.fn()
+      const base = createMarkupSerializer('@[__display__](__id__)')
+      render(
+        <PickInput initialValue="hi @" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[{ id: 'a', display: 'A' }]}
+            markup={{ ...base, insert: (mention) => ` ${base.insert(mention)}` }}
+          />
+        </PickInput>
+      )
+
+      const textarea = await pickFirstAt(4)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('hi  @[A](a)')
+      })
+      expect(textarea.selectionStart).toBe('hi  A'.length)
+    })
+
+    it.each([
+      [
+        'a space that makes the next word a mention',
+        '@a#bob',
+        2,
+        '@[Ada](ada) #bob',
+        'Ada '.length,
+      ],
+      ['a pick that ends the next mention', '#t @alice', 3, '#[Topic](topic)@alice', 5],
+    ])(
+      'puts the caret after the inserted mention, with %s',
+      async (_name, initialValue, caret, expectedValue, expectedCaret) => {
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput initialValue={initialValue} onMentionsChange={onMentionsChange}>
+            <Mention
+              trigger="@"
+              data={[{ id: 'ada', display: 'Ada' }]}
+              appendSpaceOnAdd={initialValue.startsWith('@')}
+            />
+            <Mention
+              trigger={/(#([^#]*))$/}
+              data={() => [{ id: 'topic', display: 'Topic' }]}
+              markup="#[__display__](__id__)"
+            />
+            <Mention
+              trigger="@"
+              data={[]}
+              markup={createPlainTextSerializer(initialValue.startsWith('@') ? '#' : '@')}
+              displayTransform={(id) => (id === 'bob' ? 'B' : String(id))}
+            />
+          </PickInput>
+        )
+
+        const textarea = await pickFirstAt(caret)
+        await waitFor(() => {
+          expect(getLastMentionsChange(onMentionsChange).value).toBe(expectedValue)
+        })
+        expect(textarea.selectionStart).toBe(expectedCaret)
+      }
+    )
+
     it('reports a plain-text mention as selected while the caret is inside it', async () => {
       const onMentionSelectionChange = vi.fn()
       render(
@@ -1183,7 +1331,16 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('reads the value again when idPattern changes', () => {
+    it.each([
+      ['as generated', (serializer: MentionSerializer) => serializer],
+      [
+        'wrapped by the app',
+        (serializer: MentionSerializer): MentionSerializer => ({
+          ...serializer,
+          insert: (mention) => serializer.insert(mention),
+        }),
+      ],
+    ])('reads the value again when idPattern changes, %s', (_name, wrap) => {
       const Switcher = ({ idPattern }: { idPattern: RegExp }) => {
         const [value, setValue] = React.useState('hi @[Ada](user42)')
 
@@ -1192,7 +1349,7 @@ describe('MentionsInput', () => {
             <Mention
               trigger="@"
               data={plainTextData}
-              markup={createMarkupSerializer('@[__display__](__id__)', { idPattern })}
+              markup={wrap(createMarkupSerializer('@[__display__](__id__)', { idPattern }))}
             />
           </MentionsInput>
         )

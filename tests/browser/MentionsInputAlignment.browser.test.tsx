@@ -80,10 +80,11 @@ interface FixtureProps {
    * highlighter must follow it through the layout pass; `bare` loads no stylesheet at all.
    */
   readonly styling?: 'both' | 'input' | 'bare'
-  readonly suggestionsPortalHost?: null
+  readonly suggestionsPortalHost?: Element | null
   readonly inputClassName?: string
   readonly anchorMode?: 'caret' | 'left'
   readonly rootStyle?: React.CSSProperties
+  readonly suggestionsPlacement?: 'above' | 'below' | 'auto'
 }
 
 // Box-model properties stay class-level by design, so the input-only variant leaves width to
@@ -99,6 +100,7 @@ function AlignmentFixture({
   inputClassName = 'scenario-typography',
   anchorMode,
   rootStyle,
+  suggestionsPlacement,
 }: FixtureProps) {
   const [value, setValue] = useState(initialValue)
   const scenarioCss = styling === 'input' ? withoutWidth(typographyCss) : typographyCss
@@ -123,6 +125,7 @@ function AlignmentFixture({
         suggestionsPortalHost={suggestionsPortalHost}
         anchorMode={anchorMode}
         style={rootStyle}
+        suggestionsPlacement={suggestionsPlacement}
       >
         <Mention trigger="@" data={users} />
       </MentionsInput>
@@ -591,6 +594,107 @@ describe('highlighter box follows the input box', () => {
         .toBeLessThanOrEqual(1)
     }
   )
+
+  const getCaretAndTextBefore = () => {
+    const caret = document.querySelector('[data-mentions-caret]')
+    const textBeforeCaret = caret?.previousElementSibling
+    if (!caret || !textBeforeCaret) {
+      throw new Error('Expected the caret marker and the text before it')
+    }
+    return {
+      caret: caret.getBoundingClientRect(),
+      textBefore: textBeforeCaret.getBoundingClientRect(),
+    }
+  }
+
+  it.each([
+    ['in a portal', undefined],
+    ['inside the input', null],
+  ] as const)('opens a list as wide as a narrow input at its caret %s', async (_name, host) => {
+    await renderBrowser(
+      <div style={{ width: 900 }}>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; max-width: 240px; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+          suggestionsPortalHost={host}
+        />
+      </div>
+    )
+
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    const list = await openList()
+
+    expect(input.getBoundingClientRect().width).toBe(240)
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().width - 240))
+      .toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left)
+    ).toBeLessThanOrEqual(1)
+  })
+
+  const ScaledFixture = ({
+    portalIntoScaledHost,
+    suggestionsPlacement,
+  }: {
+    readonly portalIntoScaledHost: boolean
+    readonly suggestionsPlacement?: 'above'
+  }) => {
+    const [host, setHost] = useState<HTMLDivElement | null>(null)
+    return (
+      <div
+        ref={setHost}
+        style={{ transform: 'scale(2)', transformOrigin: '0 0', width: 120, marginTop: 300 }}
+      >
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+          suggestionsPortalHost={portalIntoScaledHost ? host : undefined}
+          suggestionsPlacement={suggestionsPlacement}
+        />
+      </div>
+    )
+  }
+
+  it('opens a list portaled into a scaled ancestor at the caret', async () => {
+    await renderBrowser(<ScaledFixture portalIntoScaledHost />)
+
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    const list = await openList()
+
+    // Portaled into the host, which the fixture renders inside, not into the input's root.
+    expect(list.closest('[data-slot="root"]')).toBeNull()
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
+      .toBeLessThanOrEqual(2)
+    expect(
+      Math.abs(list.getBoundingClientRect().top - getCaretAndTextBefore().textBefore.bottom)
+    ).toBeLessThanOrEqual(2)
+  })
+
+  it('ends a list above a scaled caret one scaled font size above its text', async () => {
+    await renderBrowser(<ScaledFixture portalIntoScaledHost={false} suggestionsPlacement="above" />)
+
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    const list = await openList()
+
+    // The caret is 16px tall, 32px on screen.
+    await expect
+      .poll(() =>
+        Math.abs(
+          list.getBoundingClientRect().bottom - (getCaretAndTextBefore().textBefore.bottom - 32)
+        )
+      )
+      .toBeLessThanOrEqual(2)
+  })
 })
 
 describe('highlighter alignment in single-line mode', () => {

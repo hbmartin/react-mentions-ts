@@ -303,6 +303,78 @@ export const getComputedStyleLengthProp = (forElement: Element, propertyName: st
 const getScale = (rectSize: number, offsetSize: number): number =>
   rectSize > 0 && offsetSize > 0 && Math.abs(rectSize - offsetSize) >= 1 ? rectSize / offsetSize : 1
 
+/** The pixels the list is positioned in: where its origin is on screen, and their size. */
+interface CoordinateSpace {
+  readonly left: number
+  readonly top: number
+  readonly scaleX: number
+  readonly scaleY: number
+  /** The padding edge, less the scroll: where offset 0 is within the element. */
+  readonly originX: number
+  readonly originY: number
+}
+
+const VIEWPORT_SPACE: CoordinateSpace = {
+  left: 0,
+  top: 0,
+  scaleX: 1,
+  scaleY: 1,
+  originX: 0,
+  originY: 0,
+}
+
+const getElementSpace = (element: Element): CoordinateSpace => {
+  const rect = element.getBoundingClientRect()
+  return {
+    left: rect.left,
+    top: rect.top,
+    scaleX: getScale(rect.width, (element as HTMLElement).offsetWidth),
+    scaleY: getScale(rect.height, (element as HTMLElement).offsetHeight),
+    originX: element.clientLeft - element.scrollLeft,
+    originY: element.clientTop - element.scrollTop,
+  }
+}
+
+const TRANSFORM_PROPERTIES = ['transform', 'translate', 'scale', 'rotate', 'perspective'] as const
+const FILTER_PROPERTIES = ['filter', 'backdropFilter'] as const
+const CONTAINING_WILL_CHANGE = /transform|translate|scale|rotate|perspective|filter/
+const CONTAINING_CONTAIN = /paint|layout|strict|content/
+
+const isActiveStyle = (value: string | undefined): boolean =>
+  value !== undefined && value !== '' && value !== 'none' && value !== 'normal'
+
+let isWebKit: boolean | undefined
+
+// Whether a `position: fixed` descendant is placed in this element instead of the viewport.
+// WebKit does not do so for filters.
+const establishesFixedContainingBlock = (element: Element): boolean => {
+  const view = element.ownerDocument.defaultView
+  if (typeof view?.getComputedStyle !== 'function') {
+    return false
+  }
+  const style = view.getComputedStyle(element)
+  const cssApi = (view as { CSS?: { supports?: (property: string, value: string) => boolean } }).CSS
+  isWebKit ??= cssApi?.supports?.('-webkit-backdrop-filter', 'none') === true
+  return (
+    TRANSFORM_PROPERTIES.some((property) => isActiveStyle(style[property])) ||
+    (!isWebKit && FILTER_PROPERTIES.some((property) => isActiveStyle(style[property]))) ||
+    isActiveStyle(style.containerType) ||
+    CONTAINING_WILL_CHANGE.test(style.willChange) ||
+    CONTAINING_CONTAIN.test(style.contain)
+  )
+}
+
+// A portaled list is fixed: placed in the viewport, unless the host or an ancestor of it
+// contains fixed elements, as a transformed one does.
+const getPortalSpace = (host: Element): CoordinateSpace => {
+  for (let element: Element | null = host; element !== null; element = element.parentElement) {
+    if (establishesFixedContainingBlock(element)) {
+      return getElementSpace(element)
+    }
+  }
+  return VIEWPORT_SPACE
+}
+
 export const calculateSuggestionsPosition = ({
   caretPosition,
   suggestionsPlacement,
@@ -319,54 +391,67 @@ export const calculateSuggestionsPosition = ({
   const anchorToLeft = anchorMode === 'left'
   const control = highlighter.parentElement ?? highlighter
   const highlighterRect = highlighter.getBoundingClientRect()
-  const scaleX = getScale(highlighterRect.width, highlighter.offsetWidth)
-  const scaleY = getScale(highlighterRect.height, highlighter.offsetHeight)
-  const caretHeight = getComputedStyleLengthProp(highlighter, 'font-size')
-  // Where the caret is on screen. It is measured from the highlighter's padding edge, inside
-  // its border, in the highlighter's own (unscaled, unscrolled) pixels. `anchorMode="left"`
-  // pins the list to the control's edge instead, whatever the input's margin.
-  const viewportRelative = {
-    left: anchorToLeft
-      ? control.getBoundingClientRect().left
+  const highlighterScaleX = getScale(highlighterRect.width, highlighter.offsetWidth)
+  const highlighterScaleY = getScale(highlighterRect.height, highlighter.offsetHeight)
+  const controlRect = anchorToLeft ? control.getBoundingClientRect() : highlighterRect
+  const space = resolvedPortalHost ? getPortalSpace(resolvedPortalHost) : getElementSpace(container)
+  const toLocalX = (viewportX: number): number =>
+    (viewportX - space.left) / space.scaleX - space.originX
+  const toLocalY = (viewportY: number): number =>
+    (viewportY - space.top) / space.scaleY - space.originY
+
+  // The caret is measured from the highlighter's padding edge, inside its border, in the
+  // highlighter's own (unscaled, unscrolled) pixels. `anchorMode="left"` pins the list to the
+  // control's edge instead, whatever the input's margin. All of it goes into the list's
+  // pixels.
+  const caretLeft = toLocalX(
+    anchorToLeft
+      ? controlRect.left
       : highlighterRect.left +
-        (highlighter.clientLeft + caretPosition.left - highlighter.scrollLeft) * scaleX,
-    top:
-      highlighterRect.top +
-      (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * scaleY,
-  }
+          (highlighter.clientLeft + caretPosition.left - highlighter.scrollLeft) * highlighterScaleX
+  )
+  const caretBottom = toLocalY(
+    highlighterRect.top +
+      (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * highlighterScaleY
+  )
+  const caretHeight =
+    (getComputedStyleLengthProp(highlighter, 'font-size') * highlighterScaleY) / space.scaleY
+  // As wide as the input, or as the control when pinned to its edge.
+  const desiredWidth = anchorToLeft
+    ? (control.offsetWidth * getScale(controlRect.width, control.offsetWidth)) / space.scaleX
+    : (highlighter.offsetWidth * highlighterScaleX) / space.scaleX
+
   const viewportDocument = (resolvedPortalHost ?? highlighter).ownerDocument
   const viewportWindow = viewportDocument.defaultView
-  const viewportHeight = Math.max(
-    viewportDocument.documentElement.clientHeight,
-    viewportWindow?.innerHeight ?? 0
+  const viewportTop = toLocalY(0)
+  const viewportBottom = toLocalY(
+    Math.max(viewportDocument.documentElement.clientHeight, viewportWindow?.innerHeight ?? 0)
   )
-  const desiredWidth = control.offsetWidth
+  const listHeight = suggestions.offsetHeight
+  const shouldShowAboveCaret = (top: number): boolean =>
+    suggestionsPlacement === 'above' ||
+    (suggestionsPlacement === 'auto' &&
+      top + listHeight > viewportBottom &&
+      listHeight < top - caretHeight - viewportTop)
 
   const position: SuggestionsPosition = {}
 
   if (resolvedPortalHost) {
-    const viewportWidth = Math.max(
-      viewportDocument.documentElement.clientWidth,
-      viewportWindow?.innerWidth ?? 0
+    const viewportLeft = toLocalX(0)
+    const viewportRight = toLocalX(
+      Math.max(viewportDocument.documentElement.clientWidth, viewportWindow?.innerWidth ?? 0)
     )
-    const width = Math.min(desiredWidth, viewportWidth)
+    const width = Math.min(desiredWidth, viewportRight - viewportLeft)
     position.width = width
     position.position = 'fixed'
 
-    const left = viewportRelative.left - getComputedStyleLengthProp(suggestions, 'margin-left')
-    const top = viewportRelative.top - getComputedStyleLengthProp(suggestions, 'margin-top')
+    const left = caretLeft - getComputedStyleLengthProp(suggestions, 'margin-left')
+    const top = caretBottom - getComputedStyleLengthProp(suggestions, 'margin-top')
 
-    const maxLeft = Math.max(0, viewportWidth - width)
-    position.left = Math.min(maxLeft, Math.max(0, left))
-
-    const shouldShowAboveCaret =
-      suggestionsPlacement === 'above' ||
-      (suggestionsPlacement === 'auto' &&
-        top + suggestions.offsetHeight > viewportHeight &&
-        suggestions.offsetHeight < top - caretHeight)
-
-    position.top = shouldShowAboveCaret
-      ? Math.max(0, top - suggestions.offsetHeight - caretHeight)
+    const maxLeft = Math.max(viewportLeft, viewportRight - width)
+    position.left = Math.min(maxLeft, Math.max(viewportLeft, left))
+    position.top = shouldShowAboveCaret(top)
+      ? Math.max(viewportTop, top - listHeight - caretHeight)
       : top
 
     return position
@@ -376,33 +461,15 @@ export const calculateSuggestionsPosition = ({
   const width = Math.min(desiredWidth, containerWidth)
   position.width = width
 
-  // Without a portal the list is placed in the container's padding box, in its own pixels,
-  // and scrolls with its content.
-  const containerRect = container.getBoundingClientRect()
-  const left =
-    (viewportRelative.left - containerRect.left) /
-      getScale(containerRect.width, container.offsetWidth) -
-    container.clientLeft +
-    container.scrollLeft
-  const top =
-    (viewportRelative.top - containerRect.top) /
-      getScale(containerRect.height, container.offsetHeight) -
-    container.clientTop +
-    container.scrollTop
-
-  if (!anchorToLeft && left + width > containerWidth) {
+  if (!anchorToLeft && caretLeft + width > containerWidth) {
     position.right = 0
   } else {
-    position.left = left
+    position.left = caretLeft
   }
 
-  const shouldShowAboveCaret =
-    suggestionsPlacement === 'above' ||
-    (suggestionsPlacement === 'auto' &&
-      viewportRelative.top + suggestions.offsetHeight > viewportHeight &&
-      suggestions.offsetHeight < viewportRelative.top - caretHeight)
-
-  position.top = shouldShowAboveCaret ? top - suggestions.offsetHeight - caretHeight : top
+  position.top = shouldShowAboveCaret(caretBottom)
+    ? caretBottom - listHeight - caretHeight
+    : caretBottom
 
   return position
 }
