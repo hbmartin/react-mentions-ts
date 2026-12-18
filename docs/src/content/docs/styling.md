@@ -57,6 +57,8 @@ Every rendered mention exposes a `data-mention-selection` attribute whenever the
 
 A mention sits behind the input's own text, so its padding, font and text color are structural styles that always match the input: classes for them have no effect. Style mentions with backgrounds, border radius, rings, outlines and shadows.
 
+A mention stored as shown, such as a plain-text `@alice`, is drawn as plain text while the caret is inside it, so it has no `data-mention-selection=inside` state; `onMentionSelectionChange` still reports it.
+
 See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) for a complete example that combines styling with the `onMentionSelectionChange` callback.
 
 ## Inline autocomplete styling

@@ -1,5 +1,7 @@
 import React from 'react'
 import Mention from '../Mention'
+import createMarkupSerializer from './createMarkupSerializer'
+import getMentionsAndPlainText from './getMentionsAndPlainText'
 import getPlainText from './getPlainText'
 import readConfigFromChildren, { collectMentionElements } from './readConfigFromChildren'
 
@@ -140,6 +142,31 @@ describe('readConfigFromChildren', () => {
       ].join(' ')
 
       expect(getPlainText(value, config)).toBe('user:alice|ops team:eng|platform')
+    })
+
+    it('marks a default Mention that shares its template with a patterned serializer', () => {
+      const children = [
+        <Mention key="1" trigger="@" data={[]} />,
+        <Mention
+          key="2"
+          trigger="@"
+          markup={createMarkupSerializer('@[__display__](__id__)', { idPattern: /[0-9]+/ })}
+          data={[]}
+        />,
+      ]
+
+      const config = readConfigFromChildren(children)
+      const { mentions, plainText } = getMentionsAndPlainText(
+        '@[Ada](user-a)|0 @[Team](42)',
+        config
+      )
+
+      expect(config[0].serializer.id).toBe('@[__display__](__id__)|0')
+      expect(plainText).toBe('Ada Team')
+      expect(mentions.map(({ childIndex, id }) => [childIndex, id])).toEqual([
+        [0, 'user-a'],
+        [1, '42'],
+      ])
     })
 
     it('should maintain existing behavior when custom markup is provided', () => {

@@ -1,4 +1,5 @@
 import createPlainTextSerializer from './createPlainTextSerializer'
+import { canSerializerStartAt } from './serializerTraits'
 
 const ids = (value: string, serializer = createPlainTextSerializer('@')) =>
   serializer.findAll(value).map((match) => match.id)
@@ -74,6 +75,37 @@ describe('createPlainTextSerializer', () => {
     expect(() =>
       usernames.insert({ id: 'way_too_long_for_the_twenty_five', display: 'x' })
     ).toThrow(/can't store the id/)
+  })
+
+  it('stores an id only if its own reader reads the same id back', () => {
+    const alternatives = createPlainTextSerializer('@', { idPattern: /a|a-b/ })
+    expect(alternatives.insert({ id: 'a', display: 'a' })).toBe('@a')
+    // `@a-b` reads back as `a`: the first alternative wins and `-` ends the word.
+    expect(() => alternatives.insert({ id: 'a-b', display: 'a-b' })).toThrow(/can't store the id/)
+
+    const afterTrigger = createPlainTextSerializer('@', { idPattern: /(?<=@)[a-z]+/ })
+    expect(afterTrigger.insert({ id: 'alice', display: 'alice' })).toBe('@alice')
+    expect(ids('hi @alice', afterTrigger)).toEqual(['alice'])
+  })
+
+  it('finds no mention where the pattern captures nothing', () => {
+    expect(ids('@!', createPlainTextSerializer('@', { idPattern: /(?=!)/ }))).toEqual([])
+  })
+
+  it('says where a mention could start', () => {
+    const serializer = createPlainTextSerializer('@')
+    const canStartAt = (value: string): boolean =>
+      canSerializerStartAt(serializer, value, value.indexOf('@'))
+
+    expect(['@a', 'hi @a', '(@a', '"@a', '«@a', 'a\n@a'].map((value) => canStartAt(value))).toEqual(
+      [true, true, true, true, true, true]
+    )
+    expect(['#[Topic](42)@a', 'bob@a', 'a.@a', 'b+@a'].map((value) => canStartAt(value))).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ])
   })
 
   it('treats a trigger with regex syntax literally', () => {

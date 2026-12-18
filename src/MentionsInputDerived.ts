@@ -3,6 +3,7 @@ import type {
   MentionIdentifier,
   MentionOccurrence,
   MentionSelectionChangeEvent,
+  QueryInfo,
 } from './types'
 import { getMentionsAndPlainText } from './utils'
 
@@ -37,6 +38,20 @@ export const findStoredAsShownMentionAround = <Extra extends Record<string, unkn
           mention.plainTextIndex < plainTextPosition &&
           plainTextPosition < mention.plainTextIndex + mention.display.length
       )
+
+/**
+ * The mention stored as shown that a pick for `queryInfo` replaces whole: the child's own
+ * mention, its query starting where the mention starts and ending inside it (`@al|ice`).
+ */
+export const findReplacedMention = <Extra extends Record<string, unknown>>(
+  snapshot: MentionValueSnapshot<Extra>,
+  { childIndex, querySequenceStart, querySequenceEnd }: QueryInfo
+): MentionOccurrence<Extra> | undefined => {
+  const mention = findStoredAsShownMentionAround(snapshot, querySequenceEnd)
+  return mention?.childIndex === childIndex && mention.plainTextIndex === querySequenceStart
+    ? mention
+    : undefined
+}
 
 export const createMentionSelectionContext = <Extra extends Record<string, unknown>>(
   value: string,

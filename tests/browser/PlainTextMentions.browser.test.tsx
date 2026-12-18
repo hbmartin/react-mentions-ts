@@ -19,11 +19,13 @@ const PlainTextFixture = ({
   serializer = usernames,
   data = searchUsers,
   onMentionsChange,
+  suggestionsDisplay,
 }: {
   readonly initialValue?: string
   readonly serializer?: MentionSerializer
   readonly data?: (query: string) => Promise<Array<{ id: string; display: string }>>
   readonly onMentionsChange?: (change: MentionsInputChangeEvent) => void
+  readonly suggestionsDisplay?: 'inline'
 }) => {
   const [value, setValue] = useState(initialValue)
 
@@ -35,6 +37,7 @@ const PlainTextFixture = ({
         setValue(change.value)
       }}
       aria-label="Composer"
+      suggestionsDisplay={suggestionsDisplay}
     >
       <Mention trigger="@" data={data} markup={serializer} />
     </MentionsInput>
@@ -141,6 +144,19 @@ describe('plain-text mentions in the browser', () => {
 
     // Picking replaces the whole handle, not only the part before the caret.
     await userEvent.click(page.getByRole('option', { name: 'Alan Turing' }))
+    await expect.element(composer()).toHaveValue('hi @alan')
+  })
+
+  it('shows the list for inline suggestions while the caret is inside a handle', async () => {
+    await renderBrowser(<PlainTextFixture initialValue="hi @alice" suggestionsDisplay="inline" />)
+
+    await userEvent.click(composer())
+    await userEvent.keyboard('{End}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}')
+    await expect.poll(async () => (await getComposerElement()).selectionStart).toBe(5)
+    await expect.element(page.getByRole('listbox')).toBeVisible()
+    expect(document.querySelector('[data-slot="inline-suggestion"]')).toBeNull()
+
+    await userEvent.keyboard('{ArrowDown}{Enter}')
     await expect.element(composer()).toHaveValue('hi @alan')
   })
 

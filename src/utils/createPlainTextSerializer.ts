@@ -2,6 +2,7 @@ import type { MentionSerializer, MentionSerializerMatch } from '../types'
 import createInternalRegExp from './createInternalRegExp'
 import escapeRegex from './escapeRegex'
 import { DEFAULT_TRAILING_PLACEHOLDER_PATTERN, WORD_CHARACTER_CLASS } from './markupToRegex'
+import { withSerializerTraits } from './serializerTraits'
 import toPlaceholderGroup from './toPlaceholderGroup'
 
 interface PlainTextSerializerOptions {
@@ -37,28 +38,17 @@ const createPlainTextSerializer = (
       : toPlaceholderGroup('idPattern', idPattern)
   const source = `${MENTION_START}${escapeRegex(trigger)}${idGroup}(?!${WORD_CHARACTER_CLASS})`
   // Built eagerly, so a pattern that is invalid in Unicode mode fails where it is written.
-  const wholeId = createInternalRegExp(
-    `^(?:${idPattern?.source ?? DEFAULT_TRAILING_PLACEHOLDER_PATTERN})$`,
-    'u'
-  )
   createInternalRegExp(source, 'u')
-
-  const insert: MentionSerializer['insert'] = ({ id }) => {
-    const text = String(id)
-    // An id the pattern can't read back whole would be stored as one mention and read as
-    // another (`@john doe` reads back as `john`).
-    if (!wholeId.test(text)) {
-      throw new TypeError(
-        `createPlainTextSerializer('${trigger}') can't store the id ${JSON.stringify(text)}: it doesn't match /${wholeId.source}/.`
-      )
-    }
-    return `${trigger}${text}`
-  }
+  const startCheck = createInternalRegExp(MENTION_START, 'uy')
 
   const findAll: MentionSerializer['findAll'] = (value) => {
     const matches: MentionSerializerMatch[] = []
 
     for (const match of value.matchAll(createInternalRegExp(source, 'gu'))) {
+      // A pattern that only looks around (`(?=!)`) can capture nothing; that is no id.
+      if (match[1].length === 0) {
+        continue
+      }
       matches.push({
         markup: match[0],
         index: match.index,
@@ -70,11 +60,34 @@ const createPlainTextSerializer = (
     return matches
   }
 
-  return {
-    id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
-    insert,
-    findAll,
+  const insert: MentionSerializer['insert'] = ({ id }) => {
+    const text = `${trigger}${String(id)}`
+    // Stored only if it reads back as one mention with the same id: `@john doe` would read
+    // back as `john`, and with /a|a-b/ `@a-b` reads back as `a`.
+    const readBack = findAll(text).at(0)
+    if (readBack?.index !== 0 || readBack.markup !== text || readBack.id !== String(id)) {
+      throw new TypeError(
+        `createPlainTextSerializer('${trigger}') can't store the id ${JSON.stringify(String(id))}: ${JSON.stringify(text)} doesn't read back as one mention with that id.`
+      )
+    }
+    return text
   }
+
+  // Whether a mention could start at `index`, so the suggestions list only opens where a
+  // pick can be read back.
+  const canStartAt = (value: string, index: number): boolean => {
+    startCheck.lastIndex = index
+    return startCheck.test(value)
+  }
+
+  return withSerializerTraits(
+    {
+      id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
+      insert,
+      findAll,
+    },
+    { canStartAt }
+  )
 }
 
 export default createPlainTextSerializer

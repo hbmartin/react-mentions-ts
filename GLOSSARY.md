@@ -48,6 +48,10 @@ _Avoid_: cn, class joiner
 The rule that writes a chosen mention into the stored value and finds mentions in it again.
 _Avoid_: markup parser, formatter
 
+**Mention stored as shown**:
+A mention whose stored text is exactly the text the person sees, such as `@alice`, whichever **Serializer** wrote it. It is edited like any other text: the caret can sit inside it, deleting removes one character, and editing it suggests again. Changing or deleting it is input, not a mention removal.
+_Avoid_: handle, raw mention
+
 **Plain-text serializer**:
-A **Serializer** whose stored mention is exactly the visible text, such as `@alice`, with nothing hidden around it. Such a mention is edited like any other text: the caret can sit inside it, deleting removes one character, and editing it suggests again. Changing or deleting it is input, not a mention removal.
+A **Serializer** that writes every mention as a **Mention stored as shown**, with nothing hidden around it.
 _Avoid_: raw serializer, handle serializer
