@@ -300,10 +300,8 @@ export const getComputedStyleLengthProp = (forElement: Element, propertyName: st
 // How much a transformed ancestor scales an element on screen: its rect over its layout
 // size. Within a pixel they're the same size, and only rounded differently; an element
 // that isn't laid out has no scale to read.
-const getScale = (rectSize: number, offsetSize: number | undefined): number =>
-  rectSize > 0 && offsetSize !== undefined && offsetSize > 0 && Math.abs(rectSize - offsetSize) >= 1
-    ? rectSize / offsetSize
-    : 1
+const getScale = (rectSize: number, offsetSize: number): number =>
+  rectSize > 0 && offsetSize > 0 && Math.abs(rectSize - offsetSize) >= 1 ? rectSize / offsetSize : 1
 
 /** The pixels the list is positioned in: where its origin is on screen, and their size. */
 interface CoordinateSpace {
