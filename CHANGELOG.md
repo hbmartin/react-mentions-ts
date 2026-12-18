@@ -31,7 +31,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 - Inline styles that alignment depends on now win over the `style` prop: `position: relative` on `MentionsInput`, and on `Mention` its `display`, inherited font, transparent text color and zero padding (padding longhands such as `paddingLeft` are dropped too). A `style` that changed these broke alignment before.
 - These classes are no longer emitted, replaced by inline styles: `relative` on the root; `relative block bg-transparent whitespace-pre-wrap break-words` on the input; `box-border w-full overflow-hidden text-start text-transparent pointer-events-none`, the font-inherit classes and the whitespace classes on the highlighter and its parts; `inline text-transparent p-0` and the font-inherit classes on mentions; `absolute inline-block pointer-events-none whitespace-pre z-[2]` on the inline suggestion; `sr-only` on its hidden prefix and the loading text. CSS that targeted them should target `data-slot` attributes instead. New slots: `root` (the `MentionsInput` wrapper), `mention`, `inline-suggestion-text`, `inline-suggestion-prefix` and `inline-suggestion-suffix`, alongside the existing `control`, `highlighter`, `input`, `inline-suggestion` and `suggestions`.
-- The size check counts what an import really loads, `class-variance-authority`, `clsx` and `tailwind-merge` included (React excluded): about 31 kB gzipped for `MentionsInput` and `Mention`.
+- The size check counts what an import really loads, `class-variance-authority`, `clsx` and `tailwind-merge` included (React excluded): about 31.5 kB gzipped for `MentionsInput` and `Mention`.
 
 ### Documentation
 
