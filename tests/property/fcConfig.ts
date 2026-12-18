@@ -1,0 +1,37 @@
+import * as fc from 'fast-check'
+import { readEnv, readInteger } from './env'
+
+// Shared fast-check settings for every property suite (jsdom and browser).
+//
+// FC_NUM_RUNS   runs per property (default 100; `pnpm test:property:deep` uses 5000)
+// FC_SEED       replay a reported failure: copy the seed from the failure message
+// FC_PATH       replay a reported failure: copy the path from the failure message
+// FC_VERBOSE    1 or 2 for fast-check's verbose failure reports
+// FC_BROWSER_NUM_RUNS  runs per browser-mode property (default 25)
+
+export const NUM_RUNS = readInteger('FC_NUM_RUNS') ?? 100
+
+const seed = readInteger('FC_SEED')
+const path = readEnv('FC_PATH')
+const verbose = readInteger('FC_VERBOSE')
+
+fc.configureGlobal({
+  numRuns: NUM_RUNS,
+  ...(seed === undefined ? {} : { seed }),
+  ...(path === undefined ? {} : { path }),
+  ...(verbose === undefined ? {} : { verbose }),
+})
+
+/** Scales a run budget for expensive properties (rendering, model runs). */
+export const scaledRuns = (fraction: number, minimum = 10): number =>
+  Math.max(minimum, Math.round(NUM_RUNS * fraction))
+
+/**
+ * A Vitest timeout that grows with the run budget, for properties whose runs are
+ * slow (model runs, rendering): `msPerRun` is a generous estimate of one run.
+ */
+export const propertyTimeout = (msPerRun: number): number =>
+  Math.max(5000, Math.round(NUM_RUNS * msPerRun))
+
+/** The run budget for properties in Vitest browser mode, where every run drives a real page. */
+export const BROWSER_NUM_RUNS = readInteger('FC_BROWSER_NUM_RUNS') ?? 25
