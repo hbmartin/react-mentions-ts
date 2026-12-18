@@ -227,12 +227,25 @@ describe('createMarkupSerializer', () => {
 
       expect(plain.id).toBe('@[__display__](__id__)')
       expect(new Set(serializers.map(({ id }) => id)).size).toBe(4)
-      // A wrapped serializer keeps both, since they are read from the id.
+      // A wrapped serializer keeps both: the id, and the template carried with it.
       expect(
         [...serializers, { ...digits, insert: digits.insert }].map((serializer) =>
           getSerializerTemplate(serializer)
         )
       ).toEqual(Array.from({ length: 5 }, () => '@[__display__](__id__)'))
+    })
+
+    it("gives no template another serializer's id", () => {
+      const patterned = createMarkupSerializer('@__id__', { idPattern: /a/ })
+      const lookalike = createMarkupSerializer(patterned.id)
+      const bracketed = createMarkupSerializer('["markup",__id__]')
+
+      expect(lookalike.id).not.toBe(patterned.id)
+      expect(getSerializerTemplate(lookalike)).toBe(patterned.id)
+      expect(getSerializerTemplate(bracketed)).toBe('["markup",__id__]')
+      expect(bracketed.findAll('["markup",x]')).toEqual([
+        { markup: '["markup",x]', index: 0, id: 'x', display: null },
+      ])
     })
 
     it('finds no mention where a pattern captures nothing', () => {

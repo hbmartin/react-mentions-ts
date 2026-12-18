@@ -547,8 +547,8 @@ interface MentionSerializerMatch {
 }
 ```
 
-- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children). The library's own serializers put their template and patterns in it, so keep it when wrapping one, as in `{ ...serializer, insert }`.
-- **`insert`** — given a mention's `id` and `display`, returns the markup string to splice into the value
+- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children). The library's own serializers put their patterns in it and carry their template with them, so wrap one by spreading it, as in `{ ...serializer, insert }`.
+- **`insert`** — given a mention's `id` and `display`, returns the markup string to splice into the value. It may add text around the mention. A picked suggestion is kept only if, in the new value, that text holds this `Mention`'s mention with the picked id, or with the id `findAll` reads from the returned text alone; the caret goes after all of it.
 - **`findAll`** — scans a value string and returns every mention match with its position and extracted fields
 
 ### Custom serializer for IDs containing `)`

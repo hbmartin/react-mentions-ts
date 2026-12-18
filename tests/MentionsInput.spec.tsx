@@ -1268,6 +1268,49 @@ describe('MentionsInput', () => {
       expect(textarea.selectionStart).toBe('hi  A'.length)
     })
 
+    it('accepts a pick its serializer reads with the text after it', async () => {
+      const onMentionsChange = vi.fn()
+      const onAdd = vi.fn()
+      render(
+        <PickInput initialValue="hi @!" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[{ id: 'ada', display: 'Ada' }]}
+            // `@ada` alone reads as `a`; followed by `!` it reads as `ada`.
+            markup={createMarkupSerializer('@__id__', { idPattern: /ada(?=!)|a/ })}
+            onAdd={onAdd}
+          />
+        </PickInput>
+      )
+
+      await pickFirstAt(4)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('hi @ada!')
+      })
+      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'ada' }))
+    })
+
+    it('puts the caret after what a custom insert adds after the mention', async () => {
+      const onMentionsChange = vi.fn()
+      const base = createMarkupSerializer('@[__display__](__id__)')
+      render(
+        <PickInput initialValue="hi @" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[{ id: 'ada', display: 'Ada' }]}
+            markup={{ ...base, insert: (mention) => `${base.insert(mention)}!!` }}
+            appendSpaceOnAdd
+          />
+        </PickInput>
+      )
+
+      const textarea = await pickFirstAt(4)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('hi @[Ada](ada)!! ')
+      })
+      expect(textarea.selectionStart).toBe('hi Ada!! '.length)
+    })
+
     it.each([
       [
         'a space that makes the next word a mention',

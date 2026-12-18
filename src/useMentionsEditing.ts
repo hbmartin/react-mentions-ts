@@ -14,7 +14,7 @@ import {
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findInsertedMention, findReplacedMention } from './MentionsInputDerived'
+import { findReplacedMention, readInsertedMention } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -615,28 +615,28 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       inputElementRef.current?.focus()
 
       // The pick must read back as this child's mention within what it inserted, with the
-      // id the serializer reads from that text alone. Otherwise, as for plain text right after
-      // another mention (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`),
-      // it changes nothing.
-      const insertedMention = findInsertedMention(
+      // picked id, or the id the serializer reads from that text alone (a template without
+      // `__id__` reads its display). Otherwise, as for plain text right after another mention
+      // (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`), it changes
+      // nothing.
+      const inserted = readInsertedMention(
         newValue,
         config,
         childIndex,
         start,
-        start + mentionMarkup.length
+        start + mentionMarkup.length,
+        start + insert.length
       )
-      const readBack = serializer.findAll(mentionMarkup).at(0)
       if (
-        insertedMention === undefined ||
-        (readBack !== undefined && insertedMention.id !== readBack.id)
+        inserted === undefined ||
+        (inserted.id !== String(id) && inserted.id !== serializer.findAll(mentionMarkup).at(0)?.id)
       ) {
         clearSuggestions()
         return
       }
 
-      // The caret goes after what the input shows for the inserted mention, and its space.
-      const newCaretPosition =
-        insertedMention.plainTextIndex + insertedMention.display.length + (appendSpaceOnAdd ? 1 : 0)
+      // The caret goes after everything the pick inserted, as the input shows it.
+      const newCaretPosition = inserted.caret
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,

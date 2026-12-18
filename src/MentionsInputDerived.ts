@@ -54,33 +54,45 @@ export const findReplacedMention = <Extra extends Record<string, unknown>>(
 }
 
 /**
- * The mention of `childIndex` whose stored text lies entirely inside `[start, end)` of
- * `value`: the mention a pick inserted there, if it reads back as one rather than running
- * into the text after it.
+ * What a pick inserted at `start` of `value` reads as: the id of the mention of `childIndex`
+ * whose stored text lies entirely inside `[start, mentionEnd)`, if any rather than one running
+ * into the text after it, and where the caret goes after everything inserted up to
+ * `insertEnd` (a serializer's suffix, the appended space). That is the plain-text index at
+ * `insertEnd`, or the end of a mention it falls inside.
  */
-export const findInsertedMention = <Extra extends Record<string, unknown>>(
+export const readInsertedMention = <Extra extends Record<string, unknown>>(
   value: string,
   config: ReadonlyArray<MentionChildConfig<Extra>>,
   childIndex: number,
   start: number,
-  end: number
-): { id: string; display: string; plainTextIndex: number } | undefined => {
-  let inserted: { id: string; display: string; plainTextIndex: number } | undefined
+  mentionEnd: number,
+  insertEnd: number
+): { id: string; caret: number } | undefined => {
+  let id: string | undefined
+  let caret: number | undefined
   iterateMentionsMarkup(
     value,
     config,
-    (markup, index, plainTextIndex, id, display, mentionChildIndex) => {
+    (markup, index, plainTextIndex, mentionId, display, mentionChildIndex) => {
       if (
-        inserted === undefined &&
+        id === undefined &&
         mentionChildIndex === childIndex &&
         index >= start &&
-        index + markup.length <= end
+        index + markup.length <= mentionEnd
       ) {
-        inserted = { id, display, plainTextIndex }
+        id = mentionId
+      }
+      if (caret === undefined && index < insertEnd && insertEnd <= index + markup.length) {
+        caret = plainTextIndex + display.length
+      }
+    },
+    (text, index, plainTextIndex) => {
+      if (caret === undefined && index <= insertEnd && insertEnd <= index + text.length) {
+        caret = plainTextIndex + insertEnd - index
       }
     }
   )
-  return inserted
+  return id === undefined || caret === undefined ? undefined : { id, caret }
 }
 
 export const createMentionSelectionContext = <Extra extends Record<string, unknown>>(

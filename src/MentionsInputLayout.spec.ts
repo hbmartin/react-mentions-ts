@@ -1320,21 +1320,28 @@ describe('MentionsInputLayout', () => {
       })
     })
 
-    it("places a portaled list in a scaled host's own pixels", () => {
+    it("places a portaled list in its containing block's own pixels", () => {
       const host = document.createElement('div')
       const highlighter = document.createElement('div')
       const container = document.createElement('div')
       document.body.append(host)
-      // A fixed list in a transformed host is placed in the host, and scaled with it.
-      host.style.transform = 'scale(2)'
-      lay(
-        host,
-        { left: 0, top: 0, width: 800, height: 600 },
-        {
-          offsetWidth: 400,
-          offsetHeight: 300,
+      // A fixed probe in the host lands where the browser would put the list: here in a
+      // containing block whose padding edge is at (20, 10) on screen, scaled by 2.
+      const append = host.append.bind(host)
+      const probed: Node[] = []
+      vi.spyOn(host, 'append').mockImplementation((...nodes) => {
+        for (const node of nodes) {
+          if (node instanceof HTMLElement) {
+            lay(
+              node,
+              { left: 20, top: 10, width: 200, height: 200 },
+              { offsetWidth: 100, offsetHeight: 100 }
+            )
+            probed.push(node)
+          }
         }
-      )
+        append(...nodes)
+      })
       lay(
         highlighter,
         { left: 40, top: 20, width: 400, height: 200 },
@@ -1356,7 +1363,10 @@ describe('MentionsInputLayout', () => {
             highlighter,
             container,
           })
-        ).toEqual({ position: 'fixed', left: 50, top: 30, width: 200 })
+        ).toEqual({ position: 'fixed', left: 40, top: 25, width: 200 })
+        // The probe is gone again.
+        expect(probed).toHaveLength(1)
+        expect(host.childNodes).toHaveLength(0)
       } finally {
         host.remove()
       }

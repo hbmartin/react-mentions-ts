@@ -2,7 +2,7 @@ import type { MentionSerializer, MentionSerializerMatch } from '../types'
 import createInternalRegExp from './createInternalRegExp'
 import escapeRegex from './escapeRegex'
 import { DEFAULT_TRAILING_PLACEHOLDER_PATTERN, WORD_CHARACTER_CLASS } from './markupToRegex'
-import { MENTION_START } from './serializerTraits'
+import { MENTION_START, withSerializerTraits } from './serializerTraits'
 import toPlaceholderGroup from './toPlaceholderGroup'
 
 interface PlainTextSerializerOptions {
@@ -67,12 +67,15 @@ const createPlainTextSerializer = (
     return text
   }
 
-  // The id says this is plain text, which tells the input where a mention can start.
-  return {
-    id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
-    insert,
-    findAll,
-  }
+  // Plain text tells the input where a mention can start.
+  return withSerializerTraits(
+    {
+      id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
+      insert,
+      findAll,
+    },
+    { plainTextStart: true }
+  )
 }
 
 export default createPlainTextSerializer

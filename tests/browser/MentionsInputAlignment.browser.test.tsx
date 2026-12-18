@@ -678,6 +678,51 @@ describe('highlighter box follows the input box', () => {
     ).toBeLessThanOrEqual(2)
   })
 
+  // Hosts that look like containing blocks for fixed elements but aren't one: the list is
+  // still placed in the viewport.
+  const OffsetHostFixture = ({
+    hostStyle,
+    inline = false,
+  }: {
+    readonly hostStyle: React.CSSProperties
+    readonly inline?: boolean
+  }) => {
+    const [host, setHost] = useState<HTMLElement | null>(null)
+    const style = { marginLeft: 120, marginTop: 150, ...hostStyle }
+    return (
+      <div>
+        {inline ? <span ref={setHost} style={style} /> : <div ref={setHost} style={style} />}
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; max-width: 200px; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+          suggestionsPortalHost={host}
+        />
+      </div>
+    )
+  }
+
+  it.each([
+    ['a query container', { containerType: 'inline-size', width: 200, height: 20 }, false],
+    ['a custom property in will-change', { willChange: '--my-transform', height: 20 }, false],
+    ['an inline element with a transform', { transform: 'scale(2)' }, true],
+  ] as const)('opens a list portaled into %s at the caret', async (_name, hostStyle, inline) => {
+    await renderBrowser(<OffsetHostFixture hostStyle={hostStyle} inline={inline} />)
+
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    const list = await openList()
+
+    expect(list.closest('[data-slot="root"]')).toBeNull()
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
+      .toBeLessThanOrEqual(2)
+    expect(
+      Math.abs(list.getBoundingClientRect().top - getCaretAndTextBefore().textBefore.bottom)
+    ).toBeLessThanOrEqual(2)
+  })
+
   it('ends a list above a scaled caret one scaled font size above its text', async () => {
     await renderBrowser(<ScaledFixture portalIntoScaledHost={false} suggestionsPlacement="above" />)
 

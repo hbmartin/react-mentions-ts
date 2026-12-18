@@ -93,7 +93,7 @@ describe('createPlainTextSerializer', () => {
   })
 
   it('says where a mention could start', () => {
-    // Read from the id, so a wrapped serializer keeps it.
+    // Carried with the serializer, so a wrapped one keeps it.
     const generated = createPlainTextSerializer('@')
     const serializer = { ...generated, insert: generated.insert }
     const canStartAt = (value: string): boolean =>
@@ -108,6 +108,13 @@ describe('createPlainTextSerializer', () => {
       false,
       false,
     ])
+  })
+
+  it("doesn't take the start rule from a custom serializer's id", () => {
+    const generated = createPlainTextSerializer('@')
+    const custom = { id: generated.id, insert: generated.insert, findAll: generated.findAll }
+
+    expect(canSerializerStartAt(custom, 'bob@a', 3)).toBe(true)
   })
 
   it('treats a trigger with regex syntax literally', () => {
