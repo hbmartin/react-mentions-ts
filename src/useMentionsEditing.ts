@@ -14,6 +14,7 @@ import {
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
+import { findStoredAsShownMentionAround } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -102,20 +103,28 @@ const getMentionDiffKey = <Extra extends Record<string, unknown>>(
   mention: MentionOccurrence<Extra>
 ): string => JSON.stringify([mention.childIndex, String(mention.id), mention.display])
 
+// A mention stored as shown is edited as text: changing or deleting it is input, not a
+// removal, so only the other mentions are compared.
 const getRemovedMentions = <Extra extends Record<string, unknown>>(
-  previousMentions: ReadonlyArray<MentionOccurrence<Extra>>,
-  nextMentions: ReadonlyArray<MentionOccurrence<Extra>>
+  previousSnapshot: MentionValueSnapshot<Extra>,
+  nextSnapshot: MentionValueSnapshot<Extra>
 ): MentionOccurrence<Extra>[] => {
   const nextMentionCounts = new Map<string, number>()
 
-  for (const mention of nextMentions) {
+  for (const mention of nextSnapshot.mentions) {
+    if (nextSnapshot.storedAsShown.has(mention.index)) {
+      continue
+    }
     const key = getMentionDiffKey(mention)
     nextMentionCounts.set(key, (nextMentionCounts.get(key) ?? 0) + 1)
   }
 
   const removedMentions: MentionOccurrence<Extra>[] = []
 
-  for (const mention of previousMentions) {
+  for (const mention of previousSnapshot.mentions) {
+    if (previousSnapshot.storedAsShown.has(mention.index)) {
+      continue
+    }
     const key = getMentionDiffKey(mention)
     const count = nextMentionCounts.get(key) ?? 0
 
@@ -150,7 +159,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       nextSnapshot: MentionValueSnapshot<Extra>,
       config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
     ): MentionOccurrence<Extra>[] => {
-      const removedMentions = getRemovedMentions(previousSnapshot.mentions, nextSnapshot.mentions)
+      const removedMentions = getRemovedMentions(previousSnapshot, nextSnapshot)
 
       for (const mention of removedMentions) {
         const onRemove = config[mention.childIndex]?.onRemove ?? DEFAULT_MENTION_PROPS.onRemove
@@ -582,7 +591,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       } = childConfig
 
       const start = mapPlainTextIndex(value, config, querySequenceStart, 'START') as number
-      const end = start + querySequenceEnd - querySequenceStart
+      // Picking with the caret inside a mention stored as shown (`@al|ice`) replaces the
+      // whole mention, not only the part before the caret.
+      const surroundingMention = findStoredAsShownMentionAround(previousSnapshot, querySequenceEnd)
+      const replacedEnd =
+        surroundingMention === undefined
+          ? querySequenceEnd
+          : surroundingMention.plainTextIndex + surroundingMention.display.length
+      const end = start + replacedEnd - querySequenceStart
 
       const mentionDisplay = display
       const mentionMarkup = serializer.insert({ id, display: mentionDisplay })
@@ -613,17 +629,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         pendingSelectionUpdate: true,
       })
 
-      const {
-        mentions,
-        plainText: newPlainTextValue,
-        idValue: newIdValue,
-      } = getMentionsAndPlainText<Extra>(newValue, config)
-      lastPickRef.current = { plainText: newPlainTextValue, caret: newCaretPosition }
-      const nextSnapshot = cacheSnapshot(newValue, config, {
-        mentions,
-        plainText: newPlainTextValue,
-        idValue: newIdValue,
-      })
+      const nextSnapshot = cacheSnapshot(
+        newValue,
+        config,
+        getMentionsAndPlainText<Extra>(newValue, config)
+      )
+      lastPickRef.current = { plainText: nextSnapshot.plainText, caret: newCaretPosition }
 
       executeOnChange(
         { type: 'mention-add' },

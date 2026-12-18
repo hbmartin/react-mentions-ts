@@ -114,6 +114,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     mentionChildren,
     getMentionChildren,
     getCurrentConfig,
+    currentSnapshot,
+    getCurrentSnapshot,
     isInlineAutocomplete,
   })
   const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
