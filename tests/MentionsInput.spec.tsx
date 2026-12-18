@@ -1183,7 +1183,16 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('reads the value again when idPattern changes', () => {
+    it.each([
+      ['as generated', (serializer: MentionSerializer) => serializer],
+      [
+        'wrapped by the app',
+        (serializer: MentionSerializer): MentionSerializer => ({
+          ...serializer,
+          insert: (mention) => serializer.insert(mention),
+        }),
+      ],
+    ])('reads the value again when idPattern changes, %s', (_name, wrap) => {
       const Switcher = ({ idPattern }: { idPattern: RegExp }) => {
         const [value, setValue] = React.useState('hi @[Ada](user42)')
 
@@ -1192,7 +1201,7 @@ describe('MentionsInput', () => {
             <Mention
               trigger="@"
               data={plainTextData}
-              markup={createMarkupSerializer('@[__display__](__id__)', { idPattern })}
+              markup={wrap(createMarkupSerializer('@[__display__](__id__)', { idPattern }))}
             />
           </MentionsInput>
         )

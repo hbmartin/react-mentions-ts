@@ -2,7 +2,7 @@ import type { MentionSerializer, MentionSerializerMatch } from '../types'
 import createInternalRegExp from './createInternalRegExp'
 import escapeRegex from './escapeRegex'
 import { DEFAULT_TRAILING_PLACEHOLDER_PATTERN, WORD_CHARACTER_CLASS } from './markupToRegex'
-import { withSerializerTraits } from './serializerTraits'
+import { MENTION_START } from './serializerTraits'
 import toPlaceholderGroup from './toPlaceholderGroup'
 
 interface PlainTextSerializerOptions {
@@ -13,11 +13,6 @@ interface PlainTextSerializerOptions {
    */
   readonly idPattern?: RegExp
 }
-
-// A mention starts at the start of the text, after white space, or after an opening
-// bracket or quote, as in `(@alice)`. So `bob@example.com` and `bob+@example.com` are not
-// mentions. It ends where its word does.
-const MENTION_START = String.raw`(?<=^|[\s\p{Ps}\p{Pi}"'])`
 
 /**
  * A serializer that stores a mention as exactly what the person sees: the trigger and the
@@ -39,7 +34,6 @@ const createPlainTextSerializer = (
   const source = `${MENTION_START}${escapeRegex(trigger)}${idGroup}(?!${WORD_CHARACTER_CLASS})`
   // Built eagerly, so a pattern that is invalid in Unicode mode fails where it is written.
   createInternalRegExp(source, 'u')
-  const startCheck = createInternalRegExp(MENTION_START, 'uy')
 
   const findAll: MentionSerializer['findAll'] = (value) => {
     const matches: MentionSerializerMatch[] = []
@@ -73,21 +67,12 @@ const createPlainTextSerializer = (
     return text
   }
 
-  // Whether a mention could start at `index`, so the suggestions list only opens where a
-  // pick can be read back.
-  const canStartAt = (value: string, index: number): boolean => {
-    startCheck.lastIndex = index
-    return startCheck.test(value)
+  // The id says this is plain text, which tells the input where a mention can start.
+  return {
+    id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
+    insert,
+    findAll,
   }
-
-  return withSerializerTraits(
-    {
-      id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
-      insert,
-      findAll,
-    },
-    { canStartAt }
-  )
 }
 
 export default createPlainTextSerializer

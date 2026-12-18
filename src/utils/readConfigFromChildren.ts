@@ -12,6 +12,7 @@ import createMarkupSerializer from './createMarkupSerializer'
 import { isMentionElement } from './isMentionElement'
 import { makeTriggerRegex } from './makeTriggerRegex'
 import PLACEHOLDERS from './placeholders'
+import { getSerializerTemplate } from './serializerTraits'
 import { stripStatefulRegexFlags } from './regexFlags'
 
 /**
@@ -48,7 +49,7 @@ const resolveSerializerKey = <Extra extends Record<string, unknown>>(
     return generateMarkupForTrigger(trigger)
   }
 
-  return typeof markup === 'string' ? markup : markup.id
+  return typeof markup === 'string' ? markup : getSerializerTemplate(markup)
 }
 
 const isReactFragment = (child: unknown): child is ReactElement<{ children?: ReactNode }> =>

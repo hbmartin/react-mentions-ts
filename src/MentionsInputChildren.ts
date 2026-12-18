@@ -3,7 +3,6 @@ import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import type { MentionChildConfig, MentionComponentProps, PreparedMentionChildConfig } from './types'
 import { isMentionElement } from './utils/isMentionElement'
 import { stripStatefulRegexFlags } from './utils/regexFlags'
-import { getSerializerIdentity } from './utils/serializerTraits'
 import readConfigFromChildren, { collectMentionElements } from './utils/readConfigFromChildren'
 
 export interface PreparedMentionsInputChildren<
@@ -106,8 +105,7 @@ export const areMentionConfigsEqual = <Extra extends Record<string, unknown>>(
 
     return (
       getTriggerIdentity(leftConfig.trigger) === getTriggerIdentity(rightConfig.trigger) &&
-      getSerializerIdentity(leftConfig.serializer) ===
-        getSerializerIdentity(rightConfig.serializer) &&
+      leftConfig.serializer.id === rightConfig.serializer.id &&
       leftConfig.displayTransform === rightConfig.displayTransform &&
       getQueryIdentity(leftConfig) === getQueryIdentity(rightConfig)
     )

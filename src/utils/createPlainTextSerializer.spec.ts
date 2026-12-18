@@ -93,7 +93,9 @@ describe('createPlainTextSerializer', () => {
   })
 
   it('says where a mention could start', () => {
-    const serializer = createPlainTextSerializer('@')
+    // Read from the id, so a wrapped serializer keeps it.
+    const generated = createPlainTextSerializer('@')
+    const serializer = { ...generated, insert: generated.insert }
     const canStartAt = (value: string): boolean =>
       canSerializerStartAt(serializer, value, value.indexOf('@'))
 
