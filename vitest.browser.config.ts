@@ -11,7 +11,8 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      // Headless Chromium hides scrollbars by default; the layout tests need them to take room.
+      provider: playwright({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } }),
       instances: [{ browser: 'chromium' }],
     },
   },

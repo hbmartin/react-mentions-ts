@@ -1059,7 +1059,7 @@ describe('MentionsInputLayout', () => {
       }
     })
 
-    it('adds the input scrollbar to the padding on its side', () => {
+    it('adds the room each scrollbar takes to the padding on its side', () => {
       const control = document.createElement('div')
       const input = document.createElement('textarea')
       const highlighter = document.createElement('div')
@@ -1097,17 +1097,34 @@ describe('MentionsInputLayout', () => {
           ])
         )
 
+        // A scrollbar on the left, as in a right-to-left textarea, moves the client area.
+        Object.defineProperty(input, 'clientLeft', { value: 16, configurable: true })
+        expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
+          expect.arrayContaining([
+            { property: 'padding-right', value: '12px' },
+            { property: 'padding-left', value: '27px' },
+          ])
+        )
+
+        // `scrollbar-gutter: stable both-edges` reserves 15px on each side.
         getComputedStyleSpy.mockRestore()
-        const rtlSpy = mockComputedStyle({ ...style, direction: 'rtl' })
+        const bothEdgesSpy = mockComputedStyle({
+          ...style,
+          'scrollbar-gutter': 'stable both-edges',
+        })
+        Object.defineProperty(input, 'clientWidth', { value: 168, configurable: true })
         try {
-          expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
-            expect.arrayContaining([
-              { property: 'padding-right', value: '12px' },
-              { property: 'padding-left', value: '27px' },
-            ])
-          )
+          for (const clientLeft of [1, 16]) {
+            Object.defineProperty(input, 'clientLeft', { value: clientLeft, configurable: true })
+            expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
+              expect.arrayContaining([
+                { property: 'padding-right', value: '27px' },
+                { property: 'padding-left', value: '27px' },
+              ])
+            )
+          }
         } finally {
-          rtlSpy.mockRestore()
+          bothEdgesSpy.mockRestore()
         }
       } finally {
         getComputedStyleSpy.mockRestore()
@@ -1185,6 +1202,126 @@ describe('MentionsInputLayout', () => {
     expect(at(document.body)).toMatchObject({ position: 'fixed', left: 142, top: 82 })
     // In the container's padding box: 142 - 90 - 2 = 50 across, 82 - 40 - 2 = 40 down.
     expect(at(null)).toEqual({ left: 50, top: 40, width: 200 })
+  })
+
+  describe('suggestions in the container', () => {
+    const lay = (
+      element: HTMLElement,
+      box: { left: number; top: number; width: number; height: number },
+      layout: Record<string, number> = {}
+    ): void => {
+      Object.defineProperty(element, 'getBoundingClientRect', {
+        value: () => ({ ...box, right: box.left + box.width, bottom: box.top + box.height }),
+        configurable: true,
+      })
+      for (const [property, value] of Object.entries(layout)) {
+        Object.defineProperty(element, property, { value, configurable: true })
+      }
+    }
+    const place = (
+      highlighter: HTMLElement,
+      container: HTMLElement,
+      options: { anchorMode?: 'caret' | 'left'; portal?: boolean } = {}
+    ) =>
+      calculateSuggestionsPosition({
+        caretPosition: { left: 30, top: 20 },
+        suggestionsPlacement: 'below',
+        anchorMode: options.anchorMode ?? 'caret',
+        resolvedPortalHost: options.portal === true ? document.body : null,
+        suggestions: document.createElement('div'),
+        highlighter: highlighter as HTMLDivElement,
+        container,
+      })
+
+    it('stays at the caret when the container scrolls', () => {
+      const highlighter = document.createElement('div')
+      const container = document.createElement('div')
+      lay(
+        container,
+        { left: 90, top: 40, width: 400, height: 300 },
+        {
+          offsetWidth: 400,
+          offsetHeight: 300,
+          clientLeft: 2,
+          clientTop: 2,
+        }
+      )
+      const scrollBy = (scrollTop: number) => {
+        container.scrollTop = scrollTop
+        lay(
+          highlighter,
+          { left: 100, top: 50 - scrollTop, width: 200, height: 100 },
+          {
+            offsetWidth: 200,
+            offsetHeight: 100,
+            clientLeft: 12,
+            clientTop: 12,
+          }
+        )
+        return place(highlighter, container)
+      }
+
+      expect(scrollBy(0)).toEqual({ left: 50, top: 40, width: 200 })
+      // The list scrolls with the container's content, so its offset stays the same.
+      expect(scrollBy(24)).toEqual({ left: 50, top: 40, width: 200 })
+    })
+
+    it("places the list in the container's own pixels under a scaled ancestor", () => {
+      const highlighter = document.createElement('div')
+      const container = document.createElement('div')
+      // scale(2): the container's 12px border is 24 screen pixels.
+      lay(
+        container,
+        { left: 0, top: 0, width: 800, height: 600 },
+        {
+          offsetWidth: 400,
+          offsetHeight: 300,
+          clientLeft: 12,
+          clientTop: 12,
+        }
+      )
+      lay(
+        highlighter,
+        { left: 24, top: 24, width: 400, height: 200 },
+        {
+          offsetWidth: 200,
+          offsetHeight: 100,
+        }
+      )
+
+      expect(place(highlighter, container)).toEqual({ left: 30, top: 20, width: 200 })
+      expect(place(highlighter, container, { portal: true })).toMatchObject({
+        left: 84,
+        top: 64,
+      })
+    })
+
+    it('pins the list to the control edge in left anchor mode, past the input margin', () => {
+      const control = document.createElement('div')
+      const highlighter = document.createElement('div')
+      const container = document.createElement('div')
+      control.append(highlighter)
+      lay(container, { left: 50, top: 10, width: 300, height: 100 }, { offsetWidth: 300 })
+      lay(control, { left: 50, top: 10, width: 300, height: 100 }, { offsetWidth: 300 })
+      // The input, and so the highlighter, has a 48px margin.
+      lay(
+        highlighter,
+        { left: 98, top: 58, width: 204, height: 4 },
+        {
+          offsetWidth: 204,
+          offsetHeight: 4,
+        }
+      )
+
+      expect(place(highlighter, container, { anchorMode: 'left', portal: true })).toMatchObject({
+        left: 50,
+        width: 300,
+      })
+      expect(place(highlighter, container, { anchorMode: 'left' })).toMatchObject({
+        left: 0,
+        width: 300,
+      })
+    })
   })
 
   it('returns null or zero from guard paths', () => {

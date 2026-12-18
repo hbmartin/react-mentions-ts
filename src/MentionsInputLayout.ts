@@ -297,6 +297,12 @@ export const getComputedStyleLengthProp = (forElement: Element, propertyName: st
   return Number.isFinite(length) ? length : 0
 }
 
+// How much a transformed ancestor scales an element on screen: its rect over its layout
+// size. Within a pixel they're the same size, and only rounded differently; an element
+// that isn't laid out has no scale to read.
+const getScale = (rectSize: number, offsetSize: number): number =>
+  rectSize > 0 && offsetSize > 0 && Math.abs(rectSize - offsetSize) >= 1 ? rectSize / offsetSize : 1
+
 export const calculateSuggestionsPosition = ({
   caretPosition,
   suggestionsPlacement,
@@ -311,12 +317,22 @@ export const calculateSuggestionsPosition = ({
   }
 
   const anchorToLeft = anchorMode === 'left'
+  const control = highlighter.parentElement ?? highlighter
   const highlighterRect = highlighter.getBoundingClientRect()
+  const scaleX = getScale(highlighterRect.width, highlighter.offsetWidth)
+  const scaleY = getScale(highlighterRect.height, highlighter.offsetHeight)
   const caretHeight = getComputedStyleLengthProp(highlighter, 'font-size')
-  // The caret is measured from the highlighter's padding edge, inside its border.
+  // Where the caret is on screen. It is measured from the highlighter's padding edge, inside
+  // its border, in the highlighter's own (unscaled, unscrolled) pixels. `anchorMode="left"`
+  // pins the list to the control's edge instead, whatever the input's margin.
   const viewportRelative = {
-    left: highlighterRect.left + (anchorToLeft ? 0 : highlighter.clientLeft + caretPosition.left),
-    top: highlighterRect.top + highlighter.clientTop + caretPosition.top,
+    left: anchorToLeft
+      ? control.getBoundingClientRect().left
+      : highlighterRect.left +
+        (highlighter.clientLeft + caretPosition.left - highlighter.scrollLeft) * scaleX,
+    top:
+      highlighterRect.top +
+      (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * scaleY,
   }
   const viewportDocument = (resolvedPortalHost ?? highlighter).ownerDocument
   const viewportWindow = viewportDocument.defaultView
@@ -324,7 +340,7 @@ export const calculateSuggestionsPosition = ({
     viewportDocument.documentElement.clientHeight,
     viewportWindow?.innerHeight ?? 0
   )
-  const desiredWidth = highlighter.offsetWidth
+  const desiredWidth = control.offsetWidth
 
   const position: SuggestionsPosition = {}
 
@@ -337,15 +353,8 @@ export const calculateSuggestionsPosition = ({
     position.width = width
     position.position = 'fixed'
 
-    let { left, top } = viewportRelative
-    left -= getComputedStyleLengthProp(suggestions, 'margin-left')
-    top -= getComputedStyleLengthProp(suggestions, 'margin-top')
-
-    if (!anchorToLeft) {
-      left -= highlighter.scrollLeft
-    }
-
-    top -= highlighter.scrollTop
+    const left = viewportRelative.left - getComputedStyleLengthProp(suggestions, 'margin-left')
+    const top = viewportRelative.top - getComputedStyleLengthProp(suggestions, 'margin-top')
 
     const maxLeft = Math.max(0, viewportWidth - width)
     position.left = Math.min(maxLeft, Math.max(0, left))
@@ -367,16 +376,21 @@ export const calculateSuggestionsPosition = ({
   const width = Math.min(desiredWidth, containerWidth)
   position.width = width
 
-  // Without a portal the list is placed in the container's padding box.
+  // Without a portal the list is placed in the container's padding box, in its own pixels,
+  // and scrolls with its content.
   const containerRect = container.getBoundingClientRect()
-  const containerLeft = containerRect.left + container.clientLeft
-  const containerTop = containerRect.top + container.clientTop
-  const left = anchorToLeft ? 0 : viewportRelative.left - containerLeft - highlighter.scrollLeft
-  const top = viewportRelative.top - containerTop - highlighter.scrollTop
+  const left =
+    (viewportRelative.left - containerRect.left) /
+      getScale(containerRect.width, container.offsetWidth) -
+    container.clientLeft +
+    container.scrollLeft
+  const top =
+    (viewportRelative.top - containerRect.top) /
+      getScale(containerRect.height, container.offsetHeight) -
+    container.clientTop +
+    container.scrollTop
 
-  if (anchorToLeft) {
-    position.left = 0
-  } else if (left + width > containerWidth) {
+  if (!anchorToLeft && left + width > containerWidth) {
     position.right = 0
   } else {
     position.left = left
@@ -385,8 +399,8 @@ export const calculateSuggestionsPosition = ({
   const shouldShowAboveCaret =
     suggestionsPlacement === 'above' ||
     (suggestionsPlacement === 'auto' &&
-      viewportRelative.top - highlighter.scrollTop + suggestions.offsetHeight > viewportHeight &&
-      suggestions.offsetHeight < viewportRelative.top - highlighter.scrollTop - caretHeight)
+      viewportRelative.top + suggestions.offsetHeight > viewportHeight &&
+      suggestions.offsetHeight < viewportRelative.top - caretHeight)
 
   position.top = shouldShowAboveCaret ? top - suggestions.offsetHeight - caretHeight : top
 
@@ -473,6 +487,24 @@ const getScrollbarGutter = (outerSize: number, clientSize: number, borders: numb
   return gutter >= MIN_SCROLLBAR_GUTTER ? gutter : 0
 }
 
+// Splits the room scrollbars take across the input between its left and right sides. A
+// scrollbar on the left (as in a right-to-left textarea) moves the client area, so it shows
+// in `clientLeft`; `scrollbar-gutter: stable both-edges` reserves the same room on each side.
+const getHorizontalGutters = (
+  input: InputElement,
+  borderLeft: number,
+  borderRight: number,
+  scrollbarGutter: string
+): { left: number; right: number } => {
+  const total = getScrollbarGutter(input.offsetWidth, input.clientWidth, borderLeft + borderRight)
+  const measuredLeft = getScrollbarGutter(input.clientLeft, 0, borderLeft)
+  let left = Math.min(total, measuredLeft)
+  if (left === 0 && scrollbarGutter.includes('both-edges')) {
+    left = total / 2
+  }
+  return { left, right: total - left }
+}
+
 // A size measured in a transformed ancestor is scaled; then the whole-pixel layout size is
 // the better guess. Otherwise the fractional size keeps the wrapping identical.
 const getLayoutSize = (rectSize: number, offsetSize: number): number =>
@@ -515,8 +547,8 @@ const getInputBoxStyles = (
 /**
  * Reads what the highlighter needs to match the input: its scroll position, its computed
  * typography, padding and border widths, and its border box within the control. The
- * input's scrollbar narrows its text area; the highlighter has none, so the scrollbar's
- * width is added to its padding on that side.
+ * input's scrollbars narrow its text area; the highlighter has none, so the room they take
+ * is added to its padding on each side they take it from.
  */
 export const getHighlighterViewPatch = (
   input: InputElement | null,
@@ -536,10 +568,11 @@ export const getHighlighterViewPatch = (
             (computed as unknown as Record<string, string | undefined>)[property] ?? ''
     const getLength = (property: string) => parseCssNumericValue(getStyleValue(property))
 
-    const gutterX = getScrollbarGutter(
-      input.offsetWidth,
-      input.clientWidth,
-      getLength('border-left-width') + getLength('border-right-width')
+    const gutterX = getHorizontalGutters(
+      input,
+      getLength('border-left-width'),
+      getLength('border-right-width'),
+      getStyleValue('scrollbar-gutter')
     )
     const gutterY = getScrollbarGutter(
       input.offsetHeight,
@@ -547,7 +580,8 @@ export const getHighlighterViewPatch = (
       getLength('border-top-width') + getLength('border-bottom-width')
     )
     const gutters: Partial<Record<string, number>> = {
-      [getStyleValue('direction') === 'rtl' ? 'padding-left' : 'padding-right']: gutterX,
+      'padding-left': gutterX.left,
+      'padding-right': gutterX.right,
       'padding-bottom': gutterY,
     }
 
