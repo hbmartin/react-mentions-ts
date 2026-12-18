@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import type { Mock, MockInstance } from 'vitest'
 import * as utils from '../src/utils'
@@ -1166,16 +1166,19 @@ describe('MentionsInput', () => {
       initialValue,
       onMentionsChange,
       singleLine = false,
+      inputRef,
       children,
     }: {
       initialValue: string
       onMentionsChange: (change: MentionsInputChangeEvent) => void
       singleLine?: boolean
+      inputRef?: React.Ref<MentionsInputHandle>
       children: React.ReactNode
     }) => {
       const [value, setValue] = React.useState(initialValue)
       return (
         <MentionsInput
+          ref={inputRef}
           singleLine={singleLine}
           value={value}
           onMentionsChange={(change) => {
@@ -1188,13 +1191,16 @@ describe('MentionsInput', () => {
       )
     }
 
-    const pickFirstAt = async (caret: number): Promise<HTMLTextAreaElement> => {
-      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const pickFirstAt = async (
+      caret: number,
+      root: HTMLElement = document.body
+    ): Promise<HTMLTextAreaElement> => {
+      const textarea = within(root).getByRole<HTMLTextAreaElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(caret, caret)
       fireEvent.select(textarea)
       await waitFor(() => {
-        expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+        expect(within(root).getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
       })
       fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
       return textarea
@@ -1337,27 +1343,98 @@ describe('MentionsInput', () => {
       expect(textarea.selectionStart).toBe('Ada #'.length)
     })
 
-    it.each([
-      ['a textarea, which turns \\r\\n into \\n', false, '\r\n', 'Ada\n'.length],
-      ['an input, which drops line breaks', true, '\n', 'Ada'.length],
-    ])('counts the caret after a pick as %s', async (_name, singleLine, suffix, expectedCaret) => {
-      const onMentionsChange = vi.fn()
+    // A Mention element, not a component: MentionsInput reads its children's props.
+    const lineBreakMention = (suffix: string) => {
       const base = createMarkupSerializer('@[__display__](__id__)')
+      return (
+        <Mention
+          trigger="@"
+          data={[{ id: 'ada', display: 'Ada' }]}
+          markup={{ ...base, insert: (mention) => `${base.insert(mention)}${suffix}` }}
+        />
+      )
+    }
+
+    it.each([
+      ['a textarea, which turns \\r\\n into \\n', false, '\r\n', '\n'],
+      ['an input, which drops line breaks', true, '\n', ''],
+    ])(
+      'stores the line breaks a pick adds as %s, so the next edit lands at the caret',
+      async (_name, singleLine, suffix, stored) => {
+        const onMentionsChange = vi.fn()
+        const ref = React.createRef<MentionsInputHandle>()
+        render(
+          <PickInput
+            initialValue="@X"
+            onMentionsChange={onMentionsChange}
+            singleLine={singleLine}
+            inputRef={ref}
+          >
+            {lineBreakMention(suffix)}
+          </PickInput>
+        )
+
+        const control = await pickFirstAt(1)
+        await waitFor(() => {
+          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${stored}X`)
+        })
+        expect(control.selectionStart).toBe(`Ada${stored}`.length)
+
+        act(() => {
+          ref.current?.insertText('!')
+        })
+        await waitFor(() => {
+          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${stored}!X`)
+        })
+      }
+    )
+
+    it('drops the line breaks a pick adds in a single-line input in another window', async () => {
+      const frame = document.createElement('iframe')
+      document.body.append(frame)
+      const frameBody = (frame.contentDocument as Document).body
+      const container = frameBody.ownerDocument.createElement('div')
+      frameBody.append(container)
+
+      try {
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput initialValue="@X" onMentionsChange={onMentionsChange} singleLine>
+            {lineBreakMention('\n')}
+          </PickInput>,
+          { container }
+        )
+
+        const control = await pickFirstAt(1, frameBody)
+        // Not an instance of this window's HTMLInputElement, but an input all the same.
+        expect(control).not.toBeInstanceOf(HTMLInputElement)
+        await waitFor(() => {
+          expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)X')
+        })
+        expect(control.selectionStart).toBe('Ada'.length)
+      } finally {
+        frame.remove()
+      }
+    })
+
+    it('parses the inserted text alone only when the new value reads another id', async () => {
+      const base = createMarkupSerializer('@[__display__](__id__)')
+      const findAll = vi.fn(base.findAll)
       render(
-        <PickInput initialValue="@X" onMentionsChange={onMentionsChange} singleLine={singleLine}>
+        <PickInput initialValue="hi @" onMentionsChange={vi.fn()}>
           <Mention
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{ ...base, insert: (mention) => `${base.insert(mention)}${suffix}` }}
+            markup={{ ...base, findAll }}
           />
         </PickInput>
       )
 
-      const control = await pickFirstAt(1)
+      await pickFirstAt(4)
       await waitFor(() => {
-        expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${suffix}X`)
+        expect(findAll).toHaveBeenCalledWith('hi @[Ada](ada)')
       })
-      expect(control.selectionStart).toBe(expectedCaret)
+      expect(findAll).not.toHaveBeenCalledWith('@[Ada](ada)')
     })
 
     it('puts the caret after what a custom insert adds after the mention', async () => {
