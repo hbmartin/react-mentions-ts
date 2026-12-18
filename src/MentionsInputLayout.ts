@@ -314,15 +314,6 @@ interface CoordinateSpace {
   readonly originY: number
 }
 
-const VIEWPORT_SPACE: CoordinateSpace = {
-  left: 0,
-  top: 0,
-  scaleX: 1,
-  scaleY: 1,
-  originX: 0,
-  originY: 0,
-}
-
 const getElementSpace = (element: Element): CoordinateSpace => {
   const rect = element.getBoundingClientRect()
   return {
@@ -335,44 +326,18 @@ const getElementSpace = (element: Element): CoordinateSpace => {
   }
 }
 
-const TRANSFORM_PROPERTIES = ['transform', 'translate', 'scale', 'rotate', 'perspective'] as const
-const FILTER_PROPERTIES = ['filter', 'backdropFilter'] as const
-const CONTAINING_WILL_CHANGE = /transform|translate|scale|rotate|perspective|filter/
-const CONTAINING_CONTAIN = /paint|layout|strict|content/
-
-const isActiveStyle = (value: string | undefined): boolean =>
-  value !== undefined && value !== '' && value !== 'none' && value !== 'normal'
-
-let isWebKit: boolean | undefined
-
-// Whether a `position: fixed` descendant is placed in this element instead of the viewport.
-// WebKit does not do so for filters.
-const establishesFixedContainingBlock = (element: Element): boolean => {
-  const view = element.ownerDocument.defaultView
-  if (typeof view?.getComputedStyle !== 'function') {
-    return false
-  }
-  const style = view.getComputedStyle(element)
-  const cssApi = (view as { CSS?: { supports?: (property: string, value: string) => boolean } }).CSS
-  isWebKit ??= cssApi?.supports?.('-webkit-backdrop-filter', 'none') === true
-  return (
-    TRANSFORM_PROPERTIES.some((property) => isActiveStyle(style[property])) ||
-    (!isWebKit && FILTER_PROPERTIES.some((property) => isActiveStyle(style[property]))) ||
-    isActiveStyle(style.containerType) ||
-    CONTAINING_WILL_CHANGE.test(style.willChange) ||
-    CONTAINING_CONTAIN.test(style.contain)
-  )
-}
-
-// A portaled list is fixed: placed in the viewport, unless the host or an ancestor of it
-// contains fixed elements, as a transformed one does.
+// A portaled list is fixed: placed in the viewport, unless the host or an ancestor of it is a
+// containing block for fixed elements, as a transformed one is. Which styles make one differs
+// between browsers, so a hidden fixed probe in the host shows where offset 0 lands and how big
+// a pixel is there.
 const getPortalSpace = (host: Element): CoordinateSpace => {
-  for (let element: Element | null = host; element !== null; element = element.parentElement) {
-    if (establishesFixedContainingBlock(element)) {
-      return getElementSpace(element)
-    }
-  }
-  return VIEWPORT_SPACE
+  const probe = host.ownerDocument.createElement('div')
+  probe.style.cssText =
+    'position:fixed;left:0;top:0;width:100px;height:100px;margin:0;border:0;padding:0;visibility:hidden;pointer-events:none'
+  host.append(probe)
+  const space = getElementSpace(probe)
+  probe.remove()
+  return space
 }
 
 export const calculateSuggestionsPosition = ({
