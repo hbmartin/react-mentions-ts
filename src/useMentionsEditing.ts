@@ -14,7 +14,7 @@ import {
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findReplacedMention } from './MentionsInputDerived'
+import { findInsertedMention, findReplacedMention } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -599,34 +599,51 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const end = start + replacedEnd - querySequenceStart
 
       const mentionDisplay = display
-      const mentionMarkup = serializer.insert({ id, display: mentionDisplay })
+      let mentionMarkup: string
+      try {
+        mentionMarkup = serializer.insert({ id, display: mentionDisplay })
+      } catch (error) {
+        // An id the serializer refuses, such as one its idPattern reads back as another:
+        // the pick changes nothing, and the app hears about it without the input breaking.
+        clearSuggestions()
+        ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(error)
+        return
+      }
       const insert = appendSpaceOnAdd ? `${mentionMarkup} ` : mentionMarkup
       const newValue = spliceString(value, start, end, insert)
-      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
 
       inputElementRef.current?.focus()
 
-      // A pick that doesn't read back as this child's mention where it was inserted, such as
-      // plain text right after another mention (`#[Topic](42)@alice`), changes nothing.
+      // The pick must read back as this child's mention within what it inserted, with the
+      // id the serializer reads from that text alone. Otherwise, as for plain text right after
+      // another mention (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`),
+      // it changes nothing.
+      const insertedMention = findInsertedMention(
+        newValue,
+        config,
+        childIndex,
+        start,
+        start + mentionMarkup.length
+      )
+      const readBack = serializer.findAll(mentionMarkup).at(0)
       if (
-        !nextMentions.mentions.some(
-          (mention) => mention.index === start && mention.childIndex === childIndex
-        )
+        insertedMention === undefined ||
+        (readBack !== undefined && insertedMention.id !== readBack.id)
       ) {
         clearSuggestions()
         return
       }
 
-      // The caret goes after what the input shows for the inserted text, which for a markup
-      // without __display__ (or plain text) is not the suggestion's display.
+      // The caret goes after what the input shows for the inserted mention, and its space.
       const newCaretPosition =
-        replacedEnd + nextMentions.plainText.length - previousSnapshot.plainText.length
+        insertedMention.plainTextIndex + insertedMention.display.length + (appendSpaceOnAdd ? 1 : 0)
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,
         pendingSelectionUpdate: true,
       })
 
+      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
       const nextSnapshot = cacheSnapshot(newValue, config, nextMentions)
       lastPickRef.current = { plainText: nextSnapshot.plainText, caret: newCaretPosition }
 

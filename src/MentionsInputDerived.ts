@@ -5,7 +5,7 @@ import type {
   MentionSelectionChangeEvent,
   QueryInfo,
 } from './types'
-import { getMentionsAndPlainText } from './utils'
+import { getMentionsAndPlainText, iterateMentionsMarkup } from './utils'
 
 export interface MentionValueSnapshot<
   Extra extends Record<string, unknown> = Record<string, unknown>,
@@ -51,6 +51,36 @@ export const findReplacedMention = <Extra extends Record<string, unknown>>(
   return mention?.childIndex === childIndex && mention.plainTextIndex === querySequenceStart
     ? mention
     : undefined
+}
+
+/**
+ * The mention of `childIndex` whose stored text lies entirely inside `[start, end)` of
+ * `value`: the mention a pick inserted there, if it reads back as one rather than running
+ * into the text after it.
+ */
+export const findInsertedMention = <Extra extends Record<string, unknown>>(
+  value: string,
+  config: ReadonlyArray<MentionChildConfig<Extra>>,
+  childIndex: number,
+  start: number,
+  end: number
+): { id: string; display: string; plainTextIndex: number } | undefined => {
+  let inserted: { id: string; display: string; plainTextIndex: number } | undefined
+  iterateMentionsMarkup(
+    value,
+    config,
+    (markup, index, plainTextIndex, id, display, mentionChildIndex) => {
+      if (
+        inserted === undefined &&
+        mentionChildIndex === childIndex &&
+        index >= start &&
+        index + markup.length <= end
+      ) {
+        inserted = { id, display, plainTextIndex }
+      }
+    }
+  )
+  return inserted
 }
 
 export const createMentionSelectionContext = <Extra extends Record<string, unknown>>(

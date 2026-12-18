@@ -514,7 +514,7 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 <Mention trigger="@" data={searchUsers} markup={usernames} />
 ```
 
-A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`.
+A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`. Picking a suggestion with such an id changes nothing, and the error goes to `reportError` (the console, and `window.onerror`).
 
 Mentions stored this way are edited as ordinary text; see [Mentions stored as shown](#mentions-stored-as-shown).
 
