@@ -485,7 +485,7 @@ serializer.findAll('Hello :wave and :smile')
 // ]
 ```
 
-A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, digits and underscores. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise:
+A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, digits and underscores. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
 
 ```ts
 createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
@@ -514,13 +514,13 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 <Mention trigger="@" data={searchUsers} markup={usernames} />
 ```
 
-A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id the pattern can't read back whole, such as `john doe`, rather than store a mention that reads back as `john`.
+A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`.
 
 Mentions stored this way are edited as ordinary text:
 
 - The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention.
 - Changing or deleting one reports `trigger.type: 'input'` to `onMentionsChange` and does not call `onRemove`; read the current mentions from `mentions`. Picking a suggestion still reports `'mention-add'` and calls `onAdd`.
-- Suggestions open when the text before the caret matches the `Mention`'s `trigger`, which for a string trigger means after white space or at the start, as for any mention. Editing `(@alice)` in place suggests nothing; pass a `RegExp` trigger to change that.
+- Suggestions open when the text before the caret matches the `Mention`'s `trigger`, which for a string trigger means after white space or at the start, as for any mention. Editing `(@alice)` in place suggests nothing; pass a `RegExp` trigger to change that. They also open only where a mention can start, so not right after another mention (`Topic@al`, stored as `#[Topic](42)@al`).
 
 ### `MentionSerializer` Interface
 

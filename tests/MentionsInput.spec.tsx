@@ -990,6 +990,33 @@ describe('MentionsInput', () => {
       expect(payload.mentions).toEqual([expect.objectContaining({ id: 'alan', display: '@alan' })])
     })
 
+    it('opens no list where a plain-text mention could not start', async () => {
+      render(
+        <MentionsInput value="#[Topic](42)@al hi @al">
+          <Mention
+            trigger="#"
+            data={[{ id: 42, display: 'Topic' }]}
+            markup="#[__display__](__id__)"
+          />
+          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+        </MentionsInput>
+      )
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      // `Topic@al`: stored as `#[Topic](42)@al`, which reads back as no mention.
+      textarea.setSelectionRange(8, 8)
+      fireEvent.select(textarea)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
+
+      textarea.setSelectionRange(15, 15)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+      })
+    })
+
     it('reports typing in a mention as input, without onRemove', () => {
       const onMentionsChange = vi.fn()
       const onRemove = vi.fn()

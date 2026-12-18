@@ -41,6 +41,7 @@ import {
   getSubstringIndex,
   mapPlainTextIndex,
 } from './utils'
+import { canSerializerStartAt } from './utils/serializerTraits'
 import { useEventCallback } from './utils/useEventCallback'
 
 interface ActiveSuggestionQuery<Extra extends Record<string, unknown>> {
@@ -189,6 +190,12 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
         const matchIndex = match.index ?? 0
         const querySequenceStart =
           substringStartIndex + substring.indexOf(replacementRange, matchIndex)
+        // Since the last mention, plain text and value line up one to one. A pick where this
+        // child's mention can't start (`#[Topic](42)@al` for plain text) wouldn't read back.
+        const startInValue = positionInValue - (caretPosition - querySequenceStart)
+        if (!canSerializerStartAt(childConfig.serializer, value, startInValue)) {
+          continue
+        }
         activeQueries.push({
           childIndex,
           queryInfo: {
