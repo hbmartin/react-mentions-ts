@@ -1296,6 +1296,101 @@ describe('MentionsInputLayout', () => {
       })
     })
 
+    it('keeps the input width in caret mode inside a wider control', () => {
+      const control = document.createElement('div')
+      const highlighter = document.createElement('div')
+      const container = document.createElement('div')
+      control.append(highlighter)
+      lay(container, { left: 0, top: 0, width: 900, height: 100 }, { offsetWidth: 900 })
+      lay(control, { left: 0, top: 0, width: 900, height: 100 }, { offsetWidth: 900 })
+      lay(
+        highlighter,
+        { left: 18, top: 0, width: 240, height: 40 },
+        {
+          offsetWidth: 240,
+          offsetHeight: 40,
+        }
+      )
+
+      // The caret is at 18 + 30 = 48; a list as wide as the control would have to move left.
+      expect(place(highlighter, container)).toEqual({ left: 48, top: 20, width: 240 })
+      expect(place(highlighter, container, { portal: true })).toMatchObject({
+        left: 48,
+        width: 240,
+      })
+    })
+
+    it("places a portaled list in a scaled host's own pixels", () => {
+      const host = document.createElement('div')
+      const highlighter = document.createElement('div')
+      const container = document.createElement('div')
+      document.body.append(host)
+      // A fixed list in a transformed host is placed in the host, and scaled with it.
+      host.style.transform = 'scale(2)'
+      lay(
+        host,
+        { left: 0, top: 0, width: 800, height: 600 },
+        {
+          offsetWidth: 400,
+          offsetHeight: 300,
+        }
+      )
+      lay(
+        highlighter,
+        { left: 40, top: 20, width: 400, height: 200 },
+        {
+          offsetWidth: 200,
+          offsetHeight: 100,
+        }
+      )
+
+      try {
+        // On screen the caret is at 40 + 30 × 2 = 100 across, 20 + 20 × 2 = 60 down.
+        expect(
+          calculateSuggestionsPosition({
+            caretPosition: { left: 30, top: 20 },
+            suggestionsPlacement: 'below',
+            anchorMode: 'caret',
+            resolvedPortalHost: host,
+            suggestions: document.createElement('div'),
+            highlighter,
+            container,
+          })
+        ).toEqual({ position: 'fixed', left: 50, top: 30, width: 200 })
+      } finally {
+        host.remove()
+      }
+    })
+
+    it('measures the caret line in screen pixels when placing a list above it', () => {
+      const highlighter = document.createElement('div')
+      const suggestions = document.createElement('div')
+      highlighter.style.fontSize = '16px'
+      lay(
+        highlighter,
+        { left: 0, top: 100, width: 400, height: 200 },
+        {
+          offsetWidth: 200,
+          offsetHeight: 100,
+        }
+      )
+      lay(suggestions, { left: 0, top: 0, width: 0, height: 0 }, { offsetHeight: 50 })
+
+      // The caret line ends at 100 + 20 × 2 = 140 and is 16 × 2 = 32 tall, so it starts at
+      // 108, where the list must end.
+      expect(
+        calculateSuggestionsPosition({
+          caretPosition: { left: 0, top: 20 },
+          suggestionsPlacement: 'above',
+          anchorMode: 'caret',
+          resolvedPortalHost: document.body,
+          suggestions,
+          highlighter,
+          container: document.createElement('div'),
+        })
+      ).toMatchObject({ top: 108 - 50 })
+    })
+
     it('pins the list to the control edge in left anchor mode, past the input margin', () => {
       const control = document.createElement('div')
       const highlighter = document.createElement('div')
