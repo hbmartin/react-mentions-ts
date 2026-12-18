@@ -11,7 +11,9 @@ interface SerializerTraits {
 
 // Kept under a symbol: object spread copies it, so an app wrapping a serializer as
 // `{ ...serializer, insert }` keeps its traits, while ids and JSON stay as the app sees them.
-const TRAITS = Symbol('serializerTraits')
+// A registered symbol is the same in the ESM and CommonJS builds, which an app may load both
+// of; the version changes if the traits' shape does.
+const TRAITS = Symbol.for('react-mentions-ts/serializer-traits@1')
 
 type WithTraits = MentionSerializer & { readonly [TRAITS]?: SerializerTraits }
 

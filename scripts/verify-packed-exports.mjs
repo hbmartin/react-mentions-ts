@@ -1,6 +1,7 @@
 // Packs the package as npm would publish it, installs the tarball into a scratch app and
 // imports what the README tells apps to import. Catches a file missing from `files` or a
-// path missing from the exports map, which the in-repo build cannot see.
+// path missing from the exports map, which the in-repo build cannot see, and anything that
+// breaks when an app loads both the ESM and the CommonJS build.
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
@@ -48,6 +49,8 @@ try {
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const name = ${JSON.stringify(packageJson.name)}
 const expected = ['MentionsInput', 'Mention', 'createMarkupSerializer', 'createPlainTextSerializer']
@@ -62,6 +65,34 @@ for (const [format, exports] of [['import', esm], ['require', cjs]]) {
   }
 }
 
+// A serializer made by one build keeps its template in the other's input: the default
+// Mention sharing it gets its |0 marker, so the stored value reads as \`Ada\`, not \`Ada|0\`.
+for (const [inputFormat, input, serializerFormat, serializers] of [
+  ['import', esm, 'require', cjs],
+  ['require', cjs, 'import', esm],
+]) {
+  const html = renderToStaticMarkup(
+    createElement(
+      input.MentionsInput,
+      { value: '@[Ada](ada)|0', onMentionsChange: () => {} },
+      createElement(input.Mention, {
+        trigger: '@',
+        data: [],
+        markup: serializers.createMarkupSerializer('@[__display__](__id__)', {
+          idPattern: /[a-z]+/,
+        }),
+      }),
+      createElement(input.Mention, { trigger: '@', data: [] })
+    )
+  )
+  const shown = /<textarea[^>]*>([^<]*)<\\/textarea>/.exec(html)?.[1]
+  if (shown !== 'Ada') {
+    throw new Error(
+      \`\${inputFormat}('\${name}') MentionsInput shows \${JSON.stringify(shown)} with a \${serializerFormat}('\${name}') serializer; expected "Ada".\`
+    )
+  }
+}
+
 const css = \`\${name}/styles/tailwind.css\`
 for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css)]) {
   if (!existsSync(path)) {
@@ -72,7 +103,9 @@ for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css
   )
 
   execFileSync(process.execPath, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
-  console.log(`${filename}: the package and its stylesheet import from the packed tarball.`)
+  console.log(
+    `${filename}: the package and its stylesheet import from the packed tarball, and its ESM and CommonJS builds work together.`
+  )
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }
