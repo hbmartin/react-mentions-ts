@@ -616,9 +616,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
       // The pick must read back as this child's mention within what it inserted, with the
       // picked id, or the id the serializer reads from that text alone (a template without
-      // `__id__` reads its display). Otherwise, as for plain text right after another mention
-      // (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`), it changes
-      // nothing.
+      // `__id__` reads its display); when it reads none there, as a pattern that looks at the
+      // text after the mention may, any id. Otherwise, as for plain text right after another
+      // mention (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`), it
+      // changes nothing.
       const inserted = readInsertedMention(
         newValue,
         config,
@@ -627,23 +628,30 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         start + mentionMarkup.length,
         start + insert.length
       )
+      const readBackId = serializer.findAll(mentionMarkup).at(0)?.id
       if (
         inserted === undefined ||
-        (inserted.id !== String(id) && inserted.id !== serializer.findAll(mentionMarkup).at(0)?.id)
+        (inserted.id !== String(id) && readBackId !== undefined && inserted.id !== readBackId)
       ) {
         clearSuggestions()
         return
       }
 
-      // The caret goes after everything the pick inserted, as the input shows it.
-      const newCaretPosition = inserted.caret
+      // The caret goes after everything the pick inserted, counted as the control holds the
+      // text: a textarea turns `\r\n` into `\n`, and an input drops line breaks.
+      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
+      const textBeforeCaret = nextMentions.plainText.slice(0, inserted.caret)
+      const newCaretPosition = (
+        inputElementRef.current instanceof HTMLInputElement
+          ? textBeforeCaret.replaceAll(/[\r\n]/g, '')
+          : normalizeLineEndings(textBeforeCaret)
+      ).length
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,
         pendingSelectionUpdate: true,
       })
 
-      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
       const nextSnapshot = cacheSnapshot(newValue, config, nextMentions)
       lastPickRef.current = { plainText: nextSnapshot.plainText, caret: newCaretPosition }
 

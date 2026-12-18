@@ -607,6 +607,24 @@ describe('highlighter box follows the input box', () => {
     }
   }
 
+  const openListAtCaret = async () => {
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    return openList()
+  }
+
+  const expectPortaledListAtCaret = async (list: HTMLElement) => {
+    // Portaled into the host, which the fixture renders apart from the input's root.
+    expect(list.closest('[data-slot="root"]')).toBeNull()
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
+      .toBeLessThanOrEqual(2)
+    expect(
+      Math.abs(list.getBoundingClientRect().top - getCaretAndTextBefore().textBefore.bottom)
+    ).toBeLessThanOrEqual(2)
+  }
+
   it.each([
     ['in a portal', undefined],
     ['inside the input', null],
@@ -622,12 +640,9 @@ describe('highlighter box follows the input box', () => {
       </div>
     )
 
-    const input = await getInput()
-    await userEvent.click(input)
-    input.setSelectionRange(3, 3)
-    const list = await openList()
+    const list = await openListAtCaret()
 
-    expect(input.getBoundingClientRect().width).toBe(240)
+    expect((await getInput()).getBoundingClientRect().width).toBe(240)
     await expect
       .poll(() => Math.abs(list.getBoundingClientRect().width - 240))
       .toBeLessThanOrEqual(1)
@@ -639,43 +654,72 @@ describe('highlighter box follows the input box', () => {
   const ScaledFixture = ({
     portalIntoScaledHost,
     suggestionsPlacement,
+    scale = 2,
+    hostStyle,
+    pageCss,
   }: {
     readonly portalIntoScaledHost: boolean
     readonly suggestionsPlacement?: 'above'
+    readonly scale?: number
+    readonly hostStyle?: React.CSSProperties
+    readonly pageCss?: string
   }) => {
     const [host, setHost] = useState<HTMLDivElement | null>(null)
     return (
-      <div
-        ref={setHost}
-        style={{ transform: 'scale(2)', transformOrigin: '0 0', width: 120, marginTop: 300 }}
-      >
-        <AlignmentFixture
-          initialValue="Hi "
-          typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
-          styling="input"
-          suggestionsPortalHost={portalIntoScaledHost ? host : undefined}
-          suggestionsPlacement={suggestionsPlacement}
-        />
-      </div>
+      <>
+        {pageCss === undefined ? null : <style>{pageCss}</style>}
+        <div
+          ref={setHost}
+          className="scaled-host"
+          style={{
+            transform: `scale(${scale.toString()})`,
+            transformOrigin: '0 0',
+            width: 120,
+            marginTop: 300,
+            ...hostStyle,
+          }}
+        >
+          <div className="fixture" style={{ direction: 'ltr' }}>
+            <AlignmentFixture
+              initialValue="Hi "
+              typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+              styling="input"
+              suggestionsPortalHost={portalIntoScaledHost ? host : undefined}
+              suggestionsPlacement={suggestionsPlacement}
+            />
+          </div>
+        </div>
+      </>
     )
   }
 
-  it('opens a list portaled into a scaled ancestor at the caret', async () => {
-    await renderBrowser(<ScaledFixture portalIntoScaledHost />)
+  it.each([
+    ['a scaled ancestor', {}],
+    [
+      'a scaled ancestor whose CSS hides and moves what it does not know',
+      {
+        pageCss: `.scaled-host > :not([data-slot], .fixture),
+          .scaled-host > :not([data-slot], .fixture) * {
+          display: none !important; transform: translate(50px, 50px) !important; }`,
+      },
+    ],
+    // A 100px box would overflow this host and show its scrollbar, on the left.
+    [
+      'a short right-to-left scrolling ancestor',
+      {
+        scale: 1,
+        hostStyle: { direction: 'rtl', height: 95, width: 200, overflow: 'auto', marginTop: 100 },
+      },
+    ],
+    // Less than a pixel on 100px, but 4px at 700px from the origin.
+    [
+      'an ancestor scaled close to 1',
+      { scale: 0.994, hostStyle: { paddingTop: 700, marginTop: 0 } },
+    ],
+  ] as const)('opens a list portaled into %s at the caret', async (_name, props) => {
+    await renderBrowser(<ScaledFixture portalIntoScaledHost {...props} />)
 
-    const input = await getInput()
-    await userEvent.click(input)
-    input.setSelectionRange(3, 3)
-    const list = await openList()
-
-    // Portaled into the host, which the fixture renders inside, not into the input's root.
-    expect(list.closest('[data-slot="root"]')).toBeNull()
-    await expect
-      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
-      .toBeLessThanOrEqual(2)
-    expect(
-      Math.abs(list.getBoundingClientRect().top - getCaretAndTextBefore().textBefore.bottom)
-    ).toBeLessThanOrEqual(2)
+    await expectPortaledListAtCaret(await openListAtCaret())
   })
 
   // Hosts that look like containing blocks for fixed elements but aren't one: the list is
@@ -709,27 +753,13 @@ describe('highlighter box follows the input box', () => {
   ] as const)('opens a list portaled into %s at the caret', async (_name, hostStyle, inline) => {
     await renderBrowser(<OffsetHostFixture hostStyle={hostStyle} inline={inline} />)
 
-    const input = await getInput()
-    await userEvent.click(input)
-    input.setSelectionRange(3, 3)
-    const list = await openList()
-
-    expect(list.closest('[data-slot="root"]')).toBeNull()
-    await expect
-      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
-      .toBeLessThanOrEqual(2)
-    expect(
-      Math.abs(list.getBoundingClientRect().top - getCaretAndTextBefore().textBefore.bottom)
-    ).toBeLessThanOrEqual(2)
+    await expectPortaledListAtCaret(await openListAtCaret())
   })
 
   it('ends a list above a scaled caret one scaled font size above its text', async () => {
     await renderBrowser(<ScaledFixture portalIntoScaledHost={false} suggestionsPlacement="above" />)
 
-    const input = await getInput()
-    await userEvent.click(input)
-    input.setSelectionRange(3, 3)
-    const list = await openList()
+    const list = await openListAtCaret()
 
     // The caret is 16px tall, 32px on screen.
     await expect

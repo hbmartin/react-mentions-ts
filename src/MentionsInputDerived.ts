@@ -6,6 +6,7 @@ import type {
   QueryInfo,
 } from './types'
 import { getMentionsAndPlainText, iterateMentionsMarkup } from './utils'
+import isStoredAsShown from './utils/isStoredAsShown'
 
 export interface MentionValueSnapshot<
   Extra extends Record<string, unknown> = Record<string, unknown>,
@@ -58,7 +59,8 @@ export const findReplacedMention = <Extra extends Record<string, unknown>>(
  * whose stored text lies entirely inside `[start, mentionEnd)`, if any rather than one running
  * into the text after it, and where the caret goes after everything inserted up to
  * `insertEnd` (a serializer's suffix, the appended space). That is the plain-text index at
- * `insertEnd`, or the end of a mention it falls inside.
+ * `insertEnd`; inside a mention stored as shown, which maps one to one, the same; inside any
+ * other mention, its end.
  */
 export const readInsertedMention = <Extra extends Record<string, unknown>>(
   value: string,
@@ -83,7 +85,8 @@ export const readInsertedMention = <Extra extends Record<string, unknown>>(
         id = mentionId
       }
       if (caret === undefined && index < insertEnd && insertEnd <= index + markup.length) {
-        caret = plainTextIndex + display.length
+        caret =
+          plainTextIndex + (isStoredAsShown(markup, display) ? insertEnd - index : display.length)
       }
     },
     (text, index, plainTextIndex) => {
