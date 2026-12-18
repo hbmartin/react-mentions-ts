@@ -1,4 +1,5 @@
 import createMarkupSerializer from './createMarkupSerializer'
+import createPlainTextSerializer from './createPlainTextSerializer'
 import mapPlainTextIndex, { mapPlainTextIndices } from './mapPlainTextIndex'
 
 describe('#mapPlainTextIndex', () => {
@@ -142,5 +143,26 @@ describe('#mapPlainTextIndex', () => {
         mapPlainTextIndex(value, config, indexInPlainText, inMarkupCorrection)
       )
     )
+  })
+
+  it('maps indices inside a mention stored as shown one to one, whatever the correction', () => {
+    const plainTextSerializer = createPlainTextSerializer('@')
+    const plainConfig = [
+      ...config,
+      {
+        markup: plainTextSerializer,
+        displayTransform: defaultDisplayTransform,
+        serializer: plainTextSerializer,
+      },
+    ]
+    const mixed = 'Hi @[John Doe](user:johndoe) and @alice!'
+    const insideAlice = 'Hi John Doe and @al'.length
+
+    for (const correction of ['START', 'END', 'NULL'] as const) {
+      expect(mapPlainTextIndex(mixed, plainConfig, insideAlice, correction)).toEqual(
+        mixed.indexOf('@alice') + 3
+      )
+    }
+    expect(mapPlainTextIndex(mixed, plainConfig, 5, 'NULL')).toBeNull()
   })
 })

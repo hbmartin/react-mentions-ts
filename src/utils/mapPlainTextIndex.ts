@@ -1,4 +1,5 @@
 import type { MentionChildConfig } from '../types'
+import isStoredAsShown from './isStoredAsShown'
 import iterateMentionsMarkup from './iterateMentionsMarkup'
 
 export type InMarkupCorrection = 'START' | 'END' | 'NULL'
@@ -67,10 +68,15 @@ export const mapPlainTextIndices = <
       pendingMappings[pendingIndex].indexInPlainText < mentionPlainTextIndex + display.length
     ) {
       const mapping = pendingMappings[pendingIndex]
-      results[mapping.resultIndex] =
-        mapping.inMarkupCorrection === 'NULL'
-          ? null
-          : index + (mapping.inMarkupCorrection === 'END' ? markup.length : 0)
+      if (isStoredAsShown(markup, display)) {
+        // Edited as ordinary text: every index inside it maps one to one.
+        results[mapping.resultIndex] = index + mapping.indexInPlainText - mentionPlainTextIndex
+      } else {
+        results[mapping.resultIndex] =
+          mapping.inMarkupCorrection === 'NULL'
+            ? null
+            : index + (mapping.inMarkupCorrection === 'END' ? markup.length : 0)
+      }
       pendingIndex += 1
     }
   }
@@ -88,8 +94,8 @@ export const mapPlainTextIndices = <
 
 // For the passed character index in the plain text string, returns the corresponding index
 // in the marked up value string.
-// If the passed character index lies inside a mention, the value of `inMarkupCorrection` defines the
-// correction to apply:
+// If the passed character index lies inside a mention (other than one stored as shown, which maps
+// one to one), the value of `inMarkupCorrection` defines the correction to apply:
 //   - 'START' to return the index of the mention markup's first char (default)
 //   - 'END' to return the index after its last char
 //   - 'NULL' to return null

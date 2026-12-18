@@ -3,7 +3,7 @@ const stripWithMap = (s: string) => {
   let out = ''
   const map: number[] = []
   // Iterate by code point to preserve surrogate pairs
-  for (let i = 0; i < s.length; ) {
+  for (let i = 0; i < s.length;) {
     const codePoint = s.codePointAt(i)
     if (codePoint === undefined) {
       i++

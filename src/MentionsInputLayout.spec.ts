@@ -952,6 +952,36 @@ describe('MentionsInputLayout', () => {
     }
   })
 
+  it('mirrors the input box onto the highlighter so input-only padding and borders align', () => {
+    const input = document.createElement('textarea')
+    const highlighter = document.createElement('div')
+    const inputBox: Record<string, string> = {
+      'padding-top': '8px',
+      'padding-left': '12px',
+      'border-top-width': '2px',
+      'border-left-width': '1px',
+      'box-sizing': 'border-box',
+      'tab-size': '4',
+    }
+    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
+      getPropertyValue: (property: string) => inputBox[property] ?? '',
+    })
+
+    try {
+      const patch = getHighlighterViewPatch(input, highlighter)
+
+      expect(patch?.typography).toEqual(
+        Object.entries(inputBox).map(([property, value]) => ({ property, value }))
+      )
+      expect(applyHighlighterViewPatch(highlighter, patch)).toBe(true)
+      expect(highlighter.style.paddingTop).toBe('8px')
+      expect(highlighter.style.borderTopWidth).toBe('2px')
+      expect(highlighter.style.boxSizing).toBe('border-box')
+    } finally {
+      getComputedStyleSpy.mockRestore()
+    }
+  })
+
   it('includes input height in highlighter view patches when the input is measured', () => {
     const input = document.createElement('textarea')
     const highlighter = document.createElement('div')
@@ -1094,6 +1124,8 @@ describe('MentionsInputLayout', () => {
         marginTop: 1,
       })
       expect(getInputInlineStyle(true)).toEqual({
+        position: 'relative',
+        display: 'block',
         background: 'transparent',
       })
     } finally {

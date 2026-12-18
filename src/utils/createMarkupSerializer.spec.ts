@@ -103,4 +103,84 @@ describe('createMarkupSerializer', () => {
       },
     ])
   })
+
+  describe('placeholders at the end of the markup', () => {
+    // Before 6.1 a trailing placeholder built `[^]+?`, which stopped after one character
+    // (one UTF-16 unit, so half of an emoji). Each row is a case from that report.
+    it.each([
+      ['@__id__', 'hi @alice and @bob_2', ['alice', 'bob_2']],
+      [':__id__', 'Hello :wave and :smile', ['wave', 'smile']],
+      [':__id__', ':👨‍👩‍👧', []],
+      // A markup serializer has no notion of word boundaries; plain-text storage needs
+      // createPlainTextSerializer, which skips addresses like this one.
+      ['@__id__', 'mail bob@example.com today', ['example']],
+    ])('%s finds %j in %j', (markup, value, expected) => {
+      expect(
+        createMarkupSerializer(markup)
+          .findAll(value)
+          .map((match) => match.id)
+      ).toEqual(expected)
+    })
+
+    it('round-trips an id through insert and findAll', () => {
+      const serializer = createMarkupSerializer(':__id__')
+      const value = `say ${serializer.insert({ id: 'wave', display: 'Wave' })} back`
+
+      expect(serializer.findAll(value)).toEqual([
+        { markup: ':wave', index: 4, id: 'wave', display: null },
+      ])
+    })
+
+    it('stops a non-trailing placeholder at the whole character after it', () => {
+      const serializer = createMarkupSerializer('__id__👋')
+
+      expect(serializer.findAll('hi alice👋 there').map((match) => match.id)).toEqual(['hi alice'])
+    })
+  })
+
+  describe('custom placeholder patterns', () => {
+    it('matches ids against idPattern', () => {
+      const serializer = createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ })
+
+      expect(serializer.findAll('nice :+1 and :thumbs-up').map((match) => match.id)).toEqual([
+        '+1',
+        'thumbs-up',
+      ])
+    })
+
+    it('matches displays against displayPattern', () => {
+      const serializer = createMarkupSerializer('@__display__', { displayPattern: /[A-Z][a-z]+/ })
+
+      expect(serializer.findAll('hi @Ada and @bob').map((match) => match.display)).toEqual(['Ada'])
+    })
+
+    it('keeps group positions when patterns use non-capturing groups', () => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)', {
+        idPattern: /(?:user|team):\d+/,
+      })
+
+      expect(serializer.findAll('@[Ada](user:1) @[Ops](x:2)')).toEqual([
+        { markup: '@[Ada](user:1)', index: 0, id: 'user:1', display: 'Ada' },
+      ])
+    })
+
+    it('rejects a pattern with capturing groups', () => {
+      expect(() => createMarkupSerializer('@__id__', { idPattern: /(\w+)/ })).toThrow(
+        /idPattern must not contain capturing groups/
+      )
+      expect(() =>
+        createMarkupSerializer('@__display__', { displayPattern: /(?<name>\w+)/ })
+      ).toThrow(/displayPattern must not contain capturing groups/)
+    })
+
+    it('rejects flags it cannot honour', () => {
+      expect(() => createMarkupSerializer('@__id__', { idPattern: /[a-z]+/i })).toThrow(/flags/)
+    })
+  })
+
+  it('treats whitespace and punctuation in markup literally', () => {
+    const serializer = createMarkupSerializer('#{__id__}, ok')
+
+    expect(serializer.findAll('see #{42}, ok').map((match) => match.id)).toEqual(['42'])
+  })
 })

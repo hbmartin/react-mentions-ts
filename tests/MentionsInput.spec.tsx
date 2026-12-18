@@ -7,7 +7,7 @@ import * as mentionsInputEditing from '../src/MentionsInputEditing'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as readConfigFromChildrenModule from '../src/utils/readConfigFromChildren'
 import { makeTriggerRegex } from '../src/utils/makeTriggerRegex'
-import { Mention, MentionsInput } from '../src/index'
+import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
 import {
   getFocusedSuggestionEntryForMentionChildren,
   getSuggestionsLayoutKey,
@@ -436,10 +436,19 @@ describe('MentionsInput', () => {
     const textarea = screen.getByRole('combobox')
     const highlighter = container.querySelector('[data-slot="highlighter"]')
     expect(highlighter).not.toBeNull()
-    expect(textarea.className).toEqual(expect.stringContaining('whitespace-pre-wrap'))
-    expect(textarea.className).toEqual(expect.stringContaining('break-words'))
-    expect(highlighter!.className).toEqual(expect.stringContaining('whitespace-pre-wrap'))
-    expect(highlighter!.className).toEqual(expect.stringContaining('break-words'))
+    expect(textarea).toHaveStyle({ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
+    expect(highlighter).toHaveStyle({ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
+  })
+
+  it('keeps the root positioned whatever style the app passes', () => {
+    const { container } = render(
+      <MentionsInput value="" style={{ position: 'static', margin: 4 }}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    const root = container.firstElementChild
+    expect(root).toHaveStyle({ position: 'relative', margin: '4px' })
   })
 
   it('should allow enabling spell checking via the spellCheck prop.', () => {
@@ -538,9 +547,7 @@ describe('MentionsInput', () => {
 
       const control = container.querySelector('[data-slot="control"]') as HTMLElement
       const initialHighlighter = control.firstElementChild as HTMLElement
-      expect(initialHighlighter).toHaveClass('whitespace-pre-wrap')
-      expect(initialHighlighter).toHaveClass('break-words')
-      expect(initialHighlighter).not.toHaveClass('break-normal')
+      expect(initialHighlighter).toHaveStyle({ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
 
       rerender(
         <MentionsInput value="Hello" singleLine>
@@ -550,9 +557,7 @@ describe('MentionsInput', () => {
 
       const updatedControl = container.querySelector('[data-slot="control"]') as HTMLElement
       const updatedHighlighter = updatedControl.firstElementChild as HTMLElement
-      expect(updatedHighlighter).toHaveClass('whitespace-pre')
-      expect(updatedHighlighter).toHaveClass('break-normal')
-      expect(updatedHighlighter).not.toHaveClass('whitespace-pre-wrap')
+      expect(updatedHighlighter).toHaveStyle({ whiteSpace: 'pre', overflowWrap: 'normal' })
     })
   })
 
@@ -863,6 +868,53 @@ describe('MentionsInput', () => {
       expect(payload.mentionId).toBe(data[0].id)
       expect(payload.trigger.type).toBe('mention-add')
     })
+  })
+
+  it('shows a plain-text mention as stored and puts the caret after it', async () => {
+    const onMentionsChange = vi.fn()
+    const PlainTextInput = () => {
+      const [value, setValue] = React.useState('hi @al and more')
+
+      return (
+        <MentionsInput
+          value={value}
+          onMentionsChange={(change) => {
+            onMentionsChange(change)
+            setValue(change.value)
+          }}
+        >
+          <Mention
+            trigger="@"
+            data={[{ id: 'alice', display: 'Alice Liddell' }]}
+            markup={createPlainTextSerializer('@', { idPattern: /[A-Za-z0-9_]{1,25}/ })}
+          />
+        </MentionsInput>
+      )
+    }
+
+    render(<PlainTextInput />)
+
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    fireEvent.focus(textarea)
+    textarea.setSelectionRange(6, 6)
+    fireEvent.select(textarea)
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+    })
+
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+
+    await waitFor(() => {
+      expect(textarea.value).toBe('hi @alice and more')
+      expect(textarea.selectionStart).toBe('hi @alice'.length)
+    })
+    const payload = getLastMentionsChange(onMentionsChange)
+    expect(payload.value).toBe('hi @alice and more')
+    expect(payload.plainTextValue).toBe('hi @alice and more')
+    expect(payload.mentions).toEqual([
+      expect.objectContaining({ id: 'alice', display: '@alice', plainTextIndex: 3 }),
+    ])
   })
 
   it('should append a trailing space when the mention config requests it.', async () => {

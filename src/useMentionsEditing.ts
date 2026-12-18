@@ -137,6 +137,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   argsRef.current = args
 
   const suggestionsMouseDownRef = useRef(false)
+  // Where the last picked suggestion left the text and caret.
+  const lastPickRef = useRef<{ readonly plainText: string; readonly caret: number } | null>(null)
   const composition = useMentionsComposition({
     stateRef: args.stateRef,
     inputElementRef: args.inputElementRef,
@@ -507,7 +509,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
 
       if (selectionStart !== null && selectionStart === selectionEnd) {
-        updateMentionsQueries(input.value, selectionStart)
+        // Chrome also fires `select` once the caret is restored after a pick. Querying there
+        // would reopen suggestions when the caret ends on a plain-text mention like `@alice`.
+        const pick = lastPickRef.current
+        const isAtLastPick =
+          !selectionChanged && pick?.caret === selectionStart && pick.plainText === input.value
+        if (!isAtLastPick) {
+          updateMentionsQueries(input.value, selectionStart)
+        }
       } else {
         clearSuggestions()
       }
@@ -576,16 +585,24 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const end = start + querySequenceEnd - querySequenceStart
 
       const mentionDisplay = display
-      let insert = serializer.insert({ id, display: mentionDisplay })
-
-      if (appendSpaceOnAdd) {
-        insert += ' '
-      }
+      const mentionMarkup = serializer.insert({ id, display: mentionDisplay })
+      const insert = appendSpaceOnAdd ? `${mentionMarkup} ` : mentionMarkup
       const newValue = spliceString(value, start, end, insert)
 
       inputElementRef.current?.focus()
 
-      let displayValue = childConfig.displayTransform(id, mentionDisplay)
+      // The input shows what the serializer reads back from the value, which for a markup
+      // without __display__ (or plain text) is not the suggestion's display.
+      const insertedMention = serializer
+        .findAll(mentionMarkup)
+        .find((match) => match.index === 0 && match.markup === mentionMarkup)
+      let displayValue =
+        insertedMention === undefined
+          ? childConfig.displayTransform(id, mentionDisplay)
+          : childConfig.displayTransform(
+              insertedMention.id,
+              insertedMention.display ?? insertedMention.id
+            )
       if (appendSpaceOnAdd) {
         displayValue += ' '
       }
@@ -601,6 +618,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         plainText: newPlainTextValue,
         idValue: newIdValue,
       } = getMentionsAndPlainText<Extra>(newValue, config)
+      lastPickRef.current = { plainText: newPlainTextValue, caret: newCaretPosition }
       const nextSnapshot = cacheSnapshot(newValue, config, {
         mentions,
         plainText: newPlainTextValue,

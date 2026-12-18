@@ -33,5 +33,6 @@ export type {
   SuggestionQueryState,
 } from './types'
 export { default as createMarkupSerializer } from './utils/createMarkupSerializer'
+export { default as createPlainTextSerializer } from './utils/createPlainTextSerializer'
 export { makeTriggerRegex } from './utils/makeTriggerRegex'
 export { default as getSubstringIndex } from './utils/getSubstringIndex'

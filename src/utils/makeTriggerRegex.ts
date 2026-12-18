@@ -1,5 +1,5 @@
 import createInternalRegExp from './createInternalRegExp'
-import escapeRegex from './escapeRegex'
+import escapeRegex, { escapeRegexClass } from './escapeRegex'
 
 interface TriggerOptions {
   allowSpaceInQuery?: boolean
@@ -17,6 +17,7 @@ export const makeTriggerRegex = (
   const { allowSpaceInQuery, ignoreAccents } = options
   const allowSpacesInQuery = allowSpaceInQuery === true
   const escapedTriggerChar = escapeRegex(trigger)
+  const triggerClassChars = escapeRegexClass(trigger)
 
   if (ignoreAccents === true) {
     // When ignoreAccents is true, use a Unicode-aware pattern.
@@ -27,7 +28,7 @@ export const makeTriggerRegex = (
     // Match Unicode letters and combining marks, but exclude the trigger and optionally spaces
     // The pattern allows letters followed by zero or more combining marks
     return createInternalRegExp(
-      `(?:^|\\s)(${escapedTriggerChar}((?:[^${spacePattern}${escapedTriggerChar}])*))$`,
+      `(?:^|\\s)(${escapedTriggerChar}((?:[^${spacePattern}${triggerClassChars}])*))$`,
       'u' // Unicode flag enables \p{} syntax
     )
   }
@@ -36,6 +37,6 @@ export const makeTriggerRegex = (
   // first capture group is the part to be replaced on completion
   // second capture group is for extracting the search query
   return createInternalRegExp(
-    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${escapedTriggerChar}]*))$`
+    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`
   )
 }

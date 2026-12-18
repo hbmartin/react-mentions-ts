@@ -4,6 +4,18 @@ import findPositionOfCapturingGroup from '../utils/findPositionOfCapturingGroup'
 import makeMentionsMarkup from '../utils/makeMentionsMarkup'
 import markupToRegex from '../utils/markupToRegex'
 import PLACEHOLDERS from '../utils/placeholders'
+import toPlaceholderGroup from '../utils/toPlaceholderGroup'
+
+interface MarkupSerializerOptions {
+  /**
+   * What an id may contain, e.g. `/[A-Za-z0-9_]{1,25}/`. Runs in Unicode mode and must not
+   * contain capturing groups. Defaults to everything up to the character that follows the
+   * placeholder in the markup, or to letters, digits and underscores when nothing follows it.
+   */
+  readonly idPattern?: RegExp
+  /** What a display may contain; same rules and default as `idPattern`. */
+  readonly displayPattern?: RegExp
+}
 
 interface SerializerMatcher {
   displayGroupIndex: number | null
@@ -15,10 +27,9 @@ const DUPLICATE_SERIALIZER_SUFFIX_PATTERN = /\|\d+$/u
 
 const createSerializerMatcher = (
   markup: string,
-  {
-    idPattern,
-  }: {
+  patterns: {
     idPattern?: string
+    displayPattern?: string
   } = {}
 ): SerializerMatcher => {
   const hasDisplayPlaceholder = markup.includes(PLACEHOLDERS.display)
@@ -28,11 +39,14 @@ const createSerializerMatcher = (
       ? 1 + findPositionOfCapturingGroup(markup, 'display')
       : null,
     idGroupIndex: 1 + findPositionOfCapturingGroup(markup, 'id'),
-    regex: markupToRegex(markup, { idPattern }),
+    regex: markupToRegex(markup, patterns),
   }
 }
 
-const createLegacyDuplicateMatcher = (markup: string): SerializerMatcher | null => {
+const createLegacyDuplicateMatcher = (
+  markup: string,
+  displayPattern: string | undefined
+): SerializerMatcher | null => {
   const suffixMatch = markup.match(DUPLICATE_SERIALIZER_SUFFIX_PATTERN)
   if (!suffixMatch || !markup.includes(PLACEHOLDERS.id)) {
     return null
@@ -48,12 +62,25 @@ const createLegacyDuplicateMatcher = (markup: string): SerializerMatcher | null 
   // the newer emitted format as @[Display](id)|0.
   const legacyMarkup = baseMarkup.replace(PLACEHOLDERS.id, `${PLACEHOLDERS.id}${suffix}`)
 
-  return createSerializerMatcher(legacyMarkup, { idPattern: '([^)]*?)' })
+  return createSerializerMatcher(legacyMarkup, { idPattern: '([^)]*?)', displayPattern })
 }
 
-const createMarkupSerializer = (markup: string): MentionSerializer => {
-  const matchers = [createSerializerMatcher(markup)]
-  const legacyDuplicateMatcher = createLegacyDuplicateMatcher(markup)
+const createMarkupSerializer = (
+  markup: string,
+  options: MarkupSerializerOptions = {}
+): MentionSerializer => {
+  const patterns = {
+    idPattern:
+      options.idPattern === undefined
+        ? undefined
+        : toPlaceholderGroup('idPattern', options.idPattern),
+    displayPattern:
+      options.displayPattern === undefined
+        ? undefined
+        : toPlaceholderGroup('displayPattern', options.displayPattern),
+  }
+  const matchers = [createSerializerMatcher(markup, patterns)]
+  const legacyDuplicateMatcher = createLegacyDuplicateMatcher(markup, patterns.displayPattern)
   if (legacyDuplicateMatcher !== null) {
     matchers.push(legacyDuplicateMatcher)
   }
@@ -67,7 +94,7 @@ const createMarkupSerializer = (markup: string): MentionSerializer => {
     const seenMatches = new Set<string>()
 
     for (const { displayGroupIndex, idGroupIndex, regex } of matchers) {
-      const globalRegex = createInternalRegExp(regex.source, 'g')
+      const globalRegex = createInternalRegExp(regex.source, 'gu')
       let match: RegExpExecArray | null
 
       while ((match = globalRegex.exec(value)) !== null) {

@@ -7,16 +7,7 @@ react-mentions-ts ships its markup with **Tailwind utility classes**. Consumers 
 
 ## Tailwind CSS
 
-The components assume Tailwind is available in the consuming app. A minimal setup looks like:
-
-```js
-// tailwind.config.js
-module.exports = {
-  content: ['./src/**/*.{js,ts,jsx,tsx}'],
-  theme: { extend: {} },
-  plugins: [],
-}
-```
+The built-in classes need Tailwind 4; Tailwind 3 is not supported. A minimal setup looks like:
 
 ```css
 /* src/index.css (or your global stylesheet) */
@@ -24,9 +15,9 @@ module.exports = {
 @import 'react-mentions-ts/styles/tailwind.css';
 ```
 
-The optional helper `react-mentions-ts/styles/tailwind.css` only declares an `@source "../dist";` directive so Tailwind v4 can detect the library's utility classes inside `node_modules/react-mentions-ts/dist`. Including it keeps your Tailwind config clean and avoids adding explicit `content` globs for the package.
+The helper `react-mentions-ts/styles/tailwind.css` only declares an `@source "../dist";` directive so Tailwind can detect the library's utility classes inside `node_modules/react-mentions-ts/dist`.
 
-If you are still on Tailwind v3, add `./node_modules/react-mentions-ts/dist/**/*.{js,jsx,ts,tsx}` to the `content` array instead of importing the helper file.
+Without any stylesheet the input still works: the styles that keep mentions aligned with the text, and the screen-reader-only text, are inline styles. Only the look (colors, borders, spacing) comes from the Tailwind classes.
 
 ## CSS class names
 
