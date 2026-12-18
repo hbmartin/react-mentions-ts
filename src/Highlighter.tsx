@@ -63,9 +63,8 @@ interface MentionHighlighterSegment {
 
 type HighlighterSegment = TextHighlighterSegment | MentionHighlighterSegment
 
-// Alignment, colour and white space are structural styles; the layout pass copies the
-// input's typography, padding, border widths and box-sizing onto the highlighter.
-const highlighterStyles = 'box-border w-full overflow-hidden'
+// Alignment, clipping, colour and white space are structural styles; the layout pass
+// gives the highlighter the input's border box, typography, padding and border widths.
 
 const singleLineContentWrapperStyle: CSSProperties = {
   display: 'inline-block',
@@ -335,7 +334,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
   )
   const segments = useMemo(() => buildHighlighterSegments(value, config), [config, value])
 
-  const rootClassName = cn(highlighterStyles, className)
+  const rootClassName = cn(className)
   const substringClass = cn(substringClassName)
   const caretClass = cn(caretClassName)
   const selectionMap = mentionSelectionMap ?? {}

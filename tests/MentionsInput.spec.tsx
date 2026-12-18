@@ -4351,6 +4351,32 @@ describe('MentionsInput', () => {
     expect(clickedSuggestion).toBe(true)
   })
 
+  it('copies the input typography again when its class changes at the same size', () => {
+    // jsdom has no ResizeObserver, so only the class check can notice this change.
+    const style = document.createElement('style')
+    style.textContent = '.tight { letter-spacing: 1px; } .loose { letter-spacing: 3px; }'
+    document.head.append(style)
+    const mention = <Mention trigger="@" data={data} />
+    const Fixture = ({ inputClassName }: { inputClassName: string }) => (
+      <MentionsInput value="hi" classNames={{ input: inputClassName }}>
+        {mention}
+      </MentionsInput>
+    )
+
+    try {
+      const { container, rerender } = render(<Fixture inputClassName="tight" />)
+      const highlighter = container.querySelector<HTMLElement>('[data-slot="highlighter"]')
+
+      expect(highlighter?.style.letterSpacing).toBe('1px')
+
+      rerender(<Fixture inputClassName="loose" />)
+
+      expect(highlighter?.style.letterSpacing).toBe('3px')
+    } finally {
+      style.remove()
+    }
+  })
+
   describe('internal behaviors', () => {
     const MentionsInput = MentionsInputInternalsHarness
 

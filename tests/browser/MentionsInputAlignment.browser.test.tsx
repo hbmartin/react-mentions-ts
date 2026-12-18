@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
 import { renderBrowser } from './render'
 
@@ -61,7 +61,6 @@ const GLYPH_CRITICAL_STYLES = [
   'lineHeight',
   'textTransform',
   'textIndent',
-  'boxSizing',
   'paddingTop',
   'paddingRight',
   'paddingBottom',
@@ -81,6 +80,8 @@ interface FixtureProps {
    * highlighter must follow it through the layout pass; `bare` loads no stylesheet at all.
    */
   readonly styling?: 'both' | 'input' | 'bare'
+  readonly suggestionsPortalHost?: null
+  readonly inputClassName?: string
 }
 
 // Box-model properties stay class-level by design, so the input-only variant leaves width to
@@ -92,6 +93,8 @@ function AlignmentFixture({
   typographyCss,
   singleLine = false,
   styling = 'both',
+  suggestionsPortalHost,
+  inputClassName = 'scenario-typography',
 }: FixtureProps) {
   const [value, setValue] = useState(initialValue)
   const scenarioCss = styling === 'input' ? withoutWidth(typographyCss) : typographyCss
@@ -99,7 +102,7 @@ function AlignmentFixture({
     styling === 'bare'
       ? undefined
       : styling === 'input'
-        ? { input: 'scenario-typography' }
+        ? { input: inputClassName }
         : { highlighter: 'scenario-typography', input: 'scenario-typography' }
 
   return (
@@ -113,6 +116,7 @@ function AlignmentFixture({
         singleLine={singleLine}
         onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
         classNames={classNames}
+        suggestionsPortalHost={suggestionsPortalHost}
       >
         <Mention trigger="@" data={users} />
       </MentionsInput>
@@ -299,11 +303,43 @@ describe.each(scenarios)(
   }
 )
 
+const lengthOf = (style: CSSStyleDeclaration, property: keyof CSSStyleDeclaration): number =>
+  Number.parseFloat(style[property] as string)
+
+// Where the text goes: the box inside the border, scrollbar and padding, in the viewport.
+const getContentBox = (element: HTMLElement) => {
+  const style = getComputedStyle(element)
+  const rect = element.getBoundingClientRect()
+  const paddingLeft = lengthOf(style, 'paddingLeft')
+  const paddingTop = lengthOf(style, 'paddingTop')
+
+  return {
+    left: rect.left + element.clientLeft + paddingLeft,
+    top: rect.top + element.clientTop + paddingTop,
+    width: element.clientWidth - paddingLeft - lengthOf(style, 'paddingRight'),
+    height: element.clientHeight - paddingTop - lengthOf(style, 'paddingBottom'),
+  }
+}
+
+const expectSameBox = (input: HTMLElement, highlighter: HTMLElement): void => {
+  const inputRect = input.getBoundingClientRect()
+  const highlighterRect = highlighter.getBoundingClientRect()
+  const differences = (['left', 'top', 'width', 'height'] as const).flatMap((side) => {
+    const outer = Math.abs(inputRect[side] - highlighterRect[side])
+    const inner = Math.abs(getContentBox(input)[side] - getContentBox(highlighter)[side])
+    return [
+      ...(outer > PIXEL_TOLERANCE ? [`border box ${side} differs by ${outer.toString()}`] : []),
+      ...(inner > PIXEL_TOLERANCE ? [`content box ${side} differs by ${inner.toString()}`] : []),
+    ]
+  })
+
+  expect(differences).toEqual([])
+}
+
 describe('highlighter alignment with no stylesheet', () => {
-  // Without any CSS the textarea keeps the browser's own font, padding, border and width.
-  // Structural styles and the layout pass still line the text up; only the box width is
-  // left to classes (or base.css), so this variant does not compare widths.
-  const markupValue = 'Hi @[First entry](first), how are you'
+  // Without any CSS the textarea keeps the browser's own font, padding, border and size.
+  // The highlighter still takes the input's box, so long lines wrap in the same places.
+  const markupValue = `Hi @[First entry](first), ${'and a long first line that must wrap '.repeat(4)}`
 
   it.each([false, true])('aligns the text when singleLine is %s', async (singleLine) => {
     await renderBrowser(
@@ -319,7 +355,142 @@ describe('highlighter alignment with no stylesheet', () => {
     const highlighter = getHighlighter()
 
     expectGlyphCriticalStylesToMatch(input, highlighter)
+    expectSameBox(input, highlighter)
     expectMentionAtInputText(input, highlighter, 'Hi ', 'First entry')
+    expect(Math.abs(highlighter.scrollHeight - input.scrollHeight)).toBeLessThanOrEqual(
+      PIXEL_TOLERANCE
+    )
+  })
+})
+
+describe('highlighter box follows the input box', () => {
+  const twoLines = 'Hi @[First entry](first),\nhow are you'
+  const font = 'font-family: Arial, sans-serif; font-size: 16px; line-height: 20px;'
+
+  it.each([
+    [
+      'a border-box textarea with thick borders',
+      `${font} box-sizing: border-box; height: 48px; padding: 4px 8px; border: 4px solid transparent;`,
+    ],
+    [
+      'a content-box textarea with padding',
+      `${font} box-sizing: content-box; height: 40px; padding: 10px 14px; border: 1px solid transparent;`,
+    ],
+    [
+      'a textarea with a margin',
+      `${font} box-sizing: border-box; height: 60px; margin: 6px 0 0 10px; padding: 4px; border: 2px solid transparent;`,
+    ],
+  ])('matches %s', async (_name, css) => {
+    await renderBrowser(
+      <AlignmentFixture initialValue={twoLines} typographyCss={css} styling="input" />
+    )
+
+    const input = await getInput()
+    const highlighter = getHighlighter()
+
+    expectSameBox(input, highlighter)
+    expectMentionAtInputText(input, highlighter, 'Hi ', 'First entry')
+  })
+
+  // Playwright's headless Chromium hides scrollbars, so the scrollbar gutter is unit-tested.
+  it('keeps the text width and content height of a scrolling textarea', async () => {
+    const manyLines = Array.from(
+      { length: 30 },
+      (_, index) => `line ${index.toString()} with some content`
+    ).join('\n')
+
+    await renderBrowser(
+      <>
+        <AlignmentFixture
+          initialValue={`Hi @[First entry](first)\n${manyLines}`}
+          typographyCss={`${font} box-sizing: content-box; height: 80px; padding: 6px 10px;
+          border: 1px solid transparent; overflow-y: scroll;`}
+          styling="input"
+        />
+      </>
+    )
+
+    const input = await getInput()
+    const highlighter = getHighlighter()
+
+    expect(
+      Math.abs(getContentBox(input).width - getContentBox(highlighter).width)
+    ).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+    expect(Math.abs(highlighter.scrollHeight - input.scrollHeight)).toBeLessThanOrEqual(
+      PIXEL_TOLERANCE
+    )
+    expectMentionAtInputText(input, highlighter, 'Hi ', 'First entry')
+  })
+
+  it('copies the typography again when the input class changes at the same size', async () => {
+    // A font change leaves every box the same size, so no resize observer reports it.
+    const boxCss = `${font} box-sizing: border-box; height: 48px; padding: 4px; border: 1px solid transparent;`
+    const styles = (
+      <style>{`.tight { ${boxCss} letter-spacing: 0px; } .loose { ${boxCss} letter-spacing: 3px; }`}</style>
+    )
+    const fixture = (inputClassName: string) => (
+      <>
+        {styles}
+        <AlignmentFixture
+          initialValue={twoLines}
+          typographyCss=""
+          styling="input"
+          inputClassName={inputClassName}
+        />
+      </>
+    )
+    const { rerender } = await renderBrowser(fixture('tight'))
+
+    expect(getHighlighter().style.letterSpacing).toBe(
+      getComputedStyle(await getInput()).letterSpacing
+    )
+
+    await rerender(fixture('loose'))
+
+    await expect.poll(() => getHighlighter().style.letterSpacing).toBe('3px')
+    expectMentionAtInputText(await getInput(), getHighlighter(), 'Hi ', 'First entry')
+  })
+
+  it.each([
+    ['in a portal', undefined],
+    ['inside the input', null],
+  ] as const)('opens the list at the caret of a bordered input %s', async (_name, host) => {
+    // Narrower than the page, so the list (as wide as the input) has room at the caret.
+    await renderBrowser(
+      <div style={{ width: 240 }}>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; padding: 4px 8px; border: 12px solid transparent;`}
+          styling="input"
+          suggestionsPortalHost={host}
+        />
+      </div>
+    )
+
+    const input = await getInput()
+    await userEvent.click(input)
+    input.setSelectionRange(3, 3)
+    await userEvent.keyboard('@')
+    await expect.element(page.getByRole('option', { name: 'First entry' })).toBeVisible()
+
+    const caret = document.querySelector('[data-mentions-caret]')
+    const textBeforeCaret = caret?.previousElementSibling
+    const list = document.querySelector('[data-slot="suggestions"]')
+    if (!caret || !textBeforeCaret || !list) {
+      throw new Error('Expected the caret marker, the text before it and the suggestions list')
+    }
+
+    // Below the line the caret is on, and (when it has room) at the caret.
+    await expect
+      .poll(() =>
+        Math.abs(list.getBoundingClientRect().top - textBeforeCaret.getBoundingClientRect().bottom)
+      )
+      .toBeLessThanOrEqual(1)
+    if (host === undefined) {
+      expect(
+        Math.abs(list.getBoundingClientRect().left - caret.getBoundingClientRect().left)
+      ).toBeLessThanOrEqual(1)
+    }
   })
 })
 

@@ -5,11 +5,11 @@ import type { CSSProperties } from 'react'
  * overlay alignment, caret measurement and visually hidden text. They are applied inline,
  * after any style an app passes, so no class or style can break them.
  *
- * Everything that is only a look stays in the default classes. So do the box-model
- * properties (width, height, margin, box-sizing, overflow, resize) and the input's font:
- * apps size and style the input through `classNames.input`, and the layout pass copies
- * the input's computed typography, padding, border widths and box-sizing onto the
- * highlighter, so the two stay aligned whatever sets them.
+ * Everything that is only a look stays in the default classes. So do the input's box-model
+ * properties (width, height, margin, box-sizing, overflow, resize) and its font: apps size
+ * and style the input through `classNames.input`, and the layout pass gives the
+ * highlighter the input's border box, computed typography, padding and border widths, so
+ * the two stay aligned whatever sets them.
  */
 
 export const visuallyHiddenStyle: CSSProperties = {
@@ -48,11 +48,15 @@ export const getInputStructuralStyle = (singleLine: boolean): CSSProperties =>
   singleLine ? inputStructuralSingleLine : inputStructuralMultiLine
 
 const highlighterStructuralBase: CSSProperties = {
+  // The layout pass replaces this box with the input's measured border box.
   position: 'absolute',
   top: 0,
   left: 0,
   right: 0,
   bottom: 0,
+  boxSizing: 'border-box',
+  // Clips the mirrored text to the input's box; the layout pass copies the input's scroll.
+  overflow: 'hidden',
   zIndex: 0,
   pointerEvents: 'none',
   color: 'transparent',
