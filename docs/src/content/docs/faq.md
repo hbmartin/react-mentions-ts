@@ -9,7 +9,7 @@ Tailwind 4 only generates utilities it finds in your source. Import `react-menti
 
 ## The caret or highlighted mentions look misaligned inside a scroll container
 
-The overlay and textarea must share the same font metrics, padding, and line-height. If you wrap `MentionsInput` in a scrollable element, avoid changing font size or box-sizing on an intermediate wrapper; apply styling directly to `MentionsInput` via `className` or `style`. The "Scrollable Composer" demo shows a working setup.
+The highlighter behind the textarea copies the textarea's box, font, padding and border widths, and copies them again when the textarea's size, class or style changes. Style the textarea through `classNames.input`; font, padding or border widths set on `classNames.highlighter` are replaced. A style change that reaches the textarea some other way without resizing it, such as a font size set on an ancestor, is picked up at the next edit. The "Scrollable Composer" demo shows a working setup inside a scroll container.
 
 ## I'm getting a "document is not defined" error during SSR
 

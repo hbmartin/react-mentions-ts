@@ -14,13 +14,14 @@ const selectionAwareClassNames = mergeClassNames(multilineMentionsClassNames, {
   highlighter: clsx(multilineMentionsClassNames.highlighter, 'transition-shadow'),
 })
 
+// Padding, font and text colour are structural on a mention, so the states change only
+// backgrounds, rings and shadows.
 const mentionChipClass = clsx(
-  'rounded-full px-2 py-0.5 text-sm font-semibold text-indigo-100',
-  'bg-indigo-500/30 shadow-inner shadow-indigo-900/20 transition-colors',
-  'data-[mention-selection=inside]:bg-emerald-500/35 data-[mention-selection=inside]:text-emerald-50',
+  'rounded-sm bg-indigo-500/30 shadow-inner shadow-indigo-900/20 transition-colors',
+  'data-[mention-selection=inside]:bg-emerald-500/35',
   'data-[mention-selection=boundary]:ring-2 data-[mention-selection=boundary]:ring-indigo-300 data-[mention-selection=boundary]:bg-indigo-500/40',
-  'data-[mention-selection=partial]:bg-amber-500/40 data-[mention-selection=partial]:text-amber-50',
-  'data-[mention-selection=full]:bg-indigo-500 data-[mention-selection=full]:text-white'
+  'data-[mention-selection=partial]:bg-amber-500/40',
+  'data-[mention-selection=full]:bg-indigo-500/60'
 )
 
 export default function MentionSelectionExample({ data }: { data: MentionDataItem[] }) {

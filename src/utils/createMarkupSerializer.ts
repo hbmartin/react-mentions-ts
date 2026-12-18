@@ -25,12 +25,14 @@ interface SerializerMatcher {
 
 const DUPLICATE_SERIALIZER_SUFFIX_PATTERN = /\|\d+$/u
 
+interface PlaceholderGroups {
+  readonly idPattern?: string
+  readonly displayPattern?: string
+}
+
 const createSerializerMatcher = (
   markup: string,
-  patterns: {
-    idPattern?: string
-    displayPattern?: string
-  } = {}
+  patterns: PlaceholderGroups = {}
 ): SerializerMatcher => {
   const hasDisplayPlaceholder = markup.includes(PLACEHOLDERS.display)
 
@@ -45,7 +47,7 @@ const createSerializerMatcher = (
 
 const createLegacyDuplicateMatcher = (
   markup: string,
-  displayPattern: string | undefined
+  patterns: PlaceholderGroups
 ): SerializerMatcher | null => {
   const suffixMatch = markup.match(DUPLICATE_SERIALIZER_SUFFIX_PATTERN)
   if (!suffixMatch || !markup.includes(PLACEHOLDERS.id)) {
@@ -62,14 +64,29 @@ const createLegacyDuplicateMatcher = (
   // the newer emitted format as @[Display](id)|0.
   const legacyMarkup = baseMarkup.replace(PLACEHOLDERS.id, `${PLACEHOLDERS.id}${suffix}`)
 
-  return createSerializerMatcher(legacyMarkup, { idPattern: '([^)]*?)', displayPattern })
+  return createSerializerMatcher(legacyMarkup, {
+    idPattern: patterns.idPattern ?? '([^)]*?)',
+    displayPattern: patterns.displayPattern,
+  })
 }
+
+// Patterns are part of the identity: the same template read with other patterns finds
+// other mentions. Without patterns the id stays the template, as it always was.
+const getSerializerId = (markup: string, options: MarkupSerializerOptions): string =>
+  options.idPattern === undefined && options.displayPattern === undefined
+    ? markup
+    : JSON.stringify([
+        'markup',
+        markup,
+        options.idPattern?.source ?? null,
+        options.displayPattern?.source ?? null,
+      ])
 
 const createMarkupSerializer = (
   markup: string,
   options: MarkupSerializerOptions = {}
 ): MentionSerializer => {
-  const patterns = {
+  const patterns: PlaceholderGroups = {
     idPattern:
       options.idPattern === undefined
         ? undefined
@@ -80,7 +97,7 @@ const createMarkupSerializer = (
         : toPlaceholderGroup('displayPattern', options.displayPattern),
   }
   const matchers = [createSerializerMatcher(markup, patterns)]
-  const legacyDuplicateMatcher = createLegacyDuplicateMatcher(markup, patterns.displayPattern)
+  const legacyDuplicateMatcher = createLegacyDuplicateMatcher(markup, patterns)
   if (legacyDuplicateMatcher !== null) {
     matchers.push(legacyDuplicateMatcher)
   }
@@ -94,14 +111,12 @@ const createMarkupSerializer = (
     const seenMatches = new Set<string>()
 
     for (const { displayGroupIndex, idGroupIndex, regex } of matchers) {
-      const globalRegex = createInternalRegExp(regex.source, 'gu')
-      let match: RegExpExecArray | null
-
-      while ((match = globalRegex.exec(value)) !== null) {
+      // matchAll steps past an empty match instead of finding it again forever.
+      for (const match of value.matchAll(createInternalRegExp(regex.source, 'gu'))) {
         const matchedMarkup = match[0]
         const idMatch = match[idGroupIndex]
 
-        if (typeof idMatch !== 'string') {
+        if (matchedMarkup.length === 0 || typeof idMatch !== 'string') {
           continue
         }
 
@@ -131,7 +146,7 @@ const createMarkupSerializer = (
   }
 
   return {
-    id: markup,
+    id: getSerializerId(markup, options),
     insert,
     findAll,
   }

@@ -24,12 +24,16 @@ describe('createPlainTextSerializer', () => {
     ['hi @alice and @bob_2', ['alice', 'bob_2']],
     ['@alice at the start', ['alice']],
     ['(@alice)', ['alice']],
+    ['"@alice"', ['alice']],
+    ['“@alice”', ['alice']],
   ])('finds the mentions in %j', (value, expected) => {
     expect(ids(value, usernames)).toEqual(expected)
   })
 
   it.each([
     ['mail bob@example.com today'],
+    ['mail bob+@example.com today'],
+    ['see a.@alice'],
     ['a lone @ sign'],
     ['@a_name_far_longer_than_twenty_five_characters'],
   ])('finds no mention in %j', (value) => {
@@ -48,6 +52,30 @@ describe('createPlainTextSerializer', () => {
     expect(ids('hej @åsa och @Łukasz_2')).toEqual(['åsa', 'Łukasz_2'])
   })
 
+  it('keeps combining marks in the word they follow', () => {
+    expect(ids('hi @नीरा and @cafe\u0301')).toEqual(['नीरा', 'cafe\u0301'])
+    // A narrower pattern finds no mention rather than part of one.
+    expect(ids('hi @cafe\u0301', usernames)).toEqual([])
+  })
+
+  it('round-trips an id with combining marks', () => {
+    const serializer = createPlainTextSerializer('@')
+
+    expect(ids(`hi ${serializer.insert({ id: 'cafe\u0301', display: 'Café' })}`)).toEqual([
+      'cafe\u0301',
+    ])
+  })
+
+  it.each([['john doe'], [''], ['a-b']])('refuses to store the id %j it cannot read back', (id) => {
+    expect(() => createPlainTextSerializer('@').insert({ id, display: id })).toThrow(TypeError)
+  })
+
+  it('refuses ids that do not match idPattern whole', () => {
+    expect(() =>
+      usernames.insert({ id: 'way_too_long_for_the_twenty_five', display: 'x' })
+    ).toThrow(/can't store the id/)
+  })
+
   it('treats a trigger with regex syntax literally', () => {
     expect(ids('c++ +plus', createPlainTextSerializer('+'))).toEqual(['plus'])
   })
@@ -55,6 +83,10 @@ describe('createPlainTextSerializer', () => {
   it('gives each trigger and pattern its own serializer id', () => {
     expect(createPlainTextSerializer('@').id).not.toBe(createPlainTextSerializer('#').id)
     expect(usernames.id).not.toBe(createPlainTextSerializer('@').id)
+    // A trigger that ends like a pattern starts must not collide with it.
+    expect(createPlainTextSerializer('@:', { idPattern: /word/ }).id).not.toBe(
+      createPlainTextSerializer('@', { idPattern: /:word/ }).id
+    )
   })
 
   it('rejects patterns it cannot embed', () => {
@@ -62,6 +94,7 @@ describe('createPlainTextSerializer', () => {
       /must not contain capturing groups/
     )
     expect(() => createPlainTextSerializer('@', { idPattern: /[a-z]+/i })).toThrow(/flags/)
+    expect(() => createPlainTextSerializer('@', { idPattern: /[a-z]*/ })).toThrow(/empty string/)
     expect(() => createPlainTextSerializer('')).toThrow(/non-empty trigger/)
   })
 })

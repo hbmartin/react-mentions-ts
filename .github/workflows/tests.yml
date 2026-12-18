@@ -31,6 +31,7 @@ jobs:
       - run: pnpm build
       - run: npx publint --pack npm
       - run: npx attw --pack . --profile node16
+      - run: pnpm verify:packed
   browser:
     runs-on: ubuntu-latest
     steps:

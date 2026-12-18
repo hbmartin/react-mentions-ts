@@ -2,9 +2,16 @@ import createInternalRegExp from './createInternalRegExp'
 import escapeRegex, { escapeRegexClass } from './escapeRegex'
 import PLACEHOLDERS from './placeholders'
 
+// A character that continues a word in any script: letters, combining marks (so `é` written
+// as `e` + U+0301, or the vowel signs of Devanagari, stay in the word), digits, connector
+// punctuation such as `_`, and the zero-width joiners.
+export const WORD_CHARACTER_CLASS = String.raw`[\p{L}\p{M}\p{N}\p{Pc}\p{Join_Control}]`
+
 // A placeholder that ends the markup has no closing character to stop at, so it takes a
-// whole word: letters, digits and underscores in any script.
-export const DEFAULT_TRAILING_PLACEHOLDER_PATTERN = String.raw`[\p{L}\p{N}_]+`
+// whole word.
+export const DEFAULT_TRAILING_PLACEHOLDER_PATTERN = `${WORD_CHARACTER_CLASS}+`
+
+const PLACEHOLDER_PATTERN = /__(?:display|id)__/g
 
 const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   const rest = markup.slice(markup.indexOf(placeholder) + placeholder.length)
@@ -32,17 +39,20 @@ const markupToRegex = (
     displayPattern?: string
   } = {}
 ): RegExp => {
-  const escapedMarkup = escapeRegex(markup)
+  const groups: Record<string, string | undefined> = {
+    [PLACEHOLDERS.display]: displayPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.display),
+    [PLACEHOLDERS.id]: idPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.id),
+  }
 
-  return createInternalRegExp(
-    escapedMarkup
-      .replace(
-        PLACEHOLDERS.display,
-        () => displayPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.display)
-      )
-      .replace(PLACEHOLDERS.id, () => idPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.id)),
-    'u'
-  )
+  // One pass over the template, so a pattern that contains a placeholder's text is not
+  // itself replaced. Only the first of each placeholder becomes a group.
+  const source = escapeRegex(markup).replaceAll(PLACEHOLDER_PATTERN, (placeholder) => {
+    const group = groups[placeholder]
+    groups[placeholder] = undefined
+    return group ?? placeholder
+  })
+
+  return createInternalRegExp(source, 'u')
 }
 
 export default markupToRegex

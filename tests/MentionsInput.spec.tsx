@@ -7,7 +7,12 @@ import * as mentionsInputEditing from '../src/MentionsInputEditing'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as readConfigFromChildrenModule from '../src/utils/readConfigFromChildren'
 import { makeTriggerRegex } from '../src/utils/makeTriggerRegex'
-import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
+import {
+  Mention,
+  MentionsInput,
+  createMarkupSerializer,
+  createPlainTextSerializer,
+} from '../src/index'
 import {
   getFocusedSuggestionEntryForMentionChildren,
   getSuggestionsLayoutKey,
@@ -109,6 +114,8 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       mentionChildren,
       getMentionChildren,
       getCurrentConfig,
+      currentSnapshot,
+      getCurrentSnapshot,
       isInlineAutocomplete,
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
@@ -514,6 +521,7 @@ describe('MentionsInput', () => {
       )
 
       const initialRoot = container.firstElementChild as HTMLElement
+      expect(initialRoot).toHaveAttribute('data-slot', 'root')
       expect(initialRoot).toHaveAttribute('data-multi-line', 'true')
       expect(initialRoot).not.toHaveAttribute('data-single-line')
 
@@ -915,6 +923,161 @@ describe('MentionsInput', () => {
     expect(payload.mentions).toEqual([
       expect.objectContaining({ id: 'alice', display: '@alice', plainTextIndex: 3 }),
     ])
+  })
+
+  describe('plain-text mentions are edited as text', () => {
+    const plainTextData = [
+      { id: 'alan', display: 'Alan Turing' },
+      { id: 'alice', display: 'Alice Liddell' },
+    ]
+
+    const PlainTextInput = ({
+      initialValue,
+      onMentionsChange,
+      onRemove,
+      idPattern = /[A-Za-z0-9_]{1,25}/,
+      suggestionsDisplay,
+    }: {
+      initialValue: string
+      onMentionsChange: (change: MentionsInputChangeEvent) => void
+      onRemove?: (id: string | number) => void
+      idPattern?: RegExp
+      suggestionsDisplay?: 'inline'
+    }) => {
+      const [value, setValue] = React.useState(initialValue)
+      const serializer = React.useMemo(
+        () => createPlainTextSerializer('@', { idPattern }),
+        [idPattern]
+      )
+
+      return (
+        <MentionsInput
+          value={value}
+          suggestionsDisplay={suggestionsDisplay}
+          onMentionsChange={(change) => {
+            onMentionsChange(change)
+            setValue(change.value)
+          }}
+        >
+          <Mention trigger="@" data={plainTextData} markup={serializer} onRemove={onRemove} />
+        </MentionsInput>
+      )
+    }
+
+    it('replaces the whole mention when picking with the caret inside it', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PlainTextInput initialValue="hi @alice and more" onMentionsChange={onMentionsChange} />
+      )
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(6, 6)
+      fireEvent.select(textarea)
+
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
+      })
+      fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
+
+      await waitFor(() => {
+        expect(textarea.value).toBe('hi @alan and more')
+        expect(textarea.selectionStart).toBe('hi @alan'.length)
+      })
+      const payload = getLastMentionsChange(onMentionsChange)
+      expect(payload.trigger.type).toBe('mention-add')
+      expect(payload.mentionId).toBe('alan')
+      expect(payload.mentions).toEqual([expect.objectContaining({ id: 'alan', display: '@alan' })])
+    })
+
+    it('reports typing in a mention as input, without onRemove', () => {
+      const onMentionsChange = vi.fn()
+      const onRemove = vi.fn()
+      render(
+        <PlainTextInput
+          initialValue="hi @a"
+          onMentionsChange={onMentionsChange}
+          onRemove={onRemove}
+        />
+      )
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(5, 5)
+      fireEvent.change(textarea, {
+        target: { value: 'hi @al', selectionStart: 6, selectionEnd: 6 },
+      })
+
+      const typed = getLastMentionsChange(onMentionsChange)
+      expect(typed.trigger.type).toBe('input')
+      expect(typed.mentions).toEqual([expect.objectContaining({ id: 'al' })])
+
+      fireEvent.change(textarea, { target: { value: 'hi ', selectionStart: 3, selectionEnd: 3 } })
+
+      const deleted = getLastMentionsChange(onMentionsChange)
+      expect(deleted.trigger.type).toBe('input')
+      expect(deleted.mentions).toEqual([])
+      expect(onRemove).not.toHaveBeenCalled()
+    })
+
+    it('hides the inline hint while the caret is inside a mention', async () => {
+      render(
+        <PlainTextInput
+          initialValue="hi @alice"
+          onMentionsChange={vi.fn()}
+          suggestionsDisplay="inline"
+        />
+      )
+
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(6, 6)
+      fireEvent.select(textarea)
+
+      // The query runs (the hint would offer Alan), but no hint is drawn over `ice`.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(document.querySelector('[data-slot="inline-suggestion"]')).toBeNull()
+
+      textarea.setSelectionRange(9, 9)
+      fireEvent.select(textarea)
+      await waitFor(() => {
+        expect(document.querySelector('[data-slot="inline-suggestion"]')).not.toBeNull()
+      })
+    })
+
+    it('reads the value again when idPattern changes', () => {
+      const Switcher = ({ idPattern }: { idPattern: RegExp }) => {
+        const [value, setValue] = React.useState('hi @[Ada](user42)')
+
+        return (
+          <MentionsInput value={value} onMentionsChange={(change) => setValue(change.value)}>
+            <Mention
+              trigger="@"
+              data={plainTextData}
+              markup={createMarkupSerializer('@[__display__](__id__)', { idPattern })}
+            />
+          </MentionsInput>
+        )
+      }
+      const { container, rerender } = render(<Switcher idPattern={/[a-z]+[0-9]*/} />)
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      const mention = () =>
+        container.querySelector('[data-slot="highlighter"] [data-slot="mention"]')
+
+      // An edit caches the parsed value for the current serializers.
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(6, 6)
+      fireEvent.change(textarea, {
+        target: { value: 'hi Ada!', selectionStart: 7, selectionEnd: 7 },
+      })
+      expect(textarea.value).toBe('hi Ada!')
+      expect(mention()).not.toBeNull()
+
+      // Letters only: `user42` is no longer an id, so the value is shown as it is stored.
+      rerender(<Switcher idPattern={/[a-z]+/} />)
+      expect(textarea.value).toBe('hi @[Ada](user42)!')
+      expect(mention()).toBeNull()
+    })
   })
 
   it('should append a trailing space when the mention config requests it.', async () => {
@@ -4189,6 +4352,32 @@ describe('MentionsInput', () => {
     expect(clickedSuggestion).toBe(true)
   })
 
+  it('copies the input typography again when its class changes at the same size', () => {
+    // jsdom has no ResizeObserver, so only the class check can notice this change.
+    const style = document.createElement('style')
+    style.textContent = '.tight { letter-spacing: 1px; } .loose { letter-spacing: 3px; }'
+    document.head.append(style)
+    const mention = <Mention trigger="@" data={data} />
+    const Fixture = ({ inputClassName }: { inputClassName: string }) => (
+      <MentionsInput value="hi" classNames={{ input: inputClassName }}>
+        {mention}
+      </MentionsInput>
+    )
+
+    try {
+      const { container, rerender } = render(<Fixture inputClassName="tight" />)
+      const highlighter = container.querySelector<HTMLElement>('[data-slot="highlighter"]')
+
+      expect(highlighter?.style.letterSpacing).toBe('1px')
+
+      rerender(<Fixture inputClassName="loose" />)
+
+      expect(highlighter?.style.letterSpacing).toBe('3px')
+    } finally {
+      style.remove()
+    }
+  })
+
   describe('internal behaviors', () => {
     const MentionsInput = MentionsInputInternalsHarness
 
@@ -4419,7 +4608,7 @@ describe('MentionsInput', () => {
         instance.executeOnChange(
           { type: 'input' },
           '',
-          { mentions: [], plainText: '', idValue: '' },
+          { mentions: [], plainText: '', idValue: '', storedAsShown: new Set() },
           '@[Ghost](ghost)',
           {
             mentions: [
@@ -4433,6 +4622,7 @@ describe('MentionsInput', () => {
             ],
             plainText: 'Ghost',
             idValue: 'ghost',
+            storedAsShown: new Set(),
           },
           []
         )

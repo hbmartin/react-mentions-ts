@@ -61,6 +61,9 @@ const isDocumentLike = (value: unknown): value is Document =>
   (value as { nodeType: number }).nodeType === 9 &&
   'body' in value
 
+const readInputAttributes = (input: InputElement | null): string | null =>
+  input === null ? null : `${input.className}\n${input.getAttribute('style') ?? ''}`
+
 export const useCaretLayout = <Extra extends Record<string, unknown>>(
   args: UseCaretLayoutArgs<Extra>
 ) => {
@@ -77,6 +80,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const scrollSyncFrameRef = useRef<number | null>(null)
   const autoResizeFrameRef = useRef<number | null>(null)
   const didUnmountRef = useRef(false)
+  // The input's class and style attributes when the highlighter last copied its box.
+  const syncedInputAttributesRef = useRef<string | null>(null)
   const pendingHighlighterRecomputeRef = useRef(false)
   const queuedHighlighterRecomputeRef = useRef(false)
   const previousCommitRef = useRef<ViewSyncCommit<Extra> | null>(null)
@@ -161,12 +166,13 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     }
   )
 
-  const updateHighlighterScroll = useEventCallback((): boolean =>
-    applyHighlighterViewPatch(
+  const updateHighlighterScroll = useEventCallback((): boolean => {
+    syncedInputAttributesRef.current = readInputAttributes(inputElementRef.current)
+    return applyHighlighterViewPatch(
       highlighterElementRef.current,
       getHighlighterViewPatch(inputElementRef.current, highlighterElementRef.current)
     )
-  )
+  })
 
   const resetTextareaHeight = useEventCallback((): boolean => {
     const { props } = argsRef.current
@@ -354,8 +360,9 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
       if (pendingViewSync.syncScroll) {
         patch.syncedScroll = true
-        layoutDidChange = updateHighlighterScroll() || layoutDidChange
+        // Resize the textarea first, so the highlighter copies its final box.
         layoutDidChange = resetTextareaHeight() || layoutDidChange
+        layoutDidChange = updateHighlighterScroll() || layoutDidChange
       }
 
       if (pendingViewSync.measureSuggestions) {
@@ -561,6 +568,18 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     flushPendingViewSync,
     requestViewSync,
   ])
+
+  // A new class or style can change the input's padding, border or font without changing
+  // its size, which the resize observer would miss. Comparing two strings per commit
+  // catches it, e.g. `classNames.input` swapping `px-2` for `px-4`.
+  useLayoutEffect(() => {
+    if (readInputAttributes(inputElementRef.current) !== syncedInputAttributesRef.current) {
+      requestViewSync(
+        { syncScroll: true, measureSuggestions: true, measureInline: true },
+        { flushNow: true }
+      )
+    }
+  })
 
   useEffect(() => {
     const ownerDocument = inputElementRef.current?.ownerDocument

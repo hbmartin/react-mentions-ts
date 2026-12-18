@@ -95,8 +95,7 @@ const getLastClientRect = (element: Element | null): DOMRect | undefined => {
 interface HighlighterViewPatch {
   scrollLeft: number
   scrollTop: number
-  height: string | null
-  typography: Array<{ property: string; value: string }>
+  styles: Array<{ property: string; value: string }>
 }
 
 interface TextareaResizePatch {
@@ -125,7 +124,8 @@ const TYPOGRAPHIC_STYLE_PROPS = [
 ] as const
 
 // The highlighter's box follows the input's, so a font, padding or border set only on the
-// input still lines the mirrored text up with what the input shows.
+// input still lines the mirrored text up with what the input shows. The highlighter is
+// always border-box, and the layout pass gives it the input's border-box size.
 const BOX_STYLE_PROPS = [
   'padding-top',
   'padding-right',
@@ -135,7 +135,6 @@ const BOX_STYLE_PROPS = [
   'border-right-width',
   'border-bottom-width',
   'border-left-width',
-  'box-sizing',
   'tab-size',
 ] as const
 
@@ -263,13 +262,16 @@ export const createViewSyncPatch = (): ViewSyncPatch => ({
 export const isMobileSafari = (): boolean =>
   typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)
 
+// iOS Safari insets textarea text relative to the mirrored overlay, so the textarea is
+// moved by this much and the highlighter is not.
+const MOBILE_SAFARI_TEXTAREA_SHIFT = { top: 1, left: -3 } as const
+
 export const getInputInlineStyle = (singleLine?: boolean): CSSProperties => {
   const style: CSSProperties = { ...getInputStructuralStyle(singleLine === true) }
 
   if (singleLine !== true && isMobileSafari()) {
-    // iOS Safari shifts multiline textarea content relative to the mirrored overlay.
-    style.marginTop = 1
-    style.marginLeft = -3
+    style.marginTop = MOBILE_SAFARI_TEXTAREA_SHIFT.top
+    style.marginLeft = MOBILE_SAFARI_TEXTAREA_SHIFT.left
   }
 
   return style
@@ -309,11 +311,12 @@ export const calculateSuggestionsPosition = ({
   }
 
   const anchorToLeft = anchorMode === 'left'
-  const caretOffsetParentRect = highlighter.getBoundingClientRect()
+  const highlighterRect = highlighter.getBoundingClientRect()
   const caretHeight = getComputedStyleLengthProp(highlighter, 'font-size')
+  // The caret is measured from the highlighter's padding edge, inside its border.
   const viewportRelative = {
-    left: caretOffsetParentRect.left + (anchorToLeft ? 0 : caretPosition.left),
-    top: caretOffsetParentRect.top + caretPosition.top,
+    left: highlighterRect.left + (anchorToLeft ? 0 : highlighter.clientLeft + caretPosition.left),
+    top: highlighterRect.top + highlighter.clientTop + caretPosition.top,
   }
   const viewportDocument = (resolvedPortalHost ?? highlighter).ownerDocument
   const viewportWindow = viewportDocument.defaultView
@@ -364,8 +367,12 @@ export const calculateSuggestionsPosition = ({
   const width = Math.min(desiredWidth, containerWidth)
   position.width = width
 
-  const left = anchorToLeft ? 0 : caretPosition.left - highlighter.scrollLeft
-  const top = caretPosition.top - highlighter.scrollTop
+  // Without a portal the list is placed in the container's padding box.
+  const containerRect = container.getBoundingClientRect()
+  const containerLeft = containerRect.left + container.clientLeft
+  const containerTop = containerRect.top + container.clientTop
+  const left = anchorToLeft ? 0 : viewportRelative.left - containerLeft - highlighter.scrollLeft
+  const top = viewportRelative.top - containerTop - highlighter.scrollTop
 
   if (anchorToLeft) {
     position.left = 0
@@ -456,6 +463,61 @@ export const areInlineSuggestionPositionsEqual = (
   left?.textTransform === right?.textTransform &&
   left?.wordSpacing === right?.wordSpacing
 
+const toPx = (value: number): string => `${value.toString()}px`
+
+// Overlay scrollbars take no room, and whole-pixel rounding can make one pixel appear.
+const MIN_SCROLLBAR_GUTTER = 2
+
+const getScrollbarGutter = (outerSize: number, clientSize: number, borders: number): number => {
+  const gutter = outerSize - clientSize - borders
+  return gutter >= MIN_SCROLLBAR_GUTTER ? gutter : 0
+}
+
+// A size measured in a transformed ancestor is scaled; then the whole-pixel layout size is
+// the better guess. Otherwise the fractional size keeps the wrapping identical.
+const getLayoutSize = (rectSize: number, offsetSize: number): number =>
+  Math.abs(rectSize - offsetSize) < 1 ? rectSize : offsetSize
+
+const getInputBoxStyles = (
+  input: InputElement,
+  highlighter: HTMLDivElement
+): Array<{ property: string; value: string }> => {
+  const offsetParent = highlighter.offsetParent
+  if (offsetParent === null || input.offsetParent === null) {
+    return []
+  }
+
+  const inputRect = input.getBoundingClientRect()
+  let left = input.offsetLeft
+  let top = input.offsetTop
+
+  if (input.offsetParent !== offsetParent) {
+    const parentRect = offsetParent.getBoundingClientRect()
+    left = inputRect.left - parentRect.left - offsetParent.clientLeft
+    top = inputRect.top - parentRect.top - offsetParent.clientTop
+  }
+
+  if (input instanceof HTMLTextAreaElement && isMobileSafari()) {
+    left -= MOBILE_SAFARI_TEXTAREA_SHIFT.left
+    top -= MOBILE_SAFARI_TEXTAREA_SHIFT.top
+  }
+
+  return [
+    { property: 'left', value: toPx(left) },
+    { property: 'top', value: toPx(top) },
+    { property: 'right', value: 'auto' },
+    { property: 'bottom', value: 'auto' },
+    { property: 'width', value: toPx(getLayoutSize(inputRect.width, input.offsetWidth)) },
+    { property: 'height', value: toPx(getLayoutSize(inputRect.height, input.offsetHeight)) },
+  ]
+}
+
+/**
+ * Reads what the highlighter needs to match the input: its scroll position, its computed
+ * typography, padding and border widths, and its border box within the control. The
+ * input's scrollbar narrows its text area; the highlighter has none, so the scrollbar's
+ * width is added to its padding on that side.
+ */
 export const getHighlighterViewPatch = (
   input: InputElement | null,
   highlighter: HTMLDivElement | null
@@ -464,8 +526,7 @@ export const getHighlighterViewPatch = (
     return null
   }
 
-  const height = input.clientHeight ? `${input.clientHeight}px` : null
-  let typography: Array<{ property: string; value: string }> = []
+  const styles: Array<{ property: string; value: string }> = []
   if (typeof globalThis.getComputedStyle === 'function') {
     const computed = globalThis.getComputedStyle(input)
     const getStyleValue =
@@ -473,19 +534,43 @@ export const getHighlighterViewPatch = (
         ? computed.getPropertyValue.bind(computed)
         : (property: string) =>
             (computed as unknown as Record<string, string | undefined>)[property] ?? ''
+    const getLength = (property: string) => parseCssNumericValue(getStyleValue(property))
 
-    typography = MIRRORED_STYLE_PROPS.flatMap((property) => {
+    const gutterX = getScrollbarGutter(
+      input.offsetWidth,
+      input.clientWidth,
+      getLength('border-left-width') + getLength('border-right-width')
+    )
+    const gutterY = getScrollbarGutter(
+      input.offsetHeight,
+      input.clientHeight,
+      getLength('border-top-width') + getLength('border-bottom-width')
+    )
+    const gutters: Partial<Record<string, number>> = {
+      [getStyleValue('direction') === 'rtl' ? 'padding-left' : 'padding-right']: gutterX,
+      'padding-bottom': gutterY,
+    }
+
+    for (const property of MIRRORED_STYLE_PROPS) {
       const value = getStyleValue(property)
+      if (!value) {
+        continue
+      }
 
-      return value ? [{ property, value }] : []
-    })
+      const gutter = gutters[property] ?? 0
+      styles.push({
+        property,
+        value: gutter > 0 ? toPx(parseCssNumericValue(value) + gutter) : value,
+      })
+    }
   }
+
+  styles.push(...getInputBoxStyles(input, highlighter))
 
   return {
     scrollLeft: input.scrollLeft,
     scrollTop: input.scrollTop,
-    height,
-    typography,
+    styles,
   }
 }
 
@@ -499,6 +584,14 @@ export const applyHighlighterViewPatch = (
 
   let didUpdate = false
 
+  // Size first: the scroll range depends on it.
+  for (const { property, value } of patch.styles) {
+    if (highlighter.style.getPropertyValue(property) !== value) {
+      highlighter.style.setProperty(property, value)
+      didUpdate = true
+    }
+  }
+
   if (highlighter.scrollLeft !== patch.scrollLeft) {
     highlighter.scrollLeft = patch.scrollLeft
     didUpdate = true
@@ -507,18 +600,6 @@ export const applyHighlighterViewPatch = (
   if (highlighter.scrollTop !== patch.scrollTop) {
     highlighter.scrollTop = patch.scrollTop
     didUpdate = true
-  }
-
-  if (patch.height !== null && highlighter.style.height !== patch.height) {
-    highlighter.style.height = patch.height
-    didUpdate = true
-  }
-
-  for (const { property, value } of patch.typography) {
-    if (highlighter.style.getPropertyValue(property) !== value) {
-      highlighter.style.setProperty(property, value)
-      didUpdate = true
-    }
   }
 
   return didUpdate

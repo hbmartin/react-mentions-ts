@@ -23,6 +23,7 @@ export default function Mention<Extra extends Record<string, unknown> = Record<s
     <span
       className={cn(mentionBaseClass, className)}
       style={withStructuralStyle(mentionStructuralStyle, style)}
+      data-slot="mention"
       data-mention-selection={selectionState ?? undefined}
     >
       {display}

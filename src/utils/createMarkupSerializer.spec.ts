@@ -114,6 +114,9 @@ describe('createMarkupSerializer', () => {
       // A markup serializer has no notion of word boundaries; plain-text storage needs
       // createPlainTextSerializer, which skips addresses like this one.
       ['@__id__', 'mail bob@example.com today', ['example']],
+      // Combining marks belong to the word they follow.
+      ['@__id__', 'hi @नीरा', ['नीरा']],
+      ['@__id__', 'hi @cafe\u0301 ok', ['cafe\u0301']],
     ])('%s finds %j in %j', (markup, value, expected) => {
       expect(
         createMarkupSerializer(markup)
@@ -175,6 +178,53 @@ describe('createMarkupSerializer', () => {
 
     it('rejects flags it cannot honour', () => {
       expect(() => createMarkupSerializer('@__id__', { idPattern: /[a-z]+/i })).toThrow(/flags/)
+    })
+
+    it.each([/\w*/, /(?:)/, /a?/])('rejects %s, which matches an empty string', (idPattern) => {
+      expect(() => createMarkupSerializer('@[__id__]', { idPattern })).toThrow(
+        /idPattern must not match an empty string/
+      )
+    })
+
+    it('returns when a pattern matches nothing at some positions', () => {
+      // `(?=a)` passes the empty-string check but matches zero characters inside a value.
+      const serializer = createMarkupSerializer('__id__', { idPattern: /(?=a)/ })
+
+      expect(serializer.findAll('')).toEqual([])
+      expect(serializer.findAll('banana')).toEqual([])
+    })
+
+    it('reads the legacy id|n form with idPattern', () => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)|0', {
+        idPattern: /[0-9]+/,
+      })
+
+      expect(serializer.findAll('@[Ada](12|0) @[Bob](abc|0)')).toEqual([
+        { markup: '@[Ada](12|0)', index: 0, id: '12', display: 'Ada' },
+      ])
+    })
+
+    it('does not treat a placeholder name inside a pattern as a placeholder', () => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)', {
+        displayPattern: /__id__|[A-Z][a-z]+/,
+      })
+
+      expect(serializer.findAll('@[__id__](1) @[Ada](2)')).toEqual([
+        { markup: '@[__id__](1)', index: 0, id: '1', display: '__id__' },
+        { markup: '@[Ada](2)', index: 13, id: '2', display: 'Ada' },
+      ])
+    })
+
+    it('gives each pattern its own serializer id', () => {
+      const plain = createMarkupSerializer('@[__display__](__id__)')
+      const digits = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[0-9]+/ })
+      const letters = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[a-z]+/ })
+
+      expect(plain.id).toBe('@[__display__](__id__)')
+      expect(new Set([plain.id, digits.id, letters.id]).size).toBe(3)
+      expect(
+        createMarkupSerializer('@[__display__](__id__)', { displayPattern: /[0-9]+/ }).id
+      ).not.toBe(digits.id)
     })
   })
 

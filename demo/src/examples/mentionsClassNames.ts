@@ -70,7 +70,8 @@ export function mergeClassNames(
   return merged
 }
 
-export const mentionPillClass = 'px-2 py-0.5 text-sm font-medium text-indigo-600'
+// A mention lines up with the input's own text, so its padding, font and text colour are
+// structural: a pill is drawn with background, radius, rings and shadows only.
+export const mentionPillClass = 'rounded-md bg-primary/20'
 
-export const mentionPillAccentClass =
-  'rounded-sm bg-emerald-500/15 px-2 py-0.5 text-sm font-medium text-emerald-600'
+export const mentionPillAccentClass = 'rounded-sm bg-emerald-500/15'

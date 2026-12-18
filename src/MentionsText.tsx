@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import type { RenderMentionsOptions } from './renderMentionsMarkup'
 import { renderMentionsToReact } from './renderMentionsMarkup'
-import { mentionsTextStructuralStyle } from './structuralStyles'
+import cn from './utils/cn'
 
 export interface MentionsTextProps extends RenderMentionsOptions {
   /** The stored markup value produced by `MentionsInput` */
@@ -14,7 +14,8 @@ export interface MentionsTextProps extends RenderMentionsOptions {
  * to `MentionsInput` for rendering saved messages.
  */
 const MentionsText = ({ value, className, ...options }: MentionsTextProps): ReactElement => (
-  <span className={className} style={mentionsTextStructuralStyle}>
+  // Keeps line breaks; a class that sets white-space (`whitespace-nowrap`) wins over it.
+  <span className={cn('whitespace-pre-wrap', className)}>
     {renderMentionsToReact(value, options)}
   </span>
 )

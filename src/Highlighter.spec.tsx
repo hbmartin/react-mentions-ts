@@ -1,7 +1,7 @@
 import React from 'react'
 import { getByText, render, waitFor } from '@testing-library/react'
 import Highlighter from './Highlighter'
-import { Mention } from './index'
+import { Mention, createPlainTextSerializer } from './index'
 
 const setFrameApi = (
   property: 'requestAnimationFrame' | 'cancelAnimationFrame',
@@ -574,5 +574,30 @@ describe('Highlighter', () => {
         delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
       }
     }
+  })
+
+  it('draws a plain-text mention as text while the caret is inside it', () => {
+    const plainText = createPlainTextSerializer('@')
+    const renderAt = (caret: number) => (
+      <Highlighter
+        selectionStart={caret}
+        selectionEnd={caret}
+        value="hi @alice ok"
+        onCaretPositionChange={vi.fn()}
+      >
+        <Mention trigger="@" data={[]} markup={plainText} />
+      </Highlighter>
+    )
+    const { container, rerender } = render(renderAt(6))
+    const caret = () => container.querySelector('[data-mentions-caret]')
+
+    expect(container.querySelector('[data-slot="mention"]')).toBeNull()
+    expect(caret()?.previousElementSibling?.textContent).toBe('@al')
+    expect(caret()?.nextElementSibling?.textContent).toBe('ice')
+
+    // At either edge the mention is drawn as a mention again.
+    rerender(renderAt(9))
+    expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('@alice')
+    expect(caret()?.nextElementSibling?.textContent).toBe(' ok')
   })
 })

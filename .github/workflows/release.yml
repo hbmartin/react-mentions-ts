@@ -52,6 +52,8 @@ jobs:
         run: npx publint --pack npm
       - name: Check types compatibility
         run: npx attw --pack . --profile node16
+      - name: Import the packed package
+        run: pnpm verify:packed
       - name: Publish to NPM
         run: |
           npm -v

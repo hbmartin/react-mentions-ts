@@ -20,4 +20,21 @@ describe('Mention', () => {
     expect(chip.style.display).toBe('inline')
     expect(chip.style.fontFamily).toBe('inherit')
   })
+
+  it('drops longhands of a structural shorthand from the app style', () => {
+    const { container } = render(
+      <Mention
+        trigger="@"
+        data={[]}
+        display="Walter White"
+        style={{ padding: 3, paddingLeft: 12, paddingInlineEnd: 6, background: 'yellow' }}
+      />
+    )
+
+    const chip = container.firstElementChild as HTMLElement
+    expect(chip.dataset.slot).toBe('mention')
+    expect(chip.style.paddingLeft).toBe('0px')
+    expect(chip.style.paddingInlineEnd).toBe('')
+    expect(chip.style.background).toBe('yellow')
+  })
 })
