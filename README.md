@@ -690,7 +690,7 @@ See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) f
 
 ### Inline Autocomplete Styling
 
-When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key.
+When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key. While the caret is inside a [mention stored as shown](#mentions-stored-as-shown), such as a plain-text `@alice`, a hint would cover the rest of it, so the suggestions list opens there instead, with the list's keys.
 
 ```tsx
 <MentionsInput
@@ -717,7 +717,7 @@ See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentio
 
 `MentionsInput` implements the [WAI-ARIA editable combobox with list autocomplete pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/):
 
-- The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
+- The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`, except while the caret is inside a mention stored as shown, where the list opens instead), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
 - The open suggestions overlay is a `role="listbox"` (labeled via `a11ySuggestionsListLabel`) whose focused `role="option"` is referenced by `aria-activedescendant`, so focus never leaves the input while navigating with the arrow keys.
 - Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`.
 - Remember to give the input an accessible name — pass `aria-label` or associate a `<label>` yourself.
