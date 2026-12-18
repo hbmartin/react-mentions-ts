@@ -70,13 +70,26 @@ export const MentionsInputInlineSuggestion = <Extra extends Record<string, unkno
       // eslint-disable-next-line react-perf/jsx-no-new-object-as-prop -- the position changes with the caret, so this element re-renders with it anyway.
       style={{ ...inlineSuggestionStructuralStyle, ...inlineSuggestionPosition }}
     >
-      <span className={textWrapperClassName} style={inlineSuggestionTextStructuralStyle}>
+      <span
+        className={textWrapperClassName}
+        style={inlineSuggestionTextStructuralStyle}
+        data-slot="inline-suggestion-text"
+      >
         {inlineSuggestion.hiddenPrefix ? (
-          <span className={prefixClassName} style={visuallyHiddenStyle} aria-hidden="true">
+          <span
+            className={prefixClassName}
+            style={visuallyHiddenStyle}
+            aria-hidden="true"
+            data-slot="inline-suggestion-prefix"
+          >
             {inlineSuggestion.hiddenPrefix}
           </span>
         ) : null}
-        <span className={suffixClassName} style={inlineSuggestionSuffixStructuralStyle}>
+        <span
+          className={suffixClassName}
+          style={inlineSuggestionSuffixStructuralStyle}
+          data-slot="inline-suggestion-suffix"
+        >
           {inlineSuggestion.visibleText}
         </span>
       </span>

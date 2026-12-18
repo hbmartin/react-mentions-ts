@@ -521,6 +521,7 @@ describe('MentionsInput', () => {
       )
 
       const initialRoot = container.firstElementChild as HTMLElement
+      expect(initialRoot).toHaveAttribute('data-slot', 'root')
       expect(initialRoot).toHaveAttribute('data-multi-line', 'true')
       expect(initialRoot).not.toHaveAttribute('data-single-line')
 

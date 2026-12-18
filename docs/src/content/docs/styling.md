@@ -47,13 +47,15 @@ Every rendered mention exposes a `data-mention-selection` attribute whenever the
 <Mention
   trigger="@"
   data={users}
-  className="rounded-full bg-indigo-500/25 px-2 py-0.5 text-sm font-semibold text-indigo-100 transition
-             data-[mention-selection=inside]:bg-emerald-500/35 data-[mention-selection=inside]:text-emerald-50
+  className="rounded-sm bg-indigo-500/25 transition
+             data-[mention-selection=inside]:bg-emerald-500/35
              data-[mention-selection=boundary]:ring-2 data-[mention-selection=boundary]:ring-indigo-300
-             data-[mention-selection=partial]:bg-amber-500/35 data-[mention-selection=partial]:text-amber-50
-             data-[mention-selection=full]:bg-indigo-500 data-[mention-selection=full]:text-white"
+             data-[mention-selection=partial]:bg-amber-500/35
+             data-[mention-selection=full]:bg-indigo-500/60"
 />
 ```
+
+A mention sits behind the input's own text, so its padding, font and text color are structural styles that always match the input: classes for them have no effect. Style mentions with backgrounds, border radius, rings, outlines and shadows.
 
 See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) for a complete example that combines styling with the `onMentionSelectionChange` callback.
 
@@ -77,7 +79,7 @@ Customize the inline hint appearance via the `classNames` prop:
 | ------------------------ | ------------------------------------------------- |
 | `inlineSuggestion`       | The absolutely-positioned wrapper around the hint |
 | `inlineSuggestionText`   | The visible completion text                       |
-| `inlineSuggestionPrefix` | The already-typed portion (hidden with `sr-only`) |
+| `inlineSuggestionPrefix` | The already-typed portion (visually hidden)       |
 | `inlineSuggestionSuffix` | The remaining suggestion shown after the caret    |
 
 See [demo/src/examples/MentionSelection.tsx](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/MentionSelection.tsx) and [demo/src/examples/mentionsClassNames.ts](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/mentionsClassNames.ts) for full styling examples.

@@ -6,8 +6,11 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ### Added
 
-- `createPlainTextSerializer(trigger, { idPattern })` stores a mention as exactly what the person sees, such as `@alice`, with no hidden markup. A trigger right after a letter, digit or underscore is not a mention, so `bob@example.com` stays text. Mentions stored this way are edited as ordinary text: the caret can sit inside them, Backspace removes one character, and editing a handle suggests again.
-- `createMarkupSerializer(markup, { idPattern, displayPattern })` takes a `RegExp` for what an id or display may contain. The pattern must not contain capturing groups.
+- `createPlainTextSerializer(trigger, { idPattern })` stores a mention as exactly what the person sees, such as `@alice`, with no hidden markup. A mention starts at the start of the text, after white space, or after an opening bracket or quote, so `bob@example.com` and `bob+@example.com` stay text. `insert` throws for an id the pattern can't read back whole (`john doe`). Mentions stored this way are edited as ordinary text:
+  - the caret can sit inside them, Backspace removes one character, and editing a handle suggests again;
+  - picking a suggestion with the caret inside one replaces the whole mention;
+  - changing or deleting one reports `trigger.type: 'input'` and does not call `onRemove`; picking still reports `'mention-add'` and calls `onAdd`.
+- `createMarkupSerializer(markup, { idPattern, displayPattern })` takes a `RegExp` for what an id or display may contain. The pattern runs in Unicode mode and must not contain capturing groups, match an empty string, or use the `i`, `m`, `s` or `v` flags. A serializer's `id` (and so the `serializerId` in events) includes its patterns when given, so two `Mention`s may share a template with different patterns.
 - Uncontrolled mode: `MentionsInput` works without `value`, seeded by `defaultValue`. A `name` prop renders a hidden input carrying the markup value, so plain forms, React 19 form actions and form libraries receive it; a form reset restores `defaultValue`.
 - `MentionsText` displays a stored markup value read-only, with the `parseMentionsMarkup` and `renderMentionsToReact` helpers behind it.
 - Copy and cut also write a `text/html` payload, so mentions survive apps that drop the custom clipboard type.
@@ -15,17 +18,19 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 ### Fixed
 
 - `react-mentions-ts/styles/tailwind.css` is in the exports map, with a types condition, so the import in the README resolves where exports maps are enforced. 6.0.0 shipped the file without exporting it.
-- A placeholder at the end of a markup template, as in `createMarkupSerializer(':__id__')`, matched only one character (half of an emoji). It now matches a whole word: letters, digits and underscores in any script. Serializer patterns run in Unicode mode.
+- A placeholder at the end of a markup template, as in `createMarkupSerializer(':__id__')`, matched only one character (half of an emoji). It now matches a whole word in any script: letters, combining marks, digits and underscores. Serializer patterns run in Unicode mode.
+  - **Migration:** a trailing id that is a symbol, such as `:+` or `:★`, matched before and no longer does. Pass a pattern for it: `createMarkupSerializer(':__id__', { idPattern: /[^\s:]+/ })`.
 - `makeTriggerRegex(trigger, { ignoreAccents: true })` threw for triggers such as `#` or `,`.
 - After picking a suggestion, the caret lands at the end of what the input shows, also when the serializer shows something other than the suggestion's display (a template without `__display__`, or plain text).
 - Pasting mention HTML whose plain-text copy has Windows line endings keeps the mentions.
 - Text alignment and screen-reader text no longer depend on Tailwind. The styles that keep the input and its highlighter in line, and the visually hidden text, are inline styles now, so they hold with no stylesheet or with a stylesheet that does not generate the library's classes.
-- The highlighter copies the input's padding, border widths, `box-sizing` and `tab-size` along with its typography, so padding or a font set only through `classNames.input` no longer misaligns mentions.
+- The highlighter takes the input's border box (its position and size within the control), padding, border widths and `tab-size` along with its typography, and clips its text to that box. So padding, borders, margins or a font set only through `classNames.input` no longer misalign mentions, and without a stylesheet the highlighter wraps lines where the textarea does. A class change that keeps the input's size, such as a new font, is picked up too.
+- The suggestions list opens at the caret of an input with a thick border, and at the caret inside a plain-text mention rather than at its start.
 
 ### Changed
 
-- Inline styles that alignment depends on now win over the `style` prop: `position: relative` on `MentionsInput`, and on `Mention` its `display`, inherited font, transparent text color and zero padding. A `style` that changed these broke alignment before.
-- These classes are no longer emitted, replaced by inline styles: `relative` on the root; `relative block bg-transparent whitespace-pre-wrap break-words` on the input; `text-start text-transparent pointer-events-none` and the whitespace classes on the highlighter and its parts; `inline text-transparent p-0` and the font-inherit classes on mentions; `absolute inline-block pointer-events-none whitespace-pre z-[2]` on the inline suggestion; `sr-only` on its hidden prefix and the loading text; `whitespace-pre-wrap` on `MentionsText`. CSS that targeted them should target `data-slot` attributes instead.
+- Inline styles that alignment depends on now win over the `style` prop: `position: relative` on `MentionsInput`, and on `Mention` its `display`, inherited font, transparent text color and zero padding (padding longhands such as `paddingLeft` are dropped too). A `style` that changed these broke alignment before.
+- These classes are no longer emitted, replaced by inline styles: `relative` on the root; `relative block bg-transparent whitespace-pre-wrap break-words` on the input; `box-border w-full overflow-hidden text-start text-transparent pointer-events-none`, the font-inherit classes and the whitespace classes on the highlighter and its parts; `inline text-transparent p-0` and the font-inherit classes on mentions; `absolute inline-block pointer-events-none whitespace-pre z-[2]` on the inline suggestion; `sr-only` on its hidden prefix and the loading text. CSS that targeted them should target `data-slot` attributes instead. New slots: `root` (the `MentionsInput` wrapper), `mention`, `inline-suggestion-text`, `inline-suggestion-prefix` and `inline-suggestion-suffix`, alongside the existing `control`, `highlighter`, `input`, `inline-suggestion` and `suggestions`.
 - The size check counts what an import really loads, `class-variance-authority`, `clsx` and `tailwind-merge` included (React excluded): about 31 kB gzipped for `MentionsInput` and `Mention`.
 
 ### Documentation

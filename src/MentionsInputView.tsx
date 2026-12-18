@@ -35,6 +35,7 @@ const MentionsInputView = ({
     ref={rootRef}
     className={rootClassName}
     style={style}
+    data-slot="root"
     data-single-line={singleLine ? 'true' : undefined}
     data-multi-line={singleLine ? undefined : 'true'}
   >

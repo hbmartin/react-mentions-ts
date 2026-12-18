@@ -137,7 +137,7 @@ describe('MentionsText', () => {
 
     const root = container.firstElementChild
     expect(root?.tagName).toBe('SPAN')
-    expect(root).toHaveStyle({ whiteSpace: 'pre-wrap' })
+    expect(root).toHaveClass('whitespace-pre-wrap')
     expect(root?.textContent).toBe('Hi Walter White, meet Jesse!')
     expect(root?.querySelectorAll('strong[data-mention-id]')).toHaveLength(2)
   })
@@ -145,8 +145,16 @@ describe('MentionsText', () => {
   it('merges a custom className', () => {
     const { container } = render(<MentionsText value={value} className="text-sm" />)
 
-    expect(container.firstElementChild).toHaveClass('text-sm')
-    expect(container.firstElementChild).toHaveStyle({ whiteSpace: 'pre-wrap' })
+    expect(container.firstElementChild).toHaveClass('whitespace-pre-wrap', 'text-sm')
+  })
+
+  it('lets a class change how white space wraps', () => {
+    const { container } = render(<MentionsText value={value} className="whitespace-nowrap" />)
+    const text = container.firstElementChild as HTMLElement
+
+    expect(text).toHaveClass('whitespace-nowrap')
+    expect(text).not.toHaveClass('whitespace-pre-wrap')
+    expect(text.style.whiteSpace).toBe('')
   })
 
   it('forwards render options', () => {

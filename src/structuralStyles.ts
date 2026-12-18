@@ -125,12 +125,33 @@ export const inlineSuggestionSuffixStructuralStyle: CSSProperties = {
   whiteSpace: 'pre',
 }
 
-export const mentionsTextStructuralStyle: CSSProperties = {
-  whiteSpace: 'pre-wrap',
+// A structural shorthand must beat the app's longhands of it too: merged as is,
+// `{ padding: 3, paddingLeft: 12 }` would still compute a 12px left padding.
+const STRUCTURAL_SHORTHAND_LONGHANDS: Readonly<Record<string, RegExp | undefined>> = {
+  padding: /^padding[A-Z]/,
+  margin: /^margin[A-Z]/,
 }
 
 /** Places an app's style first so the structural style always wins. */
 export const withStructuralStyle = (
   structural: CSSProperties,
   style: CSSProperties | undefined
-): CSSProperties => (style === undefined ? structural : { ...style, ...structural })
+): CSSProperties => {
+  if (style === undefined) {
+    return structural
+  }
+
+  const overriddenLonghands = Object.keys(structural).flatMap(
+    (property) => STRUCTURAL_SHORTHAND_LONGHANDS[property] ?? []
+  )
+  const appStyle =
+    overriddenLonghands.length === 0
+      ? style
+      : Object.fromEntries(
+          Object.entries(style).filter(
+            ([property]) => !overriddenLonghands.some((longhand) => longhand.test(property))
+          )
+        )
+
+  return { ...appStyle, ...structural }
+}

@@ -409,6 +409,8 @@ import { MentionsText } from 'react-mentions-ts'
 // renders: Hey <strong data-mention-id="walter">Walter White</strong>, are you there?
 ```
 
+`MentionsText` keeps line breaks with the `whitespace-pre-wrap` class; without Tailwind, set `white-space: pre-wrap` on it yourself (a `className` that sets `white-space` replaces it).
+
 `MentionsText` accepts the same `markup` (a template string, a `MentionSerializer`, or an array of either for multi-trigger values) and `displayTransform` you used when creating the value, plus a `renderMention` callback for custom mention elements:
 
 ```tsx
@@ -483,7 +485,7 @@ serializer.findAll('Hello :wave and :smile')
 // ]
 ```
 
-A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word: letters, digits and underscores in any script. For anything else, pass a pattern; it must not contain capturing groups (use `(?:...)`):
+A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, digits and underscores. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise:
 
 ```ts
 createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
@@ -512,7 +514,13 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 <Mention trigger="@" data={searchUsers} markup={usernames} />
 ```
 
-A trigger right after a letter, digit or underscore is not a mention, so email addresses stay text. Without `idPattern`, an id is a word of letters, digits and underscores in any script.
+A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id the pattern can't read back whole, such as `john doe`, rather than store a mention that reads back as `john`.
+
+Mentions stored this way are edited as ordinary text:
+
+- The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention.
+- Changing or deleting one reports `trigger.type: 'input'` to `onMentionsChange` and does not call `onRemove`; read the current mentions from `mentions`. Picking a suggestion still reports `'mention-add'` and calls `onAdd`.
+- Suggestions open when the text before the caret matches the `Mention`'s `trigger`, which for a string trigger means after white space or at the start, as for any mention. Editing `(@alice)` in place suggests nothing; pass a `RegExp` trigger to change that.
 
 ### `MentionSerializer` Interface
 
@@ -660,13 +668,15 @@ Every rendered mention exposes a `data-mention-selection` attribute whenever the
 <Mention
   trigger="@"
   data={users}
-  className="rounded-full bg-indigo-500/25 px-2 py-0.5 text-sm font-semibold text-indigo-100 transition
-             data-[mention-selection=inside]:bg-emerald-500/35 data-[mention-selection=inside]:text-emerald-50
+  className="rounded-sm bg-indigo-500/25 transition
+             data-[mention-selection=inside]:bg-emerald-500/35
              data-[mention-selection=boundary]:ring-2 data-[mention-selection=boundary]:ring-indigo-300
-             data-[mention-selection=partial]:bg-amber-500/35 data-[mention-selection=partial]:text-amber-50
-             data-[mention-selection=full]:bg-indigo-500 data-[mention-selection=full]:text-white"
+             data-[mention-selection=partial]:bg-amber-500/35
+             data-[mention-selection=full]:bg-indigo-500/60"
 />
 ```
+
+A mention sits behind the input's own text, so its padding, font and text color are structural styles that always match the input: classes for them have no effect. Style mentions with backgrounds, border radius, rings, outlines and shadows.
 
 See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) for a complete example that combines styling with the `onMentionSelectionChange` callback.
 
@@ -690,7 +700,7 @@ Customize the inline hint appearance via the `classNames` prop:
 | ------------------------ | ------------------------------------------------- |
 | `inlineSuggestion`       | The absolutely-positioned wrapper around the hint |
 | `inlineSuggestionText`   | The visible completion text                       |
-| `inlineSuggestionPrefix` | The already-typed portion (hidden with `sr-only`) |
+| `inlineSuggestionPrefix` | The already-typed portion (visually hidden)       |
 | `inlineSuggestionSuffix` | The remaining suggestion shown after the caret    |
 
 See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/defaultStyle.ts) for a full styling example.
@@ -731,7 +741,7 @@ test('mentions work correctly', async () => {
 Tailwind 4 only generates utilities it finds in your source. Import `react-mentions-ts/styles/tailwind.css`, which adds an `@source` pointing at the library's `dist`. See [Tailwind CSS](#tailwind-css).
 
 **The caret or highlighted mentions look misaligned inside a scroll container.**
-The overlay and textarea must share the same font metrics, padding, and line-height. If you wrap `MentionsInput` in a scrollable element, avoid changing font size or box-sizing on an intermediate wrapper; apply styling directly to `MentionsInput` via `className` or `style`. The "Scrollable Composer" demo shows a working setup.
+The highlighter behind the textarea copies the textarea's box, font, padding and border widths, and copies them again when the textarea's size, class or style changes. Style the textarea through `classNames.input`; font, padding or border widths set on `classNames.highlighter` are replaced. A style change that reaches the textarea some other way without resizing it, such as a font size set on an ancestor, is picked up at the next edit. The "Scrollable Composer" demo shows a working setup inside a scroll container.
 
 **I'm getting a "document is not defined" error during SSR.**
 In Next.js App Router, add `'use client'` to any file that imports `MentionsInput`. The component itself guards against missing browser globals, but the module must only execute on the client for event listeners to attach correctly.

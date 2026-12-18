@@ -49,5 +49,5 @@ The rule that writes a chosen mention into the stored value and finds mentions i
 _Avoid_: markup parser, formatter
 
 **Plain-text serializer**:
-A **Serializer** whose stored mention is exactly the visible text, such as `@alice`, with nothing hidden around it. Such a mention is edited like any other text: the caret can sit inside it, deleting removes one character, and editing it suggests again.
+A **Serializer** whose stored mention is exactly the visible text, such as `@alice`, with nothing hidden around it. Such a mention is edited like any other text: the caret can sit inside it, deleting removes one character, and editing it suggests again. Changing or deleting it is input, not a mention removal.
 _Avoid_: raw serializer, handle serializer
