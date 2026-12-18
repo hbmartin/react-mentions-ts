@@ -326,16 +326,42 @@ const getElementSpace = (element: Element): CoordinateSpace => {
   }
 }
 
+// Every declaration of the probe is inline and !important, which no stylesheet, cascade layer
+// or animation overrides, so page CSS such as `.portal > :empty { display: none }` can't hide,
+// move or transform it.
+const PROBE_RESET =
+  'right:auto;bottom:auto;display:block;margin:0;border:0;padding:0;transform:none;translate:none;scale:none;rotate:none;visibility:hidden;pointer-events:none'
+const important = (declarations: string): string => declarations.replaceAll(/;|$/g, '!important;')
+
+// The probe's own size has no rounding to allow for, so a scale near 1 is kept.
+const getExactScale = (rectSize: number, offsetSize: number): number =>
+  rectSize > 0 && offsetSize > 0 ? rectSize / offsetSize : 1
+
 // A portaled list is fixed: placed in the viewport, unless the host or an ancestor of it is a
 // containing block for fixed elements, as a transformed one is. Which styles make one differs
 // between browsers, so a hidden fixed probe in the host shows where offset 0 lands and how big
-// a pixel is there.
+// a pixel is there. The fixed part is 0×0 and clips, so it can't give the host a scrollbar;
+// the 100px box inside it is what's measured.
 const getPortalSpace = (host: Element): CoordinateSpace => {
   const probe = host.ownerDocument.createElement('div')
-  probe.style.cssText =
-    'position:fixed;left:0;top:0;width:100px;height:100px;margin:0;border:0;padding:0;visibility:hidden;pointer-events:none'
+  const box = host.ownerDocument.createElement('div')
+  probe.style.cssText = important(
+    `position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;${PROBE_RESET}`
+  )
+  box.style.cssText = important(
+    `position:absolute;left:0;top:0;width:100px;height:100px;${PROBE_RESET}`
+  )
+  probe.append(box)
   host.append(probe)
-  const space = getElementSpace(probe)
+  const rect = box.getBoundingClientRect()
+  const space: CoordinateSpace = {
+    left: rect.left,
+    top: rect.top,
+    scaleX: getExactScale(rect.width, box.offsetWidth),
+    scaleY: getExactScale(rect.height, box.offsetHeight),
+    originX: 0,
+    originY: 0,
+  }
   probe.remove()
   return space
 }

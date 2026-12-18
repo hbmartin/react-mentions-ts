@@ -1320,56 +1320,60 @@ describe('MentionsInputLayout', () => {
       })
     })
 
-    it("places a portaled list in its containing block's own pixels", () => {
+    // The probe's box lands where the browser would put the list: in a containing block
+    // whose padding edge is at (20, 10) on screen, scaled by `scale`.
+    const placeInProbedHost = (scale: number) => {
       const host = document.createElement('div')
       const highlighter = document.createElement('div')
-      const container = document.createElement('div')
       document.body.append(host)
-      // A fixed probe in the host lands where the browser would put the list: here in a
-      // containing block whose padding edge is at (20, 10) on screen, scaled by 2.
       const append = host.append.bind(host)
-      const probed: Node[] = []
       vi.spyOn(host, 'append').mockImplementation((...nodes) => {
         for (const node of nodes) {
-          if (node instanceof HTMLElement) {
+          const box = node instanceof HTMLElement ? node.firstElementChild : null
+          if (box instanceof HTMLElement) {
             lay(
-              node,
-              { left: 20, top: 10, width: 200, height: 200 },
+              box,
+              { left: 20, top: 10, width: 100 * scale, height: 100 * scale },
               { offsetWidth: 100, offsetHeight: 100 }
             )
-            probed.push(node)
           }
         }
         append(...nodes)
       })
+      // Large enough that its own scale reads past the rounding of its offset size.
       lay(
         highlighter,
-        { left: 40, top: 20, width: 400, height: 200 },
-        {
-          offsetWidth: 200,
-          offsetHeight: 100,
-        }
+        { left: 40, top: 20, width: 400 * scale, height: 300 * scale },
+        { offsetWidth: 400, offsetHeight: 300 }
       )
 
       try {
-        // On screen the caret is at 40 + 30 × 2 = 100 across, 20 + 20 × 2 = 60 down.
-        expect(
-          calculateSuggestionsPosition({
-            caretPosition: { left: 30, top: 20 },
-            suggestionsPlacement: 'below',
-            anchorMode: 'caret',
-            resolvedPortalHost: host,
-            suggestions: document.createElement('div'),
-            highlighter,
-            container,
-          })
-        ).toEqual({ position: 'fixed', left: 40, top: 25, width: 200 })
-        // The probe is gone again.
-        expect(probed).toHaveLength(1)
-        expect(host.childNodes).toHaveLength(0)
+        return calculateSuggestionsPosition({
+          caretPosition: { left: 30, top: 20 },
+          suggestionsPlacement: 'below',
+          anchorMode: 'caret',
+          resolvedPortalHost: host,
+          suggestions: document.createElement('div'),
+          highlighter,
+          container: document.createElement('div'),
+        })
       } finally {
+        // The probe is gone again.
+        expect(host.childNodes).toHaveLength(0)
         host.remove()
       }
+    }
+
+    it("places a portaled list in its containing block's own pixels", () => {
+      // On screen the caret is at 40 + 30 × 2 = 100 across, 20 + 20 × 2 = 60 down.
+      expect(placeInProbedHost(2)).toEqual({ position: 'fixed', left: 40, top: 25, width: 400 })
+    })
+
+    it('keeps a scale close to 1 that the probe measures', () => {
+      // 0.994 is less than a pixel off on the probe, but every pixel counts far from the origin.
+      const position = placeInProbedHost(0.994)
+      expect(position?.left).toBeCloseTo((40 + 30 * 0.994 - 20) / 0.994, 6)
+      expect(position?.top).toBeCloseTo((20 + 20 * 0.994 - 10) / 0.994, 6)
     })
 
     it('measures the caret line in screen pixels when placing a list above it', () => {
