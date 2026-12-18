@@ -1,4 +1,5 @@
 import type { MouseEventHandler } from 'react'
+import { visuallyHiddenStyle } from './structuralStyles'
 import { cn } from './utils'
 import { useEventCallback } from './utils/useEventCallback'
 
@@ -33,7 +34,7 @@ function LoadingIndicator({
 
   return (
     <div className={cn(containerStyles, className)}>
-      <span className="sr-only" role="status" aria-live="polite">
+      <span style={visuallyHiddenStyle} role="status" aria-live="polite">
         Loading suggestions
       </span>
       <button

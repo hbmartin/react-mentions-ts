@@ -1,4 +1,5 @@
 import createMarkupSerializer from './createMarkupSerializer'
+import createPlainTextSerializer from './createPlainTextSerializer'
 import findStartOfMentionInPlainText from './findStartOfMentionInPlainText'
 
 describe('#findStartOfMentionInPlainText', () => {
@@ -35,5 +36,20 @@ describe('#findStartOfMentionInPlainText', () => {
   it("should return the index of the mention's first char if that one is the probe value", () => {
     const result = findStartOfMentionInPlainText(value, config, plainText.indexOf('John'))
     expect(result).toEqual(plainText.indexOf('John'))
+  })
+
+  it('treats an index inside a mention stored as shown as ordinary text', () => {
+    const plainTextSerializer = createPlainTextSerializer('@')
+    const plainConfig = [
+      ...config,
+      {
+        markup: plainTextSerializer,
+        displayTransform: defaultDisplayTransform,
+        serializer: plainTextSerializer,
+      },
+    ]
+
+    expect(findStartOfMentionInPlainText('Hi @alice', plainConfig, 5)).toBeUndefined()
+    expect(findStartOfMentionInPlainText('Hi @[John Doe](user:johndoe)', plainConfig, 5)).toEqual(3)
   })
 })

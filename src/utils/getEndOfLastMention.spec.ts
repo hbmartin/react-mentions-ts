@@ -1,4 +1,5 @@
 import createMarkupSerializer from './createMarkupSerializer'
+import createPlainTextSerializer from './createPlainTextSerializer'
 import getEndOfLastMention from './getEndOfLastMention'
 
 describe('#getEndOfLastMention', () => {
@@ -39,5 +40,16 @@ describe('#getEndOfLastMention', () => {
   it('should return 0 if there is no mention', () => {
     const index = getEndOfLastMention('No mentions to be found here', config)
     expect(index).toEqual(0)
+  })
+
+  it('lets a query continue through mentions stored as exactly what is shown', () => {
+    const plainText = createPlainTextSerializer('@')
+    const plainConfig = [
+      ...config,
+      { markup: plainText, displayTransform: defaultDisplayTransform, serializer: plainText },
+    ]
+
+    expect(getEndOfLastMention('Hi @[John Doe](user:johndoe) and @al', plainConfig)).toEqual(11)
+    expect(getEndOfLastMention('@alice @bo', plainConfig)).toEqual(0)
   })
 })

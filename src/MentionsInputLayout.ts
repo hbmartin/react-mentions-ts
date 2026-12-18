@@ -8,6 +8,7 @@ import type {
   SuggestionsPosition,
 } from './types'
 import { areMentionConfigsEqual } from './MentionsInputChildren'
+import { getInputStructuralStyle } from './structuralStyles'
 
 export interface PendingViewSync {
   restoreSelection: boolean
@@ -122,6 +123,23 @@ const TYPOGRAPHIC_STYLE_PROPS = [
   'text-align',
   'word-spacing',
 ] as const
+
+// The highlighter's box follows the input's, so a font, padding or border set only on the
+// input still lines the mirrored text up with what the input shows.
+const BOX_STYLE_PROPS = [
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'box-sizing',
+  'tab-size',
+] as const
+
+const MIRRORED_STYLE_PROPS = [...TYPOGRAPHIC_STYLE_PROPS, ...BOX_STYLE_PROPS]
 
 const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
   height: '',
@@ -246,9 +264,7 @@ export const isMobileSafari = (): boolean =>
   typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)
 
 export const getInputInlineStyle = (singleLine?: boolean): CSSProperties => {
-  const style: CSSProperties = {
-    background: 'transparent',
-  }
+  const style: CSSProperties = { ...getInputStructuralStyle(singleLine === true) }
 
   if (singleLine !== true && isMobileSafari()) {
     // iOS Safari shifts multiline textarea content relative to the mirrored overlay.
@@ -458,7 +474,7 @@ export const getHighlighterViewPatch = (
         : (property: string) =>
             (computed as unknown as Record<string, string | undefined>)[property] ?? ''
 
-    typography = TYPOGRAPHIC_STYLE_PROPS.flatMap((property) => {
+    typography = MIRRORED_STYLE_PROPS.flatMap((property) => {
       const value = getStyleValue(property)
 
       return value ? [{ property, value }] : []

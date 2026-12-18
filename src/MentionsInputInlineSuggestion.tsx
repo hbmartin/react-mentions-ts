@@ -1,27 +1,19 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { cva } from 'class-variance-authority'
 import type { InlineSuggestionDetails } from './MentionsInputSelectors'
+import {
+  inlineSuggestionStructuralStyle,
+  inlineSuggestionSuffixStructuralStyle,
+  inlineSuggestionTextStructuralStyle,
+  visuallyHiddenStyle,
+} from './structuralStyles'
 import type { MentionsInputClassNames } from './types'
 import { cn } from './utils'
 
-const inlineSuggestionStyles = cva(
-  'absolute inline-block pointer-events-none [color:inherit] opacity-80 whitespace-pre z-[2] [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
-)
-const inlineSuggestionTextStyles = 'relative inline-block items-baseline text-muted-foreground'
-const inlineSuggestionPrefixStyles = 'sr-only'
-const inlineSuggestionSuffixStyles = 'whitespace-pre text-muted-foreground'
-
-const visuallyHiddenStyles: CSSProperties = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  padding: 0,
-  border: 0,
-  margin: -1,
-  clipPath: 'inset(50%)',
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
-}
+const inlineSuggestionStyles = cva('[color:inherit] opacity-80')
+const inlineSuggestionTextStyles = 'items-baseline text-muted-foreground'
+const inlineSuggestionPrefixStyles = ''
+const inlineSuggestionSuffixStyles = 'text-muted-foreground'
 
 interface MentionsInputInlineSuggestionProps<Extra extends Record<string, unknown>> {
   readonly inlineSuggestion: InlineSuggestionDetails<Extra> | null
@@ -75,15 +67,18 @@ export const MentionsInputInlineSuggestion = <Extra extends Record<string, unkno
       aria-hidden="true"
       className={wrapperClassName}
       data-slot="inline-suggestion"
-      style={inlineSuggestionPosition}
+      // eslint-disable-next-line react-perf/jsx-no-new-object-as-prop -- the position changes with the caret, so this element re-renders with it anyway.
+      style={{ ...inlineSuggestionStructuralStyle, ...inlineSuggestionPosition }}
     >
-      <span className={textWrapperClassName}>
+      <span className={textWrapperClassName} style={inlineSuggestionTextStructuralStyle}>
         {inlineSuggestion.hiddenPrefix ? (
-          <span className={prefixClassName} aria-hidden="true">
+          <span className={prefixClassName} style={visuallyHiddenStyle} aria-hidden="true">
             {inlineSuggestion.hiddenPrefix}
           </span>
         ) : null}
-        <span className={suffixClassName}>{inlineSuggestion.visibleText}</span>
+        <span className={suffixClassName} style={inlineSuggestionSuffixStructuralStyle}>
+          {inlineSuggestion.visibleText}
+        </span>
       </span>
     </div>
   )
@@ -98,7 +93,7 @@ export const MentionsInputInlineLiveRegion = ({
     role="status"
     aria-live="polite"
     aria-atomic="true"
-    style={visuallyHiddenStyles}
+    style={visuallyHiddenStyle}
     data-slot="inline-suggestion-live-region"
   >
     {announcement}

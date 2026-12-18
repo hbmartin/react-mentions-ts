@@ -12,6 +12,7 @@ import {
   MentionsInputInlineSuggestion,
 } from './MentionsInputInlineSuggestion'
 import { getInlineSuggestionAnnouncement, getSuggestionsLayoutKey } from './MentionsInputSelectors'
+import { rootStructuralStyle, withStructuralStyle } from './structuralStyles'
 import { useCaretLayout } from './useCaretLayout'
 import { useMentionSelectionChange } from './useMentionSelectionChange'
 import { useMentionValueSnapshot } from './useMentionValueSnapshot'
@@ -41,15 +42,17 @@ const KEY = {
 
 const suggestionHandledKeys = new Set<string>([KEY.ESC, KEY.DOWN, KEY.UP, KEY.RETURN, KEY.TAB])
 
-const rootStyles = cva('relative overflow-y-visible')
-const controlStyles = cva('relative border border-border bg-card')
+// Positioning, the transparent input background and the textarea's white space are
+// structural styles (see structuralStyles.ts); the box model and the font stay here.
+const rootStyles = cva('overflow-y-visible')
+const controlStyles = cva('border border-border bg-card')
 const inputStyles = cva(
-  'relative block w-full m-0 box-border bg-transparent text-foreground transition placeholder:text-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]',
+  'w-full m-0 box-border text-foreground transition placeholder:text-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]',
   {
     variants: {
       singleLine: {
         true: '',
-        false: 'h-full overflow-hidden resize-none whitespace-pre-wrap break-words',
+        false: 'h-full overflow-hidden resize-none',
       },
     },
   }
@@ -439,7 +442,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     <MentionsInputView
       rootRef={caretLayout.setContainerElement}
       rootClassName={cn(rootStyles(), props.className)}
-      style={props.style}
+      style={withStructuralStyle(rootStructuralStyle, props.style)}
       singleLine={singleLine}
       controlClassName={getSlotClassName(props.classNames, 'control', controlStyles())}
       highlighter={renderHighlighter()}

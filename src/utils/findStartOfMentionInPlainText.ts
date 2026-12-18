@@ -1,9 +1,11 @@
 import type { MentionChildConfig } from '../types'
+import isStoredAsShown from './isStoredAsShown'
 import iterateMentionsMarkup from './iterateMentionsMarkup'
 
 // For a given indexInPlainText that lies inside a mention,
 // returns the index of the first char of the mention in the plain text.
-// If indexInPlainText does not lie inside a mention, returns undefined.
+// If indexInPlainText does not lie inside a mention, or only inside one stored as shown
+// (which is edited as ordinary text), returns undefined.
 const findStartOfMentionInPlainText = <
   Extra extends Record<string, unknown> = Record<string, unknown>,
 >(
@@ -14,13 +16,14 @@ const findStartOfMentionInPlainText = <
   let result: number | undefined
 
   const markupIteratee = (
-    _markup: string,
+    markup: string,
     _index: number,
     mentionPlainTextIndex: number,
     _id: string,
     display: string
   ): void => {
     if (
+      !isStoredAsShown(markup, display) &&
       mentionPlainTextIndex <= indexInPlainText &&
       mentionPlainTextIndex + display.length > indexInPlainText
     ) {

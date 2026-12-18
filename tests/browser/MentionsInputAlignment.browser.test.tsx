@@ -76,23 +76,43 @@ interface FixtureProps {
   readonly initialValue: string
   readonly typographyCss: string
   readonly singleLine?: boolean
+  /**
+   * `both` styles the input and highlighter alike; `input` styles only the input, so the
+   * highlighter must follow it through the layout pass; `bare` loads no stylesheet at all.
+   */
+  readonly styling?: 'both' | 'input' | 'bare'
 }
 
-function AlignmentFixture({ initialValue, typographyCss, singleLine = false }: FixtureProps) {
+// Box-model properties stay class-level by design, so the input-only variant leaves width to
+// the default `w-full` class instead of sizing the input alone.
+const withoutWidth = (css: string): string => css.replaceAll(/(?:^|;)\s*width:[^;]*;/g, ';')
+
+function AlignmentFixture({
+  initialValue,
+  typographyCss,
+  singleLine = false,
+  styling = 'both',
+}: FixtureProps) {
   const [value, setValue] = useState(initialValue)
+  const scenarioCss = styling === 'input' ? withoutWidth(typographyCss) : typographyCss
+  const classNames =
+    styling === 'bare'
+      ? undefined
+      : styling === 'input'
+        ? { input: 'scenario-typography' }
+        : { highlighter: 'scenario-typography', input: 'scenario-typography' }
 
   return (
     <section>
-      <style>{`${tailwindUtilityStyles}\n.scenario-typography { ${typographyCss} }`}</style>
+      {styling === 'bare' ? null : (
+        <style>{`${tailwindUtilityStyles}\n.scenario-typography { ${scenarioCss} }`}</style>
+      )}
       <MentionsInput
         aria-label="Composer"
         value={value}
         singleLine={singleLine}
         onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
-        classNames={{
-          highlighter: 'scenario-typography',
-          input: 'scenario-typography',
-        }}
+        classNames={classNames}
       >
         <Mention trigger="@" data={users} />
       </MentionsInput>
@@ -147,6 +167,51 @@ const measureTextWidth = (referenceStyle: CSSStyleDeclaration, text: string): nu
 
 const PIXEL_TOLERANCE = 1.5
 
+const expectGlyphCriticalStylesToMatch = (input: HTMLElement, highlighter: HTMLElement): void => {
+  const inputStyle = getComputedStyle(input)
+  const highlighterStyle = getComputedStyle(highlighter)
+
+  const divergent = GLYPH_CRITICAL_STYLES.filter(
+    (property) => inputStyle[property] !== highlighterStyle[property]
+  ).map((property) => `${property}: ${inputStyle[property]} != ${highlighterStyle[property]}`)
+
+  expect(divergent).toEqual([])
+}
+
+const expectMentionAtInputText = (
+  input: HTMLElement,
+  highlighter: HTMLElement,
+  plainPrefix: string,
+  display: string
+): void => {
+  const inputStyle = getComputedStyle(input)
+  const inputRect = input.getBoundingClientRect()
+  const mentionRect = findMentionSpan(highlighter, display).getBoundingClientRect()
+
+  const contentLeft =
+    inputRect.left +
+    Number.parseFloat(inputStyle.borderLeftWidth) +
+    Number.parseFloat(inputStyle.paddingLeft)
+  const expectedLeft = contentLeft + measureTextWidth(inputStyle, plainPrefix)
+
+  expect(Math.abs(mentionRect.left - expectedLeft)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+
+  const expectedWidth = measureTextWidth(inputStyle, display)
+  expect(Math.abs(mentionRect.width - expectedWidth)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+
+  // vertical: the mention's line box must start at the content top (first line)
+  const contentTop =
+    inputRect.top +
+    Number.parseFloat(inputStyle.borderTopWidth) +
+    Number.parseFloat(inputStyle.paddingTop)
+  const lineHeight = Number.parseFloat(inputStyle.lineHeight)
+  const halfLeading = Number.isNaN(lineHeight) ? 0 : (lineHeight - mentionRect.height) / 2
+
+  expect(Math.abs(mentionRect.top - (contentTop + halfLeading))).toBeLessThanOrEqual(
+    PIXEL_TOLERANCE
+  )
+}
+
 describe.each(scenarios)('highlighter/input alignment: $name', ({ css, singleLine }) => {
   const markupValue = 'Hi @[First entry](first), how are you'
   const plainPrefix = 'Hi '
@@ -171,16 +236,7 @@ describe.each(scenarios)('highlighter/input alignment: $name', ({ css, singleLin
       <AlignmentFixture initialValue={markupValue} typographyCss={css} singleLine={singleLine} />
     )
 
-    const input = await getInput()
-    const highlighter = getHighlighter()
-    const inputStyle = getComputedStyle(input)
-    const highlighterStyle = getComputedStyle(highlighter)
-
-    const divergent = GLYPH_CRITICAL_STYLES.filter(
-      (property) => inputStyle[property] !== highlighterStyle[property]
-    ).map((property) => `${property}: ${inputStyle[property]} != ${highlighterStyle[property]}`)
-
-    expect(divergent).toEqual([])
+    expectGlyphCriticalStylesToMatch(await getInput(), getHighlighter())
   })
 
   it('positions the mention highlight where the input renders the text', async () => {
@@ -188,34 +244,82 @@ describe.each(scenarios)('highlighter/input alignment: $name', ({ css, singleLin
       <AlignmentFixture initialValue={markupValue} typographyCss={css} singleLine={singleLine} />
     )
 
+    expectMentionAtInputText(await getInput(), getHighlighter(), plainPrefix, 'First entry')
+  })
+})
+
+describe.each(scenarios)(
+  'highlighter follows typography set only on the input: $name',
+  ({ css, singleLine }) => {
+    const markupValue = 'Hi @[First entry](first), how are you'
+
+    it('overlays the highlighter exactly on the input box', async () => {
+      await renderBrowser(
+        <AlignmentFixture
+          initialValue={markupValue}
+          typographyCss={css}
+          singleLine={singleLine}
+          styling="input"
+        />
+      )
+
+      const inputRect = (await getInput()).getBoundingClientRect()
+      const highlighterRect = getHighlighter().getBoundingClientRect()
+
+      expect(Math.abs(highlighterRect.left - inputRect.left)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+      expect(Math.abs(highlighterRect.top - inputRect.top)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+      expect(Math.abs(highlighterRect.width - inputRect.width)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
+    })
+
+    it('copies every glyph-critical style onto the highlighter', async () => {
+      await renderBrowser(
+        <AlignmentFixture
+          initialValue={markupValue}
+          typographyCss={css}
+          singleLine={singleLine}
+          styling="input"
+        />
+      )
+
+      expectGlyphCriticalStylesToMatch(await getInput(), getHighlighter())
+    })
+
+    it('positions the mention highlight where the input renders the text', async () => {
+      await renderBrowser(
+        <AlignmentFixture
+          initialValue={markupValue}
+          typographyCss={css}
+          singleLine={singleLine}
+          styling="input"
+        />
+      )
+
+      expectMentionAtInputText(await getInput(), getHighlighter(), 'Hi ', 'First entry')
+    })
+  }
+)
+
+describe('highlighter alignment with no stylesheet', () => {
+  // Without any CSS the textarea keeps the browser's own font, padding, border and width.
+  // Structural styles and the layout pass still line the text up; only the box width is
+  // left to classes (or base.css), so this variant does not compare widths.
+  const markupValue = 'Hi @[First entry](first), how are you'
+
+  it.each([false, true])('aligns the text when singleLine is %s', async (singleLine) => {
+    await renderBrowser(
+      <AlignmentFixture
+        initialValue={markupValue}
+        typographyCss=""
+        singleLine={singleLine}
+        styling="bare"
+      />
+    )
+
     const input = await getInput()
     const highlighter = getHighlighter()
-    const inputStyle = getComputedStyle(input)
-    const inputRect = input.getBoundingClientRect()
-    const mentionRect = findMentionSpan(highlighter, 'First entry').getBoundingClientRect()
 
-    const contentLeft =
-      inputRect.left +
-      Number.parseFloat(inputStyle.borderLeftWidth) +
-      Number.parseFloat(inputStyle.paddingLeft)
-    const expectedLeft = contentLeft + measureTextWidth(inputStyle, plainPrefix)
-
-    expect(Math.abs(mentionRect.left - expectedLeft)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
-
-    const expectedWidth = measureTextWidth(inputStyle, 'First entry')
-    expect(Math.abs(mentionRect.width - expectedWidth)).toBeLessThanOrEqual(PIXEL_TOLERANCE)
-
-    // vertical: the mention's line box must start at the content top (first line)
-    const contentTop =
-      inputRect.top +
-      Number.parseFloat(inputStyle.borderTopWidth) +
-      Number.parseFloat(inputStyle.paddingTop)
-    const lineHeight = Number.parseFloat(inputStyle.lineHeight)
-    const halfLeading = (lineHeight - mentionRect.height) / 2
-
-    expect(Math.abs(mentionRect.top - (contentTop + halfLeading))).toBeLessThanOrEqual(
-      PIXEL_TOLERANCE
-    )
+    expectGlyphCriticalStylesToMatch(input, highlighter)
+    expectMentionAtInputText(input, highlighter, 'Hi ', 'First entry')
   })
 })
 

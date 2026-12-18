@@ -74,7 +74,10 @@ describe('MentionsInputInlineSuggestion', () => {
       </>
     )
 
-    expect(container.querySelector('.sr-only')).toHaveTextContent('Al')
+    const prefix = container.querySelector('[data-slot="inline-suggestion"] [aria-hidden="true"]')
+    expect(prefix).toHaveTextContent('Al')
+    // Visually hidden by structural styles, so it stays hidden without any stylesheet.
+    expect(prefix).toHaveStyle({ position: 'absolute', width: '1px', height: '1px' })
     const liveRegion = container.querySelector('[data-slot="inline-suggestion-live-region"]')
     expect(liveRegion).toHaveAttribute('id', 'inline-status')
     expect(liveRegion).toHaveTextContent('Alice suggested')

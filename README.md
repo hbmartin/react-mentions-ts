@@ -62,14 +62,10 @@ pnpm add react-mentions-ts
 
 ### Peer dependencies
 
-`react` and `react-dom` are required. The remaining peers are only needed if you use the built-in Tailwind styling:
+All five peers are required: every import of the package loads them, whether or not you style it with Tailwind.
 
 ```bash
-# Required
-npm install react react-dom
-
-# Required only if using the built-in Tailwind utility classes
-npm install class-variance-authority clsx tailwind-merge
+npm install react react-dom class-variance-authority clsx tailwind-merge
 ```
 
 Check `package.json` for the latest peer dependency version ranges.
@@ -479,8 +475,19 @@ Converts a markup template string into a `MentionSerializer` object. Use this wh
 import { createMarkupSerializer } from 'react-mentions-ts'
 
 const serializer = createMarkupSerializer(':__id__')
-// serializer.insert({ id: 'wave', display: 'Wave' })  → ':wave'
-// serializer.findAll('Hello :wave and :smile')         → [{ id: 'wave', ... }, { id: 'smile', ... }]
+serializer.insert({ id: 'wave', display: 'Wave' }) // ':wave'
+serializer.findAll('Hello :wave and :smile')
+// [
+//   { markup: ':wave', index: 6, id: 'wave', display: null },
+//   { markup: ':smile', index: 16, id: 'smile', display: null },
+// ]
+```
+
+A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word: letters, digits and underscores in any script. For anything else, pass a pattern; it must not contain capturing groups (use `(?:...)`):
+
+```ts
+createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
+createMarkupSerializer('@__display__', { displayPattern: /[A-Z][a-z]+/ })
 ```
 
 Pass the result as the `markup` prop on `Mention`:
@@ -488,6 +495,24 @@ Pass the result as the `markup` prop on `Mention`:
 ```tsx
 <Mention trigger=":" data={emojis} markup={createMarkupSerializer(':__id__')} />
 ```
+
+### `createPlainTextSerializer`
+
+Stores a mention as exactly what the person sees, such as `@alice`, with no hidden markup: useful when the value is sent somewhere that expects plain handles. The input shows the stored text as is, and edits it like any other text.
+
+```tsx
+import { Mention, createPlainTextSerializer } from 'react-mentions-ts'
+
+const usernames = createPlainTextSerializer('@', { idPattern: /[A-Za-z0-9_]{1,25}/ })
+
+usernames.insert({ id: 'alice', display: 'Alice Liddell' }) // '@alice'
+usernames.findAll('thanks @alice, mail bob@example.com')
+// [{ markup: '@alice', index: 7, id: 'alice', display: '@alice' }]
+
+<Mention trigger="@" data={searchUsers} markup={usernames} />
+```
+
+A trigger right after a letter, digit or underscore is not a mention, so email addresses stay text. Without `idPattern`, an id is a word of letters, digits and underscores in any script.
 
 ### `MentionSerializer` Interface
 
@@ -597,16 +622,7 @@ React Mentions ships its markup with **Tailwind utility classes**. Consumers sho
 
 ### Tailwind CSS
 
-The components assume Tailwind is available in the consuming app. A minimal setup looks like:
-
-```js
-// tailwind.config.js
-module.exports = {
-  content: ['./src/**/*.{js,ts,jsx,tsx}'],
-  theme: { extend: {} },
-  plugins: [],
-}
-```
+The built-in classes need Tailwind 4; Tailwind 3 is not supported. A minimal setup looks like:
 
 ```css
 /* src/index.css (or your global stylesheet) */
@@ -614,9 +630,9 @@ module.exports = {
 @import 'react-mentions-ts/styles/tailwind.css';
 ```
 
-The optional helper `react-mentions-ts/styles/tailwind.css` only declares an `@source "../dist";` directive so Tailwind v4 can detect the library's utility classes inside `node_modules/react-mentions-ts/dist`. Including it keeps your Tailwind config clean and avoids adding explicit `content` globs for the package.
+The helper `react-mentions-ts/styles/tailwind.css` only declares an `@source "../dist";` directive so Tailwind can detect the library's utility classes inside `node_modules/react-mentions-ts/dist`.
 
-If you are still on Tailwind v3, add `./node_modules/react-mentions-ts/dist/**/*.{js,jsx,ts,tsx}` to the `content` array instead of importing the helper file.
+Without any stylesheet the input still works: the styles that keep mentions aligned with the text, and the screen-reader-only text, are inline styles. Only the look (colors, borders, spacing) comes from the Tailwind classes.
 
 ### CSS Class Names
 
@@ -712,7 +728,7 @@ test('mentions work correctly', async () => {
 ## FAQ & Gotchas
 
 **My Tailwind classes aren't applying to the library's DOM.**
-Tailwind v4 only generates utilities it finds in your source. Either import `react-mentions-ts/styles/tailwind.css` (which adds an `@source` pointing at the library's `dist`), or on Tailwind v3 add `./node_modules/react-mentions-ts/dist/**/*.{js,jsx,ts,tsx}` to your `content` array. See [Tailwind CSS](#tailwind-css).
+Tailwind 4 only generates utilities it finds in your source. Import `react-mentions-ts/styles/tailwind.css`, which adds an `@source` pointing at the library's `dist`. See [Tailwind CSS](#tailwind-css).
 
 **The caret or highlighted mentions look misaligned inside a scroll container.**
 The overlay and textarea must share the same font metrics, padding, and line-height. If you wrap `MentionsInput` in a scrollable element, avoid changing font size or box-sizing on an intermediate wrapper; apply styling directly to `MentionsInput` via `className` or `style`. The "Scrollable Composer" demo shows a working setup.

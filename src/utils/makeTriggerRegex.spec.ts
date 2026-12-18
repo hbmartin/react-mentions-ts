@@ -440,4 +440,20 @@ describe('makeTriggerRegex', () => {
       })
     })
   })
+
+  it('builds valid Unicode patterns for triggers that need no escaping', () => {
+    // `\#` and `\,` are syntax errors in Unicode mode, which ignoreAccents uses.
+    for (const trigger of ['#', ',', ' ']) {
+      expect(() => makeTriggerRegex(trigger, { ignoreAccents: true })).not.toThrow()
+    }
+
+    expect(makeTriggerRegex('#', { ignoreAccents: true }).exec('tag #café')?.[2]).toBe('café')
+  })
+
+  it('keeps every trigger character out of the query', () => {
+    const regex = makeTriggerRegex('a-c')
+
+    expect(regex.exec('x a-cbz')?.[2]).toBe('bz')
+    expect(regex.exec('x a-cb-z')).toBeNull()
+  })
 })

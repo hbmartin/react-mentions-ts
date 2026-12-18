@@ -18,14 +18,10 @@ pnpm add react-mentions-ts
 
 ### Peer dependencies
 
-`react` and `react-dom` are required. The remaining peers are only needed if you use the built-in Tailwind styling:
+All five peers are required: every import of the package loads them, whether or not you style it with Tailwind.
 
 ```bash
-# Required
-npm install react react-dom
-
-# Required only if using the built-in Tailwind utility classes
-npm install class-variance-authority clsx tailwind-merge
+npm install react react-dom class-variance-authority clsx tailwind-merge
 ```
 
 Check `package.json` for the latest peer dependency version ranges.
