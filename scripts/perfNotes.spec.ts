@@ -28,9 +28,9 @@ const SAMPLE_PERF_OUTPUT = `
 [perf] locality-render-counts {"stableSiblingRendersDuringInteraction":0,"activeBranchRendersDuringInteraction":1}
 [perf] debounced-async-query {"providerCalls":1}
 [perf] stale-async-result {"staleResultApplications":0,"freshResultApplications":1}
-[perf] long-document-caret-mapping {"mapPlainTextIndexCalls":10,"deriveMentionValueSnapshotCalls":1}
-[perf] paste-replace-mention {"applyPasteToMentionsValueCalls":1,"mapPlainTextIndexCalls":9,"getPlainTextCalls":1}
-[perf] delete-around-mention {"applyInputChangeToMentionsValueCalls":1,"applyChangeToValueCalls":1,"mapPlainTextIndexCalls":10}
+[perf] long-document-caret-mapping {"deriveMentionValueSnapshotCalls":1}
+[perf] paste-replace-mention {"editCalls":1,"getPlainTextCalls":1}
+[perf] delete-around-mention {"editCalls":1}
 [perf] multiple-trigger-query-routing {"activeProviderCalls":2,"inactiveProviderCalls":0,"prepareMentionsInputChildrenCalls":0}
 [perf] overlay-navigation-layout {"calculateSuggestionsPositionCalls":0,"calculateInlineSuggestionPositionCalls":0}
 [perf] controlled-rerender-stability {"deriveMentionValueSnapshotCalls":0,"prepareMentionsInputChildrenCalls":0}
@@ -243,9 +243,7 @@ describe('perfNotes', () => {
           providerCalls: 1,
         },
         'delete-around-mention': {
-          applyChangeToValueCalls: 1,
-          applyInputChangeToMentionsValueCalls: 1,
-          mapPlainTextIndexCalls: 10,
+          editCalls: 1,
         },
         'inline-layout': {
           calculateInlineSuggestionPositionCalls: 1,
@@ -253,7 +251,6 @@ describe('perfNotes', () => {
         },
         'long-document-caret-mapping': {
           deriveMentionValueSnapshotCalls: 1,
-          mapPlainTextIndexCalls: 10,
         },
         'locality-render-counts': {
           activeBranchRendersDuringInteraction: 1,
@@ -273,9 +270,8 @@ describe('perfNotes', () => {
           calculateSuggestionsPositionCalls: 0,
         },
         'paste-replace-mention': {
-          applyPasteToMentionsValueCalls: 1,
+          editCalls: 1,
           getPlainTextCalls: 1,
-          mapPlainTextIndexCalls: 9,
         },
         'selection-only': {
           deriveMentionValueSnapshotCalls: 0,
