@@ -177,20 +177,13 @@ describe('MentionsInput performance', () => {
     fireEvent.focus(combobox)
     combobox.setSelectionRange(2, 2)
     fireEvent.select(combobox)
-
-    await waitFor(() => {
-      expect(combobox.selectionStart).toBe(2)
-    })
-
-    await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('Alice')
-    })
-
+    // Drain the provider promise before accepting. Waiting on real timer polls
+    // also measures unrelated animation frames on slower runners.
+    await flushMicrotasks()
+    expect(combobox.selectionStart).toBe(2)
+    expect(screen.getByRole('status')).toHaveTextContent('Alice')
     fireEvent.keyDown(combobox, { key: 'ArrowRight' })
-
-    await waitFor(() => {
-      expect(combobox).toHaveValue('Alice')
-    })
+    expect(combobox).toHaveValue('Alice')
 
     const metrics = {
       calculateSuggestionsPositionCalls: overlayPositionSpy.mock.calls.length,
