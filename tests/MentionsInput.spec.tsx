@@ -118,8 +118,17 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       isInlineAutocomplete,
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
+    const inputElementRef = React.useRef<InputElement | null>(null)
+    // The harness holds no line breaks the control holds otherwise, so its selection is the
+    // plain text's as it is.
+    const canApplyInlineSuggestion = (): boolean =>
+      suggestionsQuery.canApplyInlineSuggestion(
+        stateRef.current.selectionStart,
+        stateRef.current.selectionEnd
+      )
     const caretLayout = useCaretLayout({
       props,
+      inputElementRef,
       state,
       stateRef,
       setState,
@@ -189,7 +198,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
             case INTERNAL_KEY.RIGHT: {
               if (
                 (event.key === INTERNAL_KEY.TAB && event.shiftKey) ||
-                !suggestionsQuery.canApplyInlineSuggestion()
+                !canApplyInlineSuggestion()
               ) {
                 break
               }
@@ -283,7 +292,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           selectFocused,
           addMention: editing.addMention,
           executeOnChange: editing.executeOnChange,
-          canApplyInlineSuggestion: suggestionsQuery.canApplyInlineSuggestion,
+          canApplyInlineSuggestion,
           getPreferredQueryState: suggestionsQuery.getPreferredQueryState,
           handleKeyDown,
           handlePaste: editing.handlePaste,
@@ -1570,6 +1579,255 @@ describe('MentionsInput', () => {
         expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\nhi X')
       })
       expect(control.selectionStart).toBe('Ada\nhi '.length)
+    })
+
+    // Selects `[start, end)` in the control, as a person would.
+    const selectIn = (control: HTMLTextAreaElement, start: number, end = start): void => {
+      fireEvent.focus(control)
+      control.setSelectionRange(start, end)
+      fireEvent.select(control)
+    }
+
+    const pasteData = (control: HTMLTextAreaElement, data: Record<string, string>): void => {
+      const event = new Event('paste', { bubbles: true })
+      // @ts-expect-error -- jsdom events carry no clipboardData
+      event.clipboardData = { getData: (type: string) => data[type] ?? '' }
+      fireEvent(control, event)
+    }
+
+    it.each([
+      [
+        'insertText',
+        (_control: HTMLTextAreaElement, ref: React.RefObject<MentionsInputHandle | null>) => {
+          act(() => {
+            ref.current?.insertText('X')
+          })
+        },
+      ],
+      [
+        'typing',
+        (control: HTMLTextAreaElement) => {
+          typeAt(control, 0, 'XAda', 1)
+        },
+      ],
+    ])(
+      'keeps a mention a display transform starts with a line break in an input, %s before it',
+      async (_name, edit) => {
+        const onMentionsChange = vi.fn()
+        const ref = React.createRef<MentionsInputHandle>()
+        render(
+          <PickInput
+            initialValue="@[Ada](ada)"
+            onMentionsChange={onMentionsChange}
+            singleLine
+            inputRef={ref}
+          >
+            <Mention trigger="@" data={[]} displayTransform={(_id, display) => `\n${display}`} />
+          </PickInput>
+        )
+        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+        expect(control.value).toBe('Ada')
+
+        selectIn(control, 0)
+        edit(control, ref)
+
+        const change = getLastMentionsChange(onMentionsChange)
+        expect(change.value).toBe('X@[Ada](ada)')
+        expect(change.mentions.map((mention) => mention.id)).toEqual(['ada'])
+        await waitFor(() => {
+          expect(control.selectionStart).toBe(1)
+        })
+      }
+    )
+
+    it.each([
+      ['typing a line break after it', 'A\rB', 2, 'A\n\nB', 3],
+      ['deleting what stood between it and a \\n', 'A\rX\nB', 3, 'A\n\nB', 2],
+    ])('keeps a lone \\r apart from a \\n, %s', async (_name, initialValue, from, typed, caret) => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={initialValue} onMentionsChange={onMentionsChange}>
+          <Mention trigger="@" data={[]} />
+        </PickInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, from)
+      typeAt(control, from, typed, caret)
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('A\r\n\nB')
+      await waitFor(() => {
+        expect(control.value).toBe('A\n\nB')
+        expect(control.selectionStart).toBe(caret)
+      })
+    })
+
+    it('picks with the query a composition typed after a \\r\\n', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={'@[Ada](ada)\r\n @'} onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[
+              { id: 'ada', display: 'Ada' },
+              { id: 'bob', display: 'Bob' },
+            ]}
+          />
+        </PickInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      // The pick uses the query the composition read: nothing reads it again before.
+      selectIn(control, 'Ada\n @'.length)
+      fireEvent.compositionStart(control)
+      fireEvent.input(control, {
+        target: { value: 'Ada\n @b', selectionStart: 7, selectionEnd: 7 },
+        data: 'b',
+        isComposing: true,
+      })
+      await waitFor(() => {
+        expect(screen.getAllByRole('option', { hidden: true })).toHaveLength(1)
+      })
+      fireEvent.click(screen.getByRole('option', { hidden: true }))
+      fireEvent.compositionEnd(control)
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\n @[Bob](bob)')
+      })
+    })
+
+    it('pastes a mention whose template holds a \\r\\n as it was copied', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue="" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[]}
+            markup={createMarkupSerializer('@[__display__]\r\n(__id__)')}
+          />
+        </PickInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 0)
+      pasteData(control, { 'text/plain': 'Ada', 'text/react-mentions': '@[Ada]\r\n(ada)' })
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada]\r\n(ada)')
+      })
+      expect(getLastMentionsChange(onMentionsChange).mentions.map((mention) => mention.id)).toEqual(
+        ['ada']
+      )
+    })
+
+    it('keeps the mentions of HTML copied across line breaks an input dropped', async () => {
+      const copied = new Map<string, string>()
+      const { unmount } = render(
+        <PickInput
+          initialValue={'@[Ada](ada)\r\n@[Bob](bob)'}
+          onMentionsChange={vi.fn()}
+          singleLine
+        >
+          <Mention trigger="@" data={[]} />
+        </PickInput>
+      )
+      const source = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(source.value).toBe('AdaBob')
+      selectIn(source, 0, 'AdaBob'.length)
+      const copy = new Event('copy', { bubbles: true })
+      // @ts-expect-error -- jsdom events carry no clipboardData
+      copy.clipboardData = { setData: (type: string, text: string) => copied.set(type, text) }
+      fireEvent(source, copy)
+      expect(copied.get('text/plain')).toBe('AdaBob')
+      unmount()
+
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue="" onMentionsChange={onMentionsChange}>
+          <Mention trigger="@" data={[]} />
+        </PickInput>
+      )
+      const target = screen.getByRole<HTMLTextAreaElement>('combobox')
+      selectIn(target, 0)
+      // An app that drops the custom type keeps the plain text and the HTML.
+      pasteData(target, {
+        'text/plain': copied.get('text/plain') ?? '',
+        'text/html': copied.get('text/html') ?? '',
+      })
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n@[Bob](bob)')
+      })
+    })
+
+    it('accepts an inline hint after a \\r\\n the value holds', async () => {
+      const onMentionsChange = vi.fn()
+      function InlineInput() {
+        const [value, setValue] = React.useState('@[Ada](ada)\r\n@a')
+        return (
+          <MentionsInput
+            value={value}
+            suggestionsDisplay="inline"
+            onMentionsChange={(change) => {
+              onMentionsChange(change)
+              setValue(change.value)
+            }}
+          >
+            <Mention trigger="@" data={[{ id: 'ada', display: 'Ada' }]} />
+          </MentionsInput>
+        )
+      }
+      render(<InlineInput />)
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 'Ada\n@a'.length)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\n@[Ada](ada)')
+    })
+
+    it('reports a selection of a mention after a \\r\\n as the control shows it', async () => {
+      const onMentionSelectionChange = vi.fn()
+      const { container } = render(
+        <MentionsInput
+          value={'@[Ada](ada)\r\n @[Bob](bob)'}
+          onMentionSelectionChange={onMentionSelectionChange}
+        >
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(control.value).toBe('Ada\n Bob')
+
+      selectIn(control, 'Ada\n '.length, 'Ada\n Bob'.length)
+
+      await waitFor(() => {
+        expect(onMentionSelectionChange.mock.lastCall?.[0]).toMatchObject([
+          { id: 'bob', selection: 'full' },
+        ])
+      })
+      expect(
+        container.querySelector('[data-slot="highlighter"] [data-mention-selection]')
+      ).toHaveAttribute('data-mention-selection', 'full')
+    })
+
+    it('draws the highlighter caret after the text before it, past a \\r\\n', async () => {
+      const { container } = render(
+        <MentionsInput value={'@[Ada](ada)\r\nxyz'}>
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 'Ada\nxy'.length)
+
+      await waitFor(() => {
+        const caret = container.querySelector('[data-mentions-caret]')
+        expect(caret?.previousElementSibling?.textContent).toBe('\r\nxy')
+      })
     })
 
     it('parses the inserted text alone only when the new value reads another id', async () => {

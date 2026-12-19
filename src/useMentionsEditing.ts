@@ -14,7 +14,12 @@ import {
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findReplacedMention, readInsertedMention } from './MentionsInputDerived'
+import {
+  findReplacedMention,
+  getAtomicRanges,
+  readInsertedMention,
+  toPlainTextSelection,
+} from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -36,7 +41,6 @@ import {
   toControlText,
   toTextChange,
   toTextOffset,
-  toTextRange,
 } from './utils/controlText'
 import {
   buildMentionsClipboardHtml,
@@ -67,9 +71,6 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   requestHighlighterScrollSync: () => void
 }
 
-// Line endings normalized as a textarea holds them.
-const normalizeLineEndings = (text: string): string => toControlText(text, false)
-
 const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
   markup: string,
   plainText: string,
@@ -79,9 +80,16 @@ const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
     return null
   }
 
+  // The plain text is what the source control showed: a textarea holds `\r\n` and `\r` as
+  // `\n`, and an input drops line breaks.
   const parsedPlainText = getMentionsAndPlainText(markup, config).plainText
+  const copiedText = toControlText(plainText, false)
 
-  return normalizeLineEndings(parsedPlainText) === normalizeLineEndings(plainText) ? markup : null
+  return [false, true].some(
+    (singleLine) => toControlText(parsedPlainText, singleLine) === copiedText
+  )
+    ? markup
+    : null
 }
 
 const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
@@ -241,8 +249,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const value = props.value ?? ''
     const config = getCurrentConfig()
     const previousSnapshot = getCurrentSnapshot(value, config)
-    const [selectionStart, selectionEnd] = toTextRange(
-      previousSnapshot.plainText,
+    const [selectionStart, selectionEnd] = toPlainTextSelection(
+      previousSnapshot,
       input?.selectionStart ?? stateRef.current.selectionStart,
       input?.selectionEnd ?? stateRef.current.selectionEnd,
       singleLine
@@ -307,8 +315,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const config = getCurrentConfig()
     const previousSnapshot = getCurrentSnapshot(valueText, config)
     const singleLine = isSingleLineControl(inputElementRef.current)
-    const [selectionStart, selectionEnd] = toTextRange(
-      previousSnapshot.plainText,
+    const [selectionStart, selectionEnd] = toPlainTextSelection(
+      previousSnapshot,
       stateRef.current.selectionStart,
       stateRef.current.selectionEnd,
       singleLine
@@ -342,8 +350,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const { markupStartIndex, markupEndIndex } = getMarkupSelectionRange(
       valueText,
       config,
-      ...toTextRange(
-        argsRef.current.getCurrentSnapshot(valueText, config).plainText,
+      ...toPlainTextSelection(
+        argsRef.current.getCurrentSnapshot(valueText, config),
         selectionStart,
         selectionEnd,
         isSingleLineControl(input)
@@ -442,11 +450,15 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const previousSnapshot = getCurrentSnapshot(value, config)
     // Where the control holds some of the text's line breaks otherwise, what it reports as
     // typed is read in the text's own offsets, and the caret is put back in the control's.
+    // Mentions edited as a whole keep their edges where one shows at the caret.
     const previousPlainText = previousSnapshot.plainText
     const singleLine = isSingleLineControl(event.target)
-    const textChange = holdsHiddenLineBreaks(previousPlainText, singleLine)
-      ? toTextChange(previousPlainText, newPlainTextValue, compositionChange, singleLine)
+    const holdsHidden = holdsHiddenLineBreaks(previousPlainText, singleLine)
+    const atomic = holdsHidden ? getAtomicRanges(previousSnapshot) : []
+    const textChange = holdsHidden
+      ? toTextChange(previousPlainText, newPlainTextValue, compositionChange, singleLine, atomic)
       : { plainTextValue: newPlainTextValue, ...compositionChange }
+    const { trackedSelectionEnd } = compositionChange
     const inputChangeResult = applyInputChangeToMentionsValue<Extra>(
       value,
       textChange.plainTextValue,
@@ -454,9 +466,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       textChange.selectionStartBefore,
       textChange.selectionEndBefore,
       textChange.selectionEndAfter,
-      compositionChange.trackedSelectionEnd === null
+      trackedSelectionEnd === null
         ? null
-        : toTextOffset(previousPlainText, compositionChange.trackedSelectionEnd, singleLine),
+        : toTextOffset(previousPlainText, trackedSelectionEnd, singleLine, 'after', atomic),
       compositionChange.insertedText
     )
     cacheSnapshot(inputChangeResult.value, config, inputChangeResult.snapshot)
@@ -491,8 +503,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     }))
 
     if (nextSelectionStart === nextSelectionEnd) {
+      // Queries are read in the text's own offsets, as a pick uses them; the control's text
+      // is read as it is only while a composition runs ahead of the text.
       const input = inputElementRef.current
-      if (nativeEvent.isComposing === true && input !== null) {
+      if (
+        nativeEvent.isComposing === true &&
+        input !== null &&
+        input.value !== toControlText(nextPlainText, singleLine)
+      ) {
         updateMentionsQueries(input.value, nextSelectionStart, inputChangeResult.value)
       } else {
         updateMentionsQueries(
@@ -568,15 +586,13 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const isAtLastPick =
           !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
         if (!isAtLastPick) {
-          // Read in the text's own offsets when the control shows it with some line breaks
-          // held otherwise; the control's text is read as it is while the value lags behind.
-          const { plainText } = getCurrentSnapshot()
+          // Read in the text's own offsets when the control shows the text; the control's
+          // text is read as it is while the value lags behind.
+          const snapshot = getCurrentSnapshot()
           const singleLine = isSingleLineControl(input)
-          if (
-            holdsHiddenLineBreaks(plainText, singleLine) &&
-            toControlText(plainText, singleLine) === input.value
-          ) {
-            updateMentionsQueries(plainText, toTextOffset(plainText, selectionStart, singleLine))
+          if (toControlText(snapshot.plainText, singleLine) === input.value) {
+            const [caret] = toPlainTextSelection(snapshot, selectionStart, null, singleLine)
+            updateMentionsQueries(snapshot.plainText, caret ?? selectionStart)
           } else {
             updateMentionsQueries(input.value, selectionStart)
           }

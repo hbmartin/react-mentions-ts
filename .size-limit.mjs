@@ -13,7 +13,7 @@ export default [
     path: 'dist/index.js',
     import: '{ MentionsInput, Mention }',
     modifyEsbuildConfig: countStylingPeers,
-    limit: '32.9 kB',
+    limit: '33.2 kB',
     gzip: true,
   },
   {
@@ -21,7 +21,7 @@ export default [
     path: 'dist/index.js',
     import: '*',
     modifyEsbuildConfig: countStylingPeers,
-    limit: '33.7 kB',
+    limit: '34.0 kB',
     gzip: true,
   },
 ]

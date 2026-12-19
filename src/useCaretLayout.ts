@@ -40,6 +40,8 @@ const createGeneratedId = (): string => {
 
 interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
+  // Owned by the caller, which reads the control's kind before this hook runs.
+  inputElementRef: React.RefObject<InputElement | null>
   state: MentionsInputState<Extra>
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
@@ -71,7 +73,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   argsRef.current = args
 
   const containerElementRef = useRef<HTMLDivElement | null>(null)
-  const inputElementRef = useRef<InputElement | null>(null)
+  const { inputElementRef } = args
   const highlighterElementRef = useRef<HTMLDivElement | null>(null)
   const suggestionsElementRef = useRef<HTMLDivElement | null>(null)
   const defaultSuggestionsPortalHostRef = useRef<HTMLElement | null>(null)
@@ -598,6 +600,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.props.singleLine,
     args.state.generatedId,
     handleDocumentScroll,
+    // A ref from the caller: the same object every render.
+    inputElementRef,
   ])
 
   return {

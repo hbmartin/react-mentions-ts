@@ -5,6 +5,12 @@
  * control reports as typed are read and written through these.
  */
 
+/**
+ * Ranges of the text, `[start, end)`, that the caret never goes inside where one of their
+ * ends shows at the same place: mentions edited as a whole.
+ */
+export type AtomicRanges = ReadonlyArray<readonly [start: number, end: number]>
+
 /** Whether the control is a single-line input, also one from another window. */
 export const isSingleLineControl = (element: Element | null | undefined): boolean =>
   element?.localName === 'input'
@@ -38,44 +44,63 @@ const isHiddenAt = (text: string, index: number, singleLine: boolean): boolean =
 
 /**
  * Where an offset in the control is in the text. In a textarea that is one place, never
- * between `\r` and `\n`; in an input, line breaks the control dropped there come before it
- * (`'after'`) or after it (`'before'`).
+ * between `\r` and `\n`. In an input, line breaks the control dropped there come before it
+ * (`'after'`) or after it (`'before'`), unless that puts it inside an atomic range one of
+ * whose ends is among those places: then it is at that end.
  */
 export const toTextOffset = (
   text: string,
   controlOffset: number,
   singleLine: boolean,
-  bias: 'before' | 'after' = 'after'
+  bias: 'before' | 'after' = 'after',
+  atomic: AtomicRanges = []
 ): number => {
   if (!holdsHiddenLineBreaks(text, singleLine)) {
     return controlOffset
   }
-  let index = 0
+  // The places that show at the offset: from `first`, before the line breaks the control
+  // holds no character for there, to `last`, after them.
+  let first = 0
   let count = 0
-  while (index < text.length && (count < controlOffset || isHiddenAt(text, index, singleLine))) {
-    if (count === controlOffset && bias === 'before' && singleLine) {
-      break
-    }
-    if (!isHiddenAt(text, index, singleLine)) {
+  while (first < text.length && count < controlOffset) {
+    if (!isHiddenAt(text, first, singleLine)) {
       count += 1
     }
-    index += 1
+    first += 1
   }
-  return index
+  let last = first
+  while (last < text.length && isHiddenAt(text, last, singleLine)) {
+    last += 1
+  }
+  if (!singleLine) {
+    return last
+  }
+
+  const offset = bias === 'before' ? first : last
+  const range = atomic.find(([start, end]) => start < offset && offset < end)
+  if (range === undefined) {
+    return offset
+  }
+  const ends = bias === 'before' ? range : [range[1], range[0]]
+  return ends.find((end) => first <= end && end <= last) ?? offset
 }
 
 /**
  * A control selection in the text: a caret lands after line breaks the control dropped there;
- * a range keeps those at its end outside it.
+ * a range keeps those at its end outside it. Neither goes inside an atomic range where one of
+ * its ends shows at the same place.
  */
 export const toTextRange = (
   text: string,
   start: number | null,
   end: number | null,
-  singleLine: boolean
+  singleLine: boolean,
+  atomic: AtomicRanges = []
 ): [number | null, number | null] => [
-  start === null ? null : toTextOffset(text, start, singleLine),
-  end === null ? null : toTextOffset(text, end, singleLine, end === start ? 'after' : 'before'),
+  start === null ? null : toTextOffset(text, start, singleLine, 'after', atomic),
+  end === null
+    ? null
+    : toTextOffset(text, end, singleLine, end === start ? 'after' : 'before', atomic),
 ]
 
 interface SelectionChange {
@@ -88,13 +113,14 @@ interface SelectionChange {
  * What the control reports as typed, in the text: its new value is the old text as the
  * control held it with one range replaced, found around the selection before and after. That
  * range is replaced in the text, whose line breaks the control holds otherwise stay as they
- * are.
+ * are, and no two of them join into one.
  */
 export const toTextChange = (
   text: string,
   controlValue: string,
   { selectionStartBefore, selectionEndBefore, selectionEndAfter }: SelectionChange,
-  singleLine: boolean
+  singleLine: boolean,
+  atomic: AtomicRanges = []
 ): SelectionChange & { readonly plainTextValue: string } => {
   const oldControlValue = toControlText(text, singleLine)
   const prefixLimit = Math.min(
@@ -124,12 +150,19 @@ export const toTextChange = (
   }
 
   const removedEnd = oldControlValue.length - suffix
-  const inserted = controlValue.slice(prefix, controlValue.length - suffix)
-  const start = toTextOffset(text, prefix, singleLine)
+  const typed = controlValue.slice(prefix, controlValue.length - suffix)
+  const start = toTextOffset(text, prefix, singleLine, 'after', atomic)
   const end =
     removedEnd > prefix
-      ? Math.max(start, toTextOffset(text, removedEnd, singleLine, 'before'))
+      ? Math.max(start, toTextOffset(text, removedEnd, singleLine, 'before', atomic))
       : start
+  // A lone `\r` right before the change would join a `\n` the change puts after it into one
+  // line break, where the control shows two: it gets a `\n` of its own first.
+  const joinsLineBreaks =
+    (typed.length > 0 || end > start) &&
+    text[start - 1] === '\r' &&
+    (typed.length > 0 ? typed[0] : text[end]) === '\n'
+  const inserted = joinsLineBreaks ? `\n${typed}` : typed
 
   return {
     plainTextValue: text.slice(0, start) + inserted + text.slice(end),

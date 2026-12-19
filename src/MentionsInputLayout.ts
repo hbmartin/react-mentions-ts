@@ -334,15 +334,18 @@ const PROBE_RESET =
   'right:auto;bottom:auto;display:block;margin:0;border:0;padding:0;min-width:0;max-width:none;min-height:0;max-height:none;transform:none;translate:none;scale:none;rotate:none;visibility:hidden;pointer-events:none'
 const important = (declarations: string): string => declarations.replaceAll(/;|$/g, '!important;')
 
-// The probe's own size has no rounding to allow for, so a scale near 1 is kept.
-const getExactScale = (rectSize: number, offsetSize: number): number =>
-  rectSize > 0 && offsetSize > 0 ? rectSize / offsetSize : 1
+// The size of the probe's box in the list's pixels: exactly what it is given, as nothing can
+// resize it. Its offset size may be rounded (WebKit reports 101 for it at a zoom of 0.6), so
+// its scale is read against this, and a scale near 1 is kept.
+const PROBE_SIZE = 100
+
+const getProbeScale = (rectSize: number): number => (rectSize > 0 ? rectSize / PROBE_SIZE : 1)
 
 // A portaled list is fixed: placed in the viewport, unless the host or an ancestor of it is a
 // containing block for fixed elements, as a transformed one is. Which styles make one differs
 // between browsers, so a hidden fixed probe in the host shows where offset 0 lands and how big
 // a pixel is there. The fixed part is 0×0 and clips, so it can't give the host a scrollbar;
-// the 100px box inside it is what's measured. The list is the host's child, as the probe is,
+// the box inside it is what's measured. The list is the host's child, as the probe is,
 // so with the list's zoom the probe measures in the list's pixels, whatever zooms the list.
 const getPortalSpace = (host: Element, list: Element): CoordinateSpace => {
   const probe = host.ownerDocument.createElement('div')
@@ -352,7 +355,7 @@ const getPortalSpace = (host: Element, list: Element): CoordinateSpace => {
     `position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;zoom:${zoom.toString()};${PROBE_RESET}`
   )
   box.style.cssText = important(
-    `position:absolute;left:0;top:0;width:100px;height:100px;zoom:1;${PROBE_RESET}`
+    `position:absolute;left:0;top:0;width:${PROBE_SIZE.toString()}px;height:${PROBE_SIZE.toString()}px;zoom:1;${PROBE_RESET}`
   )
   probe.append(box)
   host.append(probe)
@@ -360,8 +363,8 @@ const getPortalSpace = (host: Element, list: Element): CoordinateSpace => {
   const space: CoordinateSpace = {
     left: rect.left,
     top: rect.top,
-    scaleX: getExactScale(rect.width, box.offsetWidth),
-    scaleY: getExactScale(rect.height, box.offsetHeight),
+    scaleX: getProbeScale(rect.width),
+    scaleY: getProbeScale(rect.height),
     originX: 0,
     originY: 0,
   }

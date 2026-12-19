@@ -3,17 +3,14 @@ import { areMentionConfigsEqual } from './MentionsInputChildren'
 import { createMentionSelectionContext, deriveMentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import { computeMentionSelectionDetails, getMentionSelectionMap } from './MentionsInputSelection'
-import type {
-  MentionSelectionState,
-  MentionsInputProps,
-  MentionsInputState,
-  PreparedMentionChildConfig,
-} from './types'
+import type { MentionSelectionState, MentionsInputProps, PreparedMentionChildConfig } from './types'
 import { areMentionSelectionsEqual } from './utils/areMentionSelectionsEqual'
 
 interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
-  state: MentionsInputState<Extra>
+  /** The selection in the plain text's offsets, as the mentions are. */
+  selectionStart: number | null
+  selectionEnd: number | null
   config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
   currentSnapshot: MentionValueSnapshot<Extra>
   getCurrentSnapshot: (
@@ -31,7 +28,8 @@ interface PreviousSelectionCommit<Extra extends Record<string, unknown>> {
 
 export const useMentionSelectionChange = <Extra extends Record<string, unknown>>({
   props,
-  state,
+  selectionStart,
+  selectionEnd,
   config,
   currentSnapshot,
   getCurrentSnapshot,
@@ -39,25 +37,20 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
   const previousCommitRef = useRef<PreviousSelectionCommit<Extra>>({
     value: props.value ?? '',
     config: [...config],
-    selectionStart: state.selectionStart,
-    selectionEnd: state.selectionEnd,
+    selectionStart,
+    selectionEnd,
   })
 
   const currentMentionSelectionMap: Record<string, MentionSelectionState> =
-    state.selectionStart === null || state.selectionEnd === null
+    selectionStart === null || selectionEnd === null
       ? {}
-      : getMentionSelectionMap(
-          currentSnapshot.mentions,
-          config,
-          state.selectionStart,
-          state.selectionEnd
-        )
+      : getMentionSelectionMap(currentSnapshot.mentions, config, selectionStart, selectionEnd)
 
   useEffect(() => {
     const previousCommit = previousCommitRef.current
     const selectionPositionsChanged =
-      state.selectionStart !== previousCommit.selectionStart ||
-      state.selectionEnd !== previousCommit.selectionEnd
+      selectionStart !== previousCommit.selectionStart ||
+      selectionEnd !== previousCommit.selectionEnd
     const currentValue = props.value ?? ''
     const configChanged = !areMentionConfigsEqual(previousCommit.config, config)
     const valueChanged = currentValue !== previousCommit.value || configChanged
@@ -67,8 +60,8 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
       const currentSelection = computeMentionSelectionDetails<Extra>(
         currentValueSnapshot.mentions,
         config,
-        state.selectionStart,
-        state.selectionEnd
+        selectionStart,
+        selectionEnd
       )
       let shouldEmit = selectionPositionsChanged
 
@@ -103,8 +96,8 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
     previousCommitRef.current = {
       value: currentValue,
       config: [...config],
-      selectionStart: state.selectionStart,
-      selectionEnd: state.selectionEnd,
+      selectionStart,
+      selectionEnd,
     }
   })
 

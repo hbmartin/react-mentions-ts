@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
-import type { MentionsInputChangeEvent } from '../../src'
+import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src'
 import { renderBrowser } from './render'
 
 const users = [
@@ -462,6 +462,115 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
       await userEvent.keyboard('!')
       await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)!XYZ')
       await expect.poll(() => control.selectionStart).toBe(`${shownMention}!`.length)
+    }
+  )
+
+  function ValueFixture({
+    initialValue,
+    onValue,
+    singleLine = false,
+    suggestionsDisplay,
+    displayTransform,
+    inputRef,
+  }: {
+    readonly initialValue: string
+    readonly onValue: (value: string) => void
+    readonly singleLine?: boolean
+    readonly suggestionsDisplay?: 'inline'
+    readonly displayTransform?: (id: string, display: string) => string
+    readonly inputRef?: React.Ref<MentionsInputHandle>
+  }) {
+    const [value, setValue] = useState(initialValue)
+    return (
+      <MentionsInput
+        ref={inputRef}
+        aria-label="Composer"
+        singleLine={singleLine}
+        suggestionsDisplay={suggestionsDisplay}
+        value={value}
+        onMentionsChange={(change) => {
+          onValue(change.value)
+          setValue(change.value)
+        }}
+      >
+        <Mention
+          trigger="@"
+          data={[{ id: 'ada', display: 'Ada' }]}
+          displayTransform={displayTransform}
+        />
+      </MentionsInput>
+    )
+  }
+
+  const focusControlAt = async (caret: number) => {
+    const control = await page.getByRole('combobox', { name: 'Composer' }).findElement()
+    if (!(control instanceof HTMLTextAreaElement || control instanceof HTMLInputElement)) {
+      throw new TypeError('Expected MentionsInput to render a text control')
+    }
+    control.focus()
+    control.setSelectionRange(caret, caret)
+    control.dispatchEvent(new Event('select', { bubbles: true }))
+    return control
+  }
+
+  it('keeps a line break typed after a lone \\r a line break of its own', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture initialValue={'A\rB'} onValue={(value) => values.push(value)} />
+    )
+
+    const control = await focusControlAt(2)
+    expect(control.value).toBe('A\nB')
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('A\r\n\nB')
+    expect(control.value).toBe('A\n\nB')
+    await expect.poll(() => control.selectionStart).toBe(3)
+  })
+
+  it('accepts an inline hint typed after a \\r\\n', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'@[Ada](ada)\r\n'}
+        suggestionsDisplay="inline"
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    await focusControlAt('Ada\n'.length)
+    await userEvent.keyboard('@a')
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\r\n@[Ada](ada)')
+  })
+
+  it.each(['insertText', 'typing'] as const)(
+    'keeps a mention an input shows after a dropped line break, %s before it',
+    async (edit) => {
+      const values: string[] = []
+      const ref = React.createRef<MentionsInputHandle>()
+      await renderBrowser(
+        <ValueFixture
+          initialValue="@[Ada](ada)"
+          singleLine
+          displayTransform={(_id, display) => `\n${display}`}
+          inputRef={ref}
+          onValue={(value) => values.push(value)}
+        />
+      )
+
+      const control = await focusControlAt(0)
+      expect(control.value).toBe('Ada')
+      if (edit === 'insertText') {
+        ref.current?.insertText('X')
+      } else {
+        await userEvent.keyboard('X')
+      }
+
+      await expect.poll(() => values.at(-1)).toBe('X@[Ada](ada)')
+      await expect.poll(() => control.selectionStart).toBe(1)
     }
   )
 })

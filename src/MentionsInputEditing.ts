@@ -4,6 +4,7 @@ import {
   applyChangeToValue,
   findStartOfMentionInPlainText,
   getPlainText,
+  iterateMentionsMarkup,
   mapPlainTextIndices,
   spliceString,
 } from './utils'
@@ -60,6 +61,29 @@ export const getMarkupSelectionRange = <Extra extends Record<string, unknown>>(
   }
 }
 
+// Line endings in the text between mentions as a textarea holds them. A mention's markup is
+// kept as it is: its line breaks may be part of an id or of the template.
+const normalizeTextLineEndings = <Extra extends Record<string, unknown>>(
+  markup: string,
+  config: ReadonlyArray<MentionChildConfig<Extra>>
+): string => {
+  if (!markup.includes('\r')) {
+    return markup
+  }
+  let normalized = ''
+  iterateMentionsMarkup(
+    markup,
+    config,
+    (mentionMarkup) => {
+      normalized += mentionMarkup
+    },
+    (text) => {
+      normalized += text.replaceAll(/\r\n?/g, '\n')
+    }
+  )
+  return normalized
+}
+
 export const applyInsertTextToMentionsValue = <Extra extends Record<string, unknown>>(
   value: string,
   config: ReadonlyArray<MentionChildConfig<Extra>>,
@@ -73,7 +97,7 @@ export const applyInsertTextToMentionsValue = <Extra extends Record<string, unkn
     selectionStart,
     selectionEnd
   )
-  const normalizedText = text.replaceAll(/\r\n?/g, '\n')
+  const normalizedText = normalizeTextLineEndings(text, config)
   const nextValue = spliceString(value, markupStartIndex, markupEndIndex, normalizedText)
   const snapshot = deriveMentionValueSnapshot<Extra>(nextValue, config)
   const startOfMention =

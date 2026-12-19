@@ -1,11 +1,12 @@
 import type { KeyboardEvent, ReactElement, ReactNode, Ref } from 'react'
-import { useEffect, useImperativeHandle, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { cva } from 'class-variance-authority'
 import { createPortal } from 'react-dom'
 import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
-import { findStoredAsShownMentionAround } from './MentionsInputDerived'
+import { findStoredAsShownMentionAround, toPlainTextSelection } from './MentionsInputDerived'
+import type { MentionValueSnapshot } from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -29,6 +30,7 @@ import type {
   MentionsInputProps,
 } from './types'
 import { cn, countSuggestions, isNumber } from './utils'
+import { isSingleLineControl } from './utils/controlText'
 import { useEventCallback } from './utils/useEventCallback'
 
 const KEY = {
@@ -104,15 +106,36 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   } = useMentionValueSnapshot<Extra>(props.children, props.value)
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
+  const inputElementRef = useRef<InputElement | null>(null)
+
+  // The state holds the selection as the control does; the mentions, the queries and the
+  // highlighter count the plain text's own offsets, which differ where the control holds
+  // some line breaks otherwise.
+  const getPlainTextSelection = (
+    snapshot: MentionValueSnapshot<Extra>,
+    selectionStart: number | null,
+    selectionEnd: number | null
+  ): [number | null, number | null] =>
+    toPlainTextSelection(
+      snapshot,
+      selectionStart,
+      selectionEnd,
+      isSingleLineControl(inputElementRef.current)
+    )
+  const [selectionStart, selectionEnd] = getPlainTextSelection(
+    currentSnapshot,
+    state.selectionStart,
+    state.selectionEnd
+  )
 
   // Inside a mention stored as shown (`@al|ice`) an inline hint would be drawn over the rest
   // of it, so there the suggestions show as a list, picked with the keyboard as usual.
   const isInlineAutocomplete =
     suggestionsDisplay === 'inline' &&
     !(
-      isNumber(state.selectionStart) &&
-      state.selectionStart === state.selectionEnd &&
-      findStoredAsShownMentionAround(currentSnapshot, state.selectionStart) !== undefined
+      isNumber(selectionStart) &&
+      selectionStart === selectionEnd &&
+      findStoredAsShownMentionAround(currentSnapshot, selectionStart) !== undefined
     )
 
   const suggestionsQuery = useSuggestionsQuery<Extra>({
@@ -138,6 +161,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const caretLayout = useCaretLayout<Extra>({
     props,
+    inputElementRef,
     state,
     stateRef,
     setState,
@@ -182,7 +206,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({
     props,
-    state,
+    selectionStart,
+    selectionEnd,
     config,
     currentSnapshot,
     getCurrentSnapshot,
@@ -222,7 +247,13 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         case KEY.RIGHT: {
           if (
             (event.key === KEY.TAB && event.shiftKey) ||
-            !suggestionsQuery.canApplyInlineSuggestion()
+            !suggestionsQuery.canApplyInlineSuggestion(
+              ...getPlainTextSelection(
+                getCurrentSnapshot(),
+                stateRef.current.selectionStart,
+                stateRef.current.selectionEnd
+              )
+            )
           ) {
             break
           }
@@ -417,8 +448,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       config={config}
       value={props.value}
       singleLine={singleLine}
-      selectionStart={state.selectionStart}
-      selectionEnd={state.selectionEnd}
+      selectionStart={selectionStart}
+      selectionEnd={selectionEnd}
       recomputeVersion={state.highlighterRecomputeVersion}
       onCaretPositionChange={caretLayout.handleCaretPositionChange}
       mentionSelectionMap={currentMentionSelectionMap}

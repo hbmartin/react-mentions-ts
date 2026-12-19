@@ -529,23 +529,25 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       : null
   )
 
-  const canApplyInlineSuggestion = useEventCallback((): boolean => {
-    if (!argsRef.current.isInlineAutocomplete) {
-      return false
-    }
+  // The selection is in the plain text's offsets, as the query is.
+  const canApplyInlineSuggestion = useEventCallback(
+    (selectionStart: number | null, selectionEnd: number | null): boolean => {
+      if (!argsRef.current.isInlineAutocomplete) {
+        return false
+      }
 
-    const inlineSuggestion = getInlineSuggestionDetails()
-    if (!inlineSuggestion) {
-      return false
-    }
+      const inlineSuggestion = getInlineSuggestionDetails()
+      if (!inlineSuggestion) {
+        return false
+      }
 
-    const { selectionStart, selectionEnd } = argsRef.current.stateRef.current
-    if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
-      return false
-    }
+      if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
+        return false
+      }
 
-    return selectionEnd === inlineSuggestion.queryInfo.querySequenceEnd
-  })
+      return selectionEnd === inlineSuggestion.queryInfo.querySequenceEnd
+    }
+  )
 
   const getPreferredQueryState = useEventCallback((): SuggestionQueryState<Extra> | null => {
     const entries = getSuggestionQueryStateEntries(argsRef.current.stateRef.current.queryStates)

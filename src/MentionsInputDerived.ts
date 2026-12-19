@@ -6,6 +6,8 @@ import type {
   QueryInfo,
 } from './types'
 import { getMentionsAndPlainText, iterateMentionsMarkup } from './utils'
+import type { AtomicRanges } from './utils/controlText'
+import { holdsHiddenLineBreaks, toTextRange } from './utils/controlText'
 import isStoredAsShown from './utils/isStoredAsShown'
 
 export interface MentionValueSnapshot<
@@ -39,6 +41,35 @@ export const findStoredAsShownMentionAround = <Extra extends Record<string, unkn
           mention.plainTextIndex < plainTextPosition &&
           plainTextPosition < mention.plainTextIndex + mention.display.length
       )
+
+/** Where the mentions edited as a whole are in the plain text: all but those stored as shown. */
+export const getAtomicRanges = <Extra extends Record<string, unknown>>(
+  snapshot: MentionValueSnapshot<Extra>
+): AtomicRanges =>
+  snapshot.mentions
+    .filter((mention) => !snapshot.storedAsShown.has(mention.index))
+    .map((mention) => [mention.plainTextIndex, mention.plainTextIndex + mention.display.length])
+
+/**
+ * A selection in the control, in the plain text's own offsets. Where the control holds some
+ * line breaks of it otherwise, a selection end that shows at a mention's edge is at that
+ * edge, not inside it.
+ */
+export const toPlainTextSelection = <Extra extends Record<string, unknown>>(
+  snapshot: MentionValueSnapshot<Extra>,
+  selectionStart: number | null,
+  selectionEnd: number | null,
+  singleLine: boolean
+): [number | null, number | null] =>
+  holdsHiddenLineBreaks(snapshot.plainText, singleLine)
+    ? toTextRange(
+        snapshot.plainText,
+        selectionStart,
+        selectionEnd,
+        singleLine,
+        getAtomicRanges(snapshot)
+      )
+    : [selectionStart, selectionEnd]
 
 /**
  * The mention stored as shown that a pick for `queryInfo` replaces whole: the child's own

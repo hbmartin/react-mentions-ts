@@ -1,3 +1,4 @@
+import type { AtomicRanges } from './controlText'
 import {
   holdsHiddenLineBreaks,
   isSingleLineControl,
@@ -70,6 +71,35 @@ describe('controlText', () => {
     expect(toTextRange('foo\nbar', null, null, true)).toEqual([null, null])
   })
 
+  describe('atomic ranges', () => {
+    // `\nAda` is a mention a displayTransform starts with a line break, then plain text.
+    const leading = [[0, 4]] as const
+
+    it('lands a caret at the start of one the dropped line breaks begin', () => {
+      expect(toTextOffset('\nAda B', 0, true)).toBe(1)
+      expect(toTextOffset('\nAda B', 0, true, 'after', leading)).toBe(0)
+      expect(toTextRange('\nAda B', 0, 0, true, leading)).toEqual([0, 0])
+    })
+
+    it('takes in one whole a range over what it shows', () => {
+      expect(toTextRange('\nAda B', 0, 3, true, leading)).toEqual([0, 4])
+      expect(toTextRange('Ada\nB', 0, 3, true, leading)).toEqual([0, 4])
+    })
+
+    it('keeps a caret after the dropped line breaks that end one', () => {
+      expect(toTextOffset('Ada\nB', 3, true, 'after', leading)).toBe(4)
+    })
+
+    it('stays inside one where none of its ends shows', () => {
+      expect(toTextOffset('A\nda', 1, true, 'after', leading)).toBe(2)
+      expect(toTextOffset('A\nda', 1, true, 'before', leading)).toBe(1)
+    })
+
+    it('reads a textarea offset in its one place', () => {
+      expect(toTextOffset('\r\nAda', 1, false, 'after', leading)).toBe(2)
+    })
+  })
+
   describe('toTextChange', () => {
     const change = (
       text: string,
@@ -79,13 +109,15 @@ describe('controlText', () => {
         number,
         number,
       ],
-      singleLine = false
+      singleLine = false,
+      atomic: AtomicRanges = []
     ) =>
       toTextChange(
         text,
         controlValue,
         { selectionStartBefore, selectionEndBefore, selectionEndAfter },
-        singleLine
+        singleLine,
+        atomic
       )
 
     it('types after a line break the control holds as one character', () => {
@@ -123,6 +155,37 @@ describe('controlText', () => {
     it('keeps the line breaks an input dropped next to a deleted character', () => {
       expect(change('foo\nbar', 'fobar', [3, 3, 2], true).plainTextValue).toBe('fo\nbar')
       expect(change('foo\nbar', 'fooar', [4, 4, 3], true).plainTextValue).toBe('foo\nar')
+    })
+
+    it('types before a mention a dropped line break starts', () => {
+      expect(change('\nAda', 'XAda', [0, 0, 1], true, [[0, 4]])).toEqual({
+        plainTextValue: 'X\nAda',
+        selectionStartBefore: 0,
+        selectionEndBefore: 0,
+        selectionEndAfter: 1,
+      })
+    })
+
+    it('keeps a line break typed after a lone \\r apart from it', () => {
+      const typed = change('A\rB', 'A\n\nB', [2, 2, 3])
+      expect(typed).toEqual({
+        plainTextValue: 'A\r\n\nB',
+        selectionStartBefore: 2,
+        selectionEndBefore: 2,
+        selectionEndAfter: 4,
+      })
+      expect(toControlText(typed.plainTextValue, false)).toBe('A\n\nB')
+      expect(toControlOffset(typed.plainTextValue, typed.selectionEndAfter, false)).toBe(3)
+      // Before the lone \r, the two never meet.
+      expect(change('A\rB', 'A\n\nB', [1, 1, 2]).plainTextValue).toBe('A\n\rB')
+    })
+
+    it('keeps a lone \\r and the \\n a deletion brings next to it apart', () => {
+      const deleted = change('A\rX\nB', 'A\n\nB', [3, 3, 2])
+      expect(deleted.plainTextValue).toBe('A\r\n\nB')
+      expect(toControlOffset(deleted.plainTextValue, deleted.selectionEndAfter, false)).toBe(2)
+      // An input shows neither, and keeps both.
+      expect(change('A\rX\nB', 'AB', [2, 2, 1], true).plainTextValue).toBe('A\r\n\nB')
     })
 
     it('changes nothing when the control reports no change', () => {
