@@ -1,13 +1,84 @@
 import React from 'react'
 import { Mention } from './index'
-import {
-  applyInputChangeToMentionsValue,
-  applyInsertTextToMentionsValue,
-  applyCutToMentionsValue,
-  applyPasteToMentionsValue,
-  getMarkupSelectionRange,
-} from './MentionsInputEditing'
-import type { MentionSerializer } from './types'
+import { parse, project, resolveRange } from './engine/document'
+import { edit, selection, type Intent } from './engine/edits'
+import type { MentionSerializer, MentionChildConfig } from './types'
+type Config = readonly MentionChildConfig[]
+const getMarkupSelectionRange = (
+  value: string,
+  config: Config,
+  start: number | null,
+  end: number | null
+) => {
+  const view = project(parse(value, config), false)
+  const range = selection(start ?? 0, end ?? 0)
+  const stored = resolveRange(view, range, 'selection')?.stored
+  return {
+    safeSelectionStart: range.start,
+    safeSelectionEnd: range.end,
+    markupStartIndex: stored?.start,
+    markupEndIndex: stored?.end,
+  }
+}
+function run(
+  value: string,
+  config: Config,
+  start: number | null,
+  end: number | null,
+  intent: Intent
+) {
+  const view = project(parse(value, config), false)
+  const result = edit({ config, view, selection: selection(start ?? 0, end ?? 0) }, intent)
+  if (result.type === 'rejected') {
+    throw new Error(result.reason)
+  }
+  if (result.type === 'unchanged') {
+    return {
+      value,
+      snapshot: view.doc,
+      nextSelectionStart: start,
+      nextSelectionEnd: end,
+      shouldRestoreSelection: false,
+    }
+  }
+  return {
+    value: result.doc.value,
+    snapshot: result.doc,
+    nextSelectionStart: result.selection.start,
+    nextSelectionEnd: result.selection.end,
+    shouldRestoreSelection: result.restoreSelection,
+  }
+}
+const applyPasteToMentionsValue = (
+  value: string,
+  config: Config,
+  start: number | null,
+  end: number | null,
+  text: string
+) => run(value, config, start, end, { type: 'paste', text })
+const applyCutToMentionsValue = (value: string, config: Config, start: number, end: number) =>
+  run(value, config, start, end, { type: 'cut' })
+const applyInsertTextToMentionsValue = (
+  value: string,
+  config: Config,
+  start: number,
+  end: number,
+  text: string
+) => run(value, config, start, end, { type: 'insert-text', text })
+const applyInputChangeToMentionsValue = (
+  value: string,
+  textAfter: string,
+  config: Config,
+  start: number,
+  end: number,
+  after: number
+) =>
+  run(value, config, start, end, {
+    type: 'input',
+    textAfter,
+    composing: false,
+    selectionAfter: selection(after),
+  })
 import readConfigFromChildren from './utils/readConfigFromChildren'
 
 const config = readConfigFromChildren([<Mention key="mention" trigger="@" data={[]} />])
@@ -66,18 +137,24 @@ describe('MentionsInputEditing', () => {
 
     expect(result.value).toBe('X@[Ada]\r\n(ada)Y')
     expect(result.snapshot.plainText).toBe('X@[Ada]\r\n(ada)Y')
-    expect(result.nextSelectionStart).toBe('X@[Ada]\r\n(ada)'.length)
+    expect(result.nextSelectionStart).toBe('X@[Ada]\n(ada)'.length)
     // An empty value has no text to find the caret in: it is at the start.
     expect(applyInsertTextToMentionsValue('', config, 0, 0, '').nextSelectionStart).toBe(0)
   })
 
   it('normalizes only the pasted payload when converting CRLF to LF', () => {
     const value = 'Keep\r\nline'
-    const result = applyPasteToMentionsValue(value, config, value.length, value.length, '\r\nnext')
+    const result = applyPasteToMentionsValue(
+      value,
+      config,
+      value.length - 1,
+      value.length - 1,
+      '\r\nnext'
+    )
 
     expect(result.value).toBe('Keep\r\nline\nnext')
     expect(result.snapshot.plainText).toBe('Keep\r\nline\nnext')
-    expect(result.nextSelectionStart).toBe('Keep\r\nline\nnext'.length)
+    expect(result.nextSelectionStart).toBe('Keep\nline\nnext'.length)
   })
 
   it('normalizes lone carriage returns in inserted text', () => {
@@ -95,7 +172,7 @@ describe('MentionsInputEditing', () => {
     const crlfConfig = readConfigFromChildren([
       <Mention key="mention" trigger="@" data={[]} markup={markup} />,
     ])
-    const mentionMarkup = crlfConfig[0].serializer.insert(mention)
+    const mentionMarkup = crlfConfig[0].serializer.insert(mention).markup
     const result = applyPasteToMentionsValue('', crlfConfig, 0, 0, `\r\n${mentionMarkup}\r\n`)
 
     expect(result.value).toBe(`\n${mentionMarkup}\n`)
@@ -148,16 +225,16 @@ describe('MentionsInputEditing', () => {
     // The lone \r gets a \n of its own, so two line breaks take the mention's place.
     const result = applyInputChangeToMentionsValue(
       'A\r@[Bob](bob) suffix',
-      'A\rB\n\nob suffix',
+      'A\nB\nob suffix',
       config,
       3,
       3,
-      5
+      4
     )
 
     expect(result.value).toBe('A\r\n\n suffix')
     expect(result.shouldRestoreSelection).toBe(true)
-    expect(result.nextSelectionStart).toBe('A\r\n\n'.length)
+    expect(result.nextSelectionStart).toBe('A\n\n'.length)
   })
 
   it('puts the caret after a character an IME replaces in a mention with the caret where it was', () => {

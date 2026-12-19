@@ -8,8 +8,8 @@ describe('createPlainTextSerializer', () => {
   const usernames = createPlainTextSerializer('@', { idPattern: /[A-Za-z0-9_]{1,25}/ })
 
   it('stores a mention as the trigger and the id, exactly as shown', () => {
-    expect(usernames.insert({ id: 'alice', display: 'Alice' })).toBe('@alice')
-    expect(usernames.insert({ id: 42, display: 'Answer' })).toBe('@42')
+    expect(usernames.insert({ id: 'alice', display: 'Alice' }).markup).toBe('@alice')
+    expect(usernames.insert({ id: 42, display: 'Answer' }).markup).toBe('@42')
   })
 
   it('reports the whole mention as its display', () => {
@@ -42,7 +42,7 @@ describe('createPlainTextSerializer', () => {
   })
 
   it('round-trips an inserted mention', () => {
-    const value = `hi ${usernames.insert({ id: 'bob_2', display: 'Bob' })}!`
+    const value = `hi ${usernames.insert({ id: 'bob_2', display: 'Bob' }).markup}!`
 
     expect(usernames.findAll(value)).toEqual([
       { markup: '@bob_2', index: 3, id: 'bob_2', display: '@bob_2' },
@@ -62,29 +62,33 @@ describe('createPlainTextSerializer', () => {
   it('round-trips an id with combining marks', () => {
     const serializer = createPlainTextSerializer('@')
 
-    expect(ids(`hi ${serializer.insert({ id: 'cafe\u0301', display: 'Café' })}`)).toEqual([
+    expect(ids(`hi ${serializer.insert({ id: 'cafe\u0301', display: 'Café' }).markup}`)).toEqual([
       'cafe\u0301',
     ])
   })
 
   it.each([['john doe'], [''], ['a-b']])('refuses to store the id %j it cannot read back', (id) => {
-    expect(() => createPlainTextSerializer('@').insert({ id, display: id })).toThrow(TypeError)
+    expect(() => createPlainTextSerializer('@').insert({ id, display: id }).markup).toThrow(
+      TypeError
+    )
   })
 
   it('refuses ids that do not match idPattern whole', () => {
-    expect(() =>
-      usernames.insert({ id: 'way_too_long_for_the_twenty_five', display: 'x' })
+    expect(
+      () => usernames.insert({ id: 'way_too_long_for_the_twenty_five', display: 'x' }).markup
     ).toThrow(/can't store the id/)
   })
 
   it('stores an id only if its own reader reads the same id back', () => {
     const alternatives = createPlainTextSerializer('@', { idPattern: /a|a-b/ })
-    expect(alternatives.insert({ id: 'a', display: 'a' })).toBe('@a')
+    expect(alternatives.insert({ id: 'a', display: 'a' }).markup).toBe('@a')
     // `@a-b` reads back as `a`: the first alternative wins and `-` ends the word.
-    expect(() => alternatives.insert({ id: 'a-b', display: 'a-b' })).toThrow(/can't store the id/)
+    expect(() => alternatives.insert({ id: 'a-b', display: 'a-b' }).markup).toThrow(
+      /can't store the id/
+    )
 
     const afterTrigger = createPlainTextSerializer('@', { idPattern: /(?<=@)[a-z]+/ })
-    expect(afterTrigger.insert({ id: 'alice', display: 'alice' })).toBe('@alice')
+    expect(afterTrigger.insert({ id: 'alice', display: 'alice' }).markup).toBe('@alice')
     expect(ids('hi @alice', afterTrigger)).toEqual(['alice'])
   })
 

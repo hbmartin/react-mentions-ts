@@ -5,43 +5,22 @@ import type {
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import {
-  applyCutToMentionsValue,
-  applyInputChangeToMentionsValue,
-  applyInsertTextToMentionsValue,
-  applyPasteToMentionsValue,
-  getMarkupSelectionRange,
-} from './MentionsInputEditing'
+import { edit, accept, copy, selection, type Frame, type EditResult } from './engine/edits'
+import { toStored, toPlain, type Plain, type Projection } from './engine/document'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import {
-  findReplacedMention,
-  getAtomicRanges,
-  getQueryCarets,
-  readInsertedMention,
-  toPlainTextSelection,
-} from './MentionsInputDerived'
+import { findReplacedMention, getQueryCarets } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
   InputElement,
-  MentionIdentifier,
-  MentionOccurrence,
-  MentionsInputChangeTrigger,
   MentionsInputProps,
   MentionsInputState,
   PreparedMentionChildConfig,
   QueryInfo,
   SuggestionDataItem,
 } from './types'
-import { getMentionsAndPlainText, mapPlainTextIndex, spliceString } from './utils'
-import {
-  holdsHiddenLineBreaks,
-  isSingleLineControl,
-  toControlOffset,
-  toControlText,
-  toTextChange,
-} from './utils/controlText'
+import { getMentionsAndPlainText } from './utils'
+import { isSingleLineControl, toControlText } from './utils/controlText'
 import {
   buildMentionsClipboardHtml,
   extractMentionsMarkupFromHtml,
@@ -52,6 +31,7 @@ import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
+  projection: Projection
   props: MentionsInputProps<Extra>
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
@@ -122,54 +102,6 @@ const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   return plainText
 }
 
-// Puts the caret at an offset in the control once it shows the new value.
-const setCaret = <Extra extends Record<string, unknown>>(
-  setState: SetMentionsInputState<Extra>,
-  caret: number
-): void => {
-  setState({ selectionStart: caret, selectionEnd: caret, pendingSelectionUpdate: true })
-}
-
-const getMentionDiffKey = <Extra extends Record<string, unknown>>(
-  mention: MentionOccurrence<Extra>
-): string => JSON.stringify([mention.childIndex, String(mention.id), mention.display])
-
-// A mention stored as shown is edited as text: changing or deleting it is input, not a
-// removal, so only the other mentions are compared.
-const getRemovedMentions = <Extra extends Record<string, unknown>>(
-  previousSnapshot: MentionValueSnapshot<Extra>,
-  nextSnapshot: MentionValueSnapshot<Extra>
-): MentionOccurrence<Extra>[] => {
-  const nextMentionCounts = new Map<string, number>()
-
-  for (const mention of nextSnapshot.mentions) {
-    if (nextSnapshot.storedAsShown.has(mention.index)) {
-      continue
-    }
-    const key = getMentionDiffKey(mention)
-    nextMentionCounts.set(key, (nextMentionCounts.get(key) ?? 0) + 1)
-  }
-
-  const removedMentions: MentionOccurrence<Extra>[] = []
-
-  for (const mention of previousSnapshot.mentions) {
-    if (previousSnapshot.storedAsShown.has(mention.index)) {
-      continue
-    }
-    const key = getMentionDiffKey(mention)
-    const count = nextMentionCounts.get(key) ?? 0
-
-    if (count === 0) {
-      removedMentions.push(mention)
-      continue
-    }
-
-    nextMentionCounts.set(key, count - 1)
-  }
-
-  return removedMentions
-}
-
 export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   args: UseMentionsEditingArgs<Extra>
 ) => {
@@ -184,358 +116,191 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     inputElementRef: args.inputElementRef,
   })
 
-  const emitOnRemoveCallbacks = useEventCallback(
-    (
-      previousSnapshot: MentionValueSnapshot<Extra>,
-      nextSnapshot: MentionValueSnapshot<Extra>,
-      config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
-    ): MentionOccurrence<Extra>[] => {
-      const removedMentions = getRemovedMentions(previousSnapshot, nextSnapshot)
-
-      for (const mention of removedMentions) {
-        const onRemove = config[mention.childIndex]?.onRemove ?? DEFAULT_MENTION_PROPS.onRemove
-        onRemove(mention.id)
-      }
-
-      return removedMentions
-    }
-  )
-
-  const executeOnChange = useEventCallback(
-    (
-      baseTrigger: MentionsInputChangeTrigger,
-      newValue: string,
-      nextSnapshot: MentionValueSnapshot<Extra>,
-      previousValue: string,
-      previousSnapshot: MentionValueSnapshot<Extra>,
-      config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
-      mentionId?: MentionIdentifier
-    ): void => {
-      const removedMentions =
-        baseTrigger.type === 'mention-add'
-          ? []
-          : emitOnRemoveCallbacks(previousSnapshot, nextSnapshot, config)
-      const trigger =
-        removedMentions.length > 0
-          ? {
-              type: 'mention-remove' as const,
-              nativeEvent: baseTrigger.nativeEvent,
-            }
-          : baseTrigger
-      const resolvedMentionId =
-        mentionId ?? (removedMentions.length === 1 ? removedMentions[0]?.id : undefined)
-
-      argsRef.current.props.onMentionsChange?.({
-        trigger,
-        value: newValue,
-        plainTextValue: nextSnapshot.plainText,
-        idValue: nextSnapshot.idValue,
-        mentions: nextSnapshot.mentions,
-        previousValue,
-        mentionId: resolvedMentionId,
-      })
-    }
-  )
-
-  const insertText = useEventCallback((text: string): void => {
-    const {
-      props,
-      stateRef,
-      setState,
-      inputElementRef,
-      getCurrentConfig,
-      getCurrentSnapshot,
-      cacheSnapshot,
-      updateMentionsQueries,
-      requestHighlighterScrollSync,
-    } = argsRef.current
+  const frame = useEventCallback((readOnly = false): Frame<Extra> | null => {
+    const { inputElementRef, props, projection, getCurrentConfig } = argsRef.current
     const input = inputElementRef.current
-    const singleLine = isSingleLineControl(input)
-    const value = props.value ?? ''
-    const config = getCurrentConfig()
-    const previousSnapshot = getCurrentSnapshot(value, config)
-    const [selectionStart, selectionEnd] = toPlainTextSelection(
-      previousSnapshot,
-      input?.selectionStart ?? stateRef.current.selectionStart,
-      input?.selectionEnd ?? stateRef.current.selectionEnd,
-      singleLine
-    )
-    const insertResult = applyInsertTextToMentionsValue<Extra>(
-      value,
-      config,
-      selectionStart,
-      selectionEnd,
-      text
-    )
-
-    cacheSnapshot(insertResult.value, config, insertResult.snapshot)
-    input?.focus()
-    setCaret(
-      setState,
-      toControlOffset(insertResult.snapshot.plainText, insertResult.nextSelectionStart, singleLine)
-    )
-
-    executeOnChange(
-      { type: 'insert-text' },
-      insertResult.value,
-      insertResult.snapshot,
-      value,
-      previousSnapshot,
-      config
-    )
-
-    updateMentionsQueries(
-      insertResult.snapshot.plainText,
-      insertResult.nextSelectionStart,
-      insertResult.value
-    )
-    requestHighlighterScrollSync()
-  })
-
-  const supportsClipboardActions = useEventCallback(
-    (event: ClipboardEvent): boolean => !!event.clipboardData
-  )
-
-  const prepareClipboardMutation = useEventCallback((event: ClipboardEvent) => {
-    const {
-      props,
-      stateRef,
-      setState,
-      inputElementRef,
-      getCurrentConfig,
-      getCurrentSnapshot,
-      cacheSnapshot,
-    } = argsRef.current
-
-    if (event.target !== inputElementRef.current) {
+    if (
+      !input ||
+      (!readOnly &&
+        (input.disabled || input.readOnly || props.disabled === true || props.readOnly === true))
+    ) {
       return null
     }
-    if (!supportsClipboardActions(event) || !event.clipboardData) {
-      return null
-    }
-
-    event.preventDefault()
-
-    const valueText = props.value ?? ''
-    const config = getCurrentConfig()
-    const previousSnapshot = getCurrentSnapshot(valueText, config)
-    const singleLine = isSingleLineControl(inputElementRef.current)
-    const [selectionStart, selectionEnd] = toPlainTextSelection(
-      previousSnapshot,
-      stateRef.current.selectionStart,
-      stateRef.current.selectionEnd,
-      singleLine
-    )
-
     return {
-      clipboardData: event.clipboardData,
-      cacheSnapshot,
-      valueText,
-      config,
-      previousSnapshot,
-      selectionStart,
-      selectionEnd,
-      // After the edit, the caret goes to this offset in the text.
-      setCaret: (plainText: string, caret: number): void => {
-        setCaret(setState, toControlOffset(plainText, caret, singleLine))
-      },
+      view: projection,
+      config: getCurrentConfig(),
+      selection: selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
     }
   })
 
-  const saveSelectionToClipboard = useEventCallback((event: ClipboardEvent): void => {
-    const input = argsRef.current.inputElementRef.current
-    if (!input || !event.clipboardData) {
-      return
-    }
-
-    const selectionStart = input.selectionStart ?? 0
-    const selectionEnd = input.selectionEnd ?? selectionStart
-    const valueText = argsRef.current.props.value ?? ''
-    const config = argsRef.current.getCurrentConfig()
-    const { markupStartIndex, markupEndIndex } = getMarkupSelectionRange(
-      valueText,
-      config,
-      ...toPlainTextSelection(
-        argsRef.current.getCurrentSnapshot(valueText, config),
-        selectionStart,
-        selectionEnd,
-        isSingleLineControl(input)
-      )
-    )
-
-    const markupFragment = valueText.slice(markupStartIndex, markupEndIndex)
-
-    event.clipboardData.setData('text/plain', input.value.slice(selectionStart, selectionEnd))
-    event.clipboardData.setData('text/react-mentions', markupFragment)
-    event.clipboardData.setData('text/html', buildMentionsClipboardHtml(markupFragment, config))
-  })
-
-  const handlePaste = useEventCallback((event: ClipboardEvent): void => {
-    const mutation = prepareClipboardMutation(event)
-    if (!mutation) {
-      return
-    }
-
-    const pasteResult = applyPasteToMentionsValue<Extra>(
-      mutation.valueText,
-      mutation.config,
-      mutation.selectionStart,
-      mutation.selectionEnd,
-      readPastedMentionsMarkup(mutation.clipboardData, mutation.config)
-    )
-    mutation.cacheSnapshot(pasteResult.value, mutation.config, pasteResult.snapshot)
-
-    executeOnChange(
-      { type: 'paste', nativeEvent: event },
-      pasteResult.value,
-      pasteResult.snapshot,
-      mutation.valueText,
-      mutation.previousSnapshot,
-      mutation.config
-    )
-    mutation.setCaret(pasteResult.snapshot.plainText, pasteResult.nextSelectionStart)
-  })
-
-  const handleCopy = useEventCallback((event: ClipboardEvent): void => {
-    const mutation = prepareClipboardMutation(event)
-    if (!mutation) {
-      return
-    }
-
-    saveSelectionToClipboard(event)
-  })
-
-  const handleCut = useEventCallback((event: ClipboardEvent): void => {
-    const mutation = prepareClipboardMutation(event)
-    if (!mutation) {
-      return
-    }
-    saveSelectionToClipboard(event)
-
-    const cutResult = applyCutToMentionsValue<Extra>(
-      mutation.valueText,
-      mutation.config,
-      mutation.selectionStart,
-      mutation.selectionEnd
-    )
-    mutation.cacheSnapshot(cutResult.value, mutation.config, cutResult.snapshot)
-    mutation.setCaret(cutResult.snapshot.plainText, cutResult.nextSelectionStart)
-
-    executeOnChange(
-      { type: 'cut', nativeEvent: event },
-      cutResult.value,
-      cutResult.snapshot,
-      mutation.valueText,
-      mutation.previousSnapshot,
-      mutation.config
-    )
-  })
-
-  const handleChange = useEventCallback((event: ChangeEvent<InputElement>): void => {
+  const commit = useEventCallback((result: EditResult<Extra>, nativeEvent?: Event): boolean => {
     const {
-      props,
-      setState,
-      inputElementRef,
       getCurrentConfig,
-      getCurrentSnapshot,
+      projection,
       cacheSnapshot,
+      inputElementRef,
+      setState,
+      props,
       updateMentionsQueries,
       clearSuggestions,
       requestHighlighterScrollSync,
     } = argsRef.current
-    const nativeEvent = event.nativeEvent as NativeInputEvent
-    const value = props.value ?? ''
-    const newPlainTextValue = event.target.value
-    const compositionChange = composition.resolveChange(
-      nativeEvent,
-      event.target,
-      newPlainTextValue
-    )
+    if (result.type === 'rejected') {
+      if (result.reason !== 'stale') {
+        clearSuggestions()
+      }
+      if (result.reason === 'serializer') {
+        ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
+      }
+      return false
+    }
+    if (result.type === 'unchanged') {
+      return false
+    }
+    const {
+      doc,
+      view,
+      selection: range,
+      cause,
+      splice,
+      removedAtomic,
+      queries,
+      restoreSelection,
+    } = result
     const config = getCurrentConfig()
-    const previousSnapshot = getCurrentSnapshot(value, config)
-    // Where the control holds some of the text's line breaks otherwise, what it reports as
-    // typed is read in the text's own offsets, and the caret is put back in the control's.
-    // Mentions edited as a whole keep their edges where one shows at the caret.
-    const previousPlainText = previousSnapshot.plainText
-    const singleLine = isSingleLineControl(event.target)
-    const holdsHidden = holdsHiddenLineBreaks(previousPlainText, singleLine)
-    const atomic = holdsHidden ? getAtomicRanges(previousSnapshot) : []
-    const textChange = holdsHidden
-      ? toTextChange(previousPlainText, newPlainTextValue, compositionChange, singleLine, atomic)
-      : { plainTextValue: newPlainTextValue, ...compositionChange }
-    const inputChangeResult = applyInputChangeToMentionsValue<Extra>(
-      value,
-      textChange.plainTextValue,
-      config,
-      textChange.selectionStartBefore,
-      textChange.selectionEndBefore,
-      textChange.selectionEndAfter
-    )
-    cacheSnapshot(inputChangeResult.value, config, inputChangeResult.snapshot)
-    const nextPlainText = inputChangeResult.snapshot.plainText
-    const nextSelectionStart = toControlOffset(
-      nextPlainText,
-      inputChangeResult.nextSelectionStart,
-      singleLine
-    )
-    const nextSelectionEnd = toControlOffset(
-      nextPlainText,
-      inputChangeResult.nextSelectionEnd,
-      singleLine
-    )
-
-    if (compositionChange.isCompositionInput) {
-      composition.updateSelection(compositionChange, nextSelectionStart, nextSelectionEnd)
-
-      if (
-        inputChangeResult.shouldRestoreSelection &&
-        typeof event.target.setSelectionRange === 'function'
-      ) {
-        event.target.setSelectionRange(nextSelectionStart, nextSelectionEnd)
-      }
+    cacheSnapshot(doc.value, config, doc)
+    if (cause.type === 'pick' || cause.type === 'insert-text') {
+      inputElementRef.current?.focus()
     }
-
-    setState((prevState) => ({
-      selectionStart: nextSelectionStart,
-      selectionEnd: nextSelectionEnd,
-      pendingSelectionUpdate:
-        prevState.pendingSelectionUpdate || inputChangeResult.shouldRestoreSelection,
-    }))
-
-    if (nextSelectionStart === nextSelectionEnd) {
-      // Queries are read in the text's own offsets, as a pick uses them; the control's text
-      // is read as it is only while a composition runs ahead of the text.
-      const input = inputElementRef.current
-      if (
-        nativeEvent.isComposing === true &&
-        input !== null &&
-        input.value !== toControlText(nextPlainText, singleLine)
-      ) {
-        updateMentionsQueries(input.value, nextSelectionStart, inputChangeResult.value)
-      } else {
-        updateMentionsQueries(
-          nextPlainText,
-          inputChangeResult.nextSelectionStart,
-          inputChangeResult.value
-        )
-      }
+    lastPickRef.current =
+      cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
+    const patch = {
+      selectionStart: range.start,
+      selectionEnd: range.end,
+      pendingSelectionUpdate: restoreSelection,
+    }
+    if (queries === 'close' || queries === 'suspend' || range.start !== range.end) {
+      clearSuggestions(patch)
     } else {
-      clearSuggestions()
+      setState(patch)
+      updateMentionsQueries(doc.plainText, toPlain(doc, splice.inserted.end, 'end'), doc.value)
     }
-
-    executeOnChange(
-      { type: 'input', nativeEvent: event.nativeEvent },
-      inputChangeResult.value,
-      inputChangeResult.snapshot,
-      value,
-      previousSnapshot,
-      config
-    )
-
-    props.onChange?.(event)
+    // Transitional v6 notifications are removed with the public adapter migration.
+    const picked = cause.type === 'pick'
+    const type = picked ? 'mention-add' : removedAtomic.length > 0 ? 'mention-remove' : cause.type
+    for (const mention of removedAtomic) {
+      config[mention.childIndex].onRemove?.(mention.id)
+    }
+    props.onMentionsChange?.({
+      value: doc.value,
+      previousValue: projection.doc.value,
+      plainTextValue: doc.plainText,
+      idValue: doc.idValue,
+      mentions: doc.mentions,
+      cause,
+      nativeEvent,
+      removedAtomic,
+      ...splice,
+      trigger: { type, nativeEvent },
+      mentionId: picked
+        ? cause.choice.id
+        : removedAtomic.length === 1
+          ? removedAtomic[0].id
+          : undefined,
+    })
+    if (picked) {
+      const child = config[cause.mention.childIndex]
+      child.onAdd?.({
+        ...cause.choice,
+        startPos: splice.replaced.start,
+        endPos: splice.replaced.end,
+        serializerId: child.serializer.id,
+      })
+    }
     requestHighlighterScrollSync()
+    return true
   })
 
+  const insertText = useEventCallback((text: string): void => {
+    const before = frame()
+    if (before) {
+      commit(edit(before, { type: 'insert-text', text }))
+    }
+  })
+  const saveSelectionToClipboard = useEventCallback((event: ClipboardEvent): boolean => {
+    const before = frame(true)
+    const fragment = before && copy(before)
+    if (!fragment || !event.clipboardData) {
+      return false
+    }
+    event.clipboardData.setData('text/plain', fragment.text)
+    event.clipboardData.setData('text/react-mentions', fragment.markup)
+    event.clipboardData.setData(
+      'text/html',
+      buildMentionsClipboardHtml(fragment.markup, before.config)
+    )
+    return true
+  })
+  const clipboard = useEventCallback(
+    (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
+      if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
+        return
+      }
+      const before = frame(action === 'copy')
+      if (!before) {
+        return
+      }
+      if (action !== 'paste' && !saveSelectionToClipboard(event)) {
+        return
+      }
+      event.preventDefault()
+      if (action === 'copy') {
+        return
+      }
+      if (action === 'cut') {
+        commit(edit(before, { type: 'cut' }), event)
+        return
+      }
+      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.getCurrentConfig())
+      commit(edit(before, { type: 'paste', text }), event)
+    }
+  )
+  const handlePaste = useEventCallback((event: ClipboardEvent) => clipboard(event, 'paste'))
+  const handleCopy = useEventCallback((event: ClipboardEvent) => clipboard(event, 'copy'))
+  const handleCut = useEventCallback((event: ClipboardEvent) => clipboard(event, 'cut'))
+
+  const handleChange = useEventCallback((event: ChangeEvent<InputElement>): void => {
+    const before = frame()
+    if (!before) {
+      return
+    }
+    const native = event.nativeEvent as NativeInputEvent
+    const input = event.target
+    const change = composition.resolveChange(native, input, input.value)
+    const result = edit(
+      { ...before, selection: selection(change.selectionStartBefore, change.selectionEndBefore) },
+      {
+        type: 'input',
+        textAfter: input.value,
+        selectionAfter: selection(
+          input.selectionStart ?? change.selectionEndAfter,
+          change.selectionEndAfter
+        ),
+        data: native.data,
+        inputType: native.inputType,
+        composing: composition.isComposingRef.current,
+      }
+    )
+    if (change.isCompositionInput && result.type === 'changed') {
+      const { start, end } = result.selection
+      composition.updateSelection(change, start, end)
+      if (result.restoreSelection) {
+        input.setSelectionRange(start, end)
+      }
+    }
+    commit(result, event.nativeEvent)
+    argsRef.current.props.onChange?.(event)
+  })
   const syncSelectionFromInput = useEventCallback(
     (reason: 'select' | 'selectionchange' = 'selectionchange'): void => {
       const {
@@ -639,123 +404,33 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const addMention = useEventCallback(
-    (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): void => {
+    (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): boolean => {
+      const before = frame()
+      if (!before) {
+        return false
+      }
+      const doc = argsRef.current.getCurrentSnapshot()
       const { childIndex, querySequenceStart, querySequenceEnd } = queryInfo
-      const {
-        props,
-        inputElementRef,
-        getCurrentConfig,
-        getCurrentSnapshot,
-        cacheSnapshot,
-        clearSuggestions,
-      } = argsRef.current
-      const { id, display } = getSuggestionData(suggestion)
-      const value = props.value ?? ''
-      const config = getCurrentConfig()
-      const previousSnapshot = getCurrentSnapshot(value, config)
-      if (childIndex < 0 || childIndex >= config.length) {
-        return
+      const replaced = findReplacedMention(doc, queryInfo)
+      const end = replaced ? replaced.plainTextIndex + replaced.display.length : querySequenceEnd
+      const target = {
+        start: toStored(doc, querySequenceStart as Plain, 'end'),
+        end: toStored(doc, end as Plain, 'start'),
       }
-      const childConfig = config[childIndex]
-      const {
-        serializer,
-        appendSpaceOnAdd = DEFAULT_MENTION_PROPS.appendSpaceOnAdd,
-        onAdd = DEFAULT_MENTION_PROPS.onAdd,
-      } = childConfig
-
-      const start = mapPlainTextIndex(value, config, querySequenceStart, 'START') as number
-      // Picking with the caret inside the child's own mention stored as shown (`@al|ice`)
-      // replaces the whole mention, not only the part before the caret.
-      const replacedMention = findReplacedMention(previousSnapshot, queryInfo)
-      const replacedEnd =
-        replacedMention === undefined
-          ? querySequenceEnd
-          : replacedMention.plainTextIndex + replacedMention.display.length
-      const end = start + replacedEnd - querySequenceStart
-
-      const mentionDisplay = display
-      let mentionMarkup: string
-      try {
-        // Stored as the serializer writes it: its line breaks may be part of an id or of the
-        // template, and the control's offsets are read through the mapping instead.
-        mentionMarkup = serializer.insert({ id, display: mentionDisplay })
-      } catch (error) {
-        // An id the serializer refuses, such as one its idPattern reads back as another:
-        // the pick changes nothing, and the app hears about it without the input breaking.
-        clearSuggestions()
-        ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(error)
-        return
-      }
-      const insert = appendSpaceOnAdd ? `${mentionMarkup} ` : mentionMarkup
-      const newValue = spliceString(value, start, end, insert)
-
-      inputElementRef.current?.focus()
-
-      // The pick must read back as this child's mention within what it inserted, with the
-      // picked id, or the id the serializer reads from that text alone (a template without
-      // `__id__` reads its display); when it reads none there, as a pattern that looks at the
-      // text after the mention may, any id. Otherwise, as for plain text right after another
-      // mention (`#[Topic](42)@alice`) or running into the next word (`#news` + `ice`), it
-      // changes nothing.
-      const inserted = readInsertedMention(
-        newValue,
-        config,
-        childIndex,
-        start,
-        start + mentionMarkup.length,
-        start + insert.length
-      )
-      // Parsed alone only when the new value reads another id than the picked one.
-      const readsAloneAsAnotherId = (insertedId: string): boolean => {
-        const readBackId = serializer.findAll(mentionMarkup).at(0)?.id
-        return readBackId !== undefined && insertedId !== readBackId
-      }
-      if (
-        inserted === undefined ||
-        (inserted.id !== String(id) && readsAloneAsAnotherId(inserted.id))
-      ) {
-        clearSuggestions()
-        return
-      }
-
-      // The caret goes after everything the pick inserted, counted as the control holds the
-      // text: a textarea turns `\r\n` into `\n`, and an input drops line breaks, also those
-      // a displayTransform shows.
-      const singleLine = isSingleLineControl(inputElementRef.current)
-      const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
-      const newCaretPosition = toControlOffset(nextMentions.plainText, inserted.caret, singleLine)
-      clearSuggestions({
-        selectionStart: newCaretPosition,
-        selectionEnd: newCaretPosition,
-        pendingSelectionUpdate: true,
-      })
-
-      const nextSnapshot = cacheSnapshot(newValue, config, nextMentions)
-      lastPickRef.current = {
-        controlText: toControlText(nextSnapshot.plainText, singleLine),
-        caret: newCaretPosition,
-      }
-
-      executeOnChange(
-        { type: 'mention-add' },
-        newValue,
-        nextSnapshot,
-        value,
-        previousSnapshot,
-        config,
-        id
-      )
-
-      onAdd?.({
-        id,
-        display: mentionDisplay,
-        startPos: start,
-        endPos: end,
-        serializerId: serializer.id,
-      })
+      return commit(accept(before, childIndex, target, getSuggestionData(suggestion)))
     }
   )
 
+  const handleCompositionStart = useEventCallback(
+    (event?: React.CompositionEvent<InputElement>) => {
+      composition.handleCompositionStart(event)
+      clearSuggestions()
+    }
+  )
+  const handleCompositionEnd = useEventCallback(() => {
+    composition.handleCompositionEnd()
+    syncSelectionFromInput('select')
+  })
   const handleDocumentSelectionChange = useEventCallback((): void => {
     syncSelectionFromInput('selectionchange')
   })
@@ -771,10 +446,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   return {
     isComposingRef: composition.isComposingRef,
     insertText,
-    executeOnChange,
     handlePaste,
     saveSelectionToClipboard,
-    supportsClipboardActions,
     handleCopy,
     handleCut,
     handleChange,
@@ -782,8 +455,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     syncSelectionFromInput,
     handleBlur,
     handleSuggestionsMouseDown,
-    handleCompositionStart: composition.handleCompositionStart,
-    handleCompositionEnd: composition.handleCompositionEnd,
+    handleCompositionStart,
+    handleCompositionEnd,
     clearSuggestions,
     addMention,
   }

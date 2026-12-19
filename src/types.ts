@@ -1,3 +1,5 @@
+import type { Cause, Splice } from './engine/edits'
+import type { Occurrence } from './engine/document'
 import type React from 'react'
 import type {
   ChangeEvent,
@@ -25,9 +27,15 @@ export interface MentionSerializerMatch {
   display?: string | null
 }
 
+export interface MentionInsertion {
+  readonly markup: string
+  readonly mention: { readonly start: number; readonly end: number }
+  readonly expectedId: string
+}
 export interface MentionSerializer {
+  canStart?: (value: string, index: number) => boolean
   id: string
-  insert: (input: { id: MentionIdentifier; display: string }) => string
+  insert: (input: { id: MentionIdentifier; display: string }) => MentionInsertion
   findAll: (value: string) => MentionSerializerMatch[]
 }
 
@@ -219,6 +227,11 @@ export interface MentionSelectionChangeEvent<
 export interface MentionsInputChangeEvent<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > {
+  cause: Cause
+  removedAtomic: readonly Occurrence[]
+  replaced: Splice['replaced']
+  inserted: Splice['inserted']
+  nativeEvent?: Event
   trigger: MentionsInputChangeTrigger
   value: string
   plainTextValue: string

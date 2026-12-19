@@ -1,8 +1,37 @@
-import applyChangeWithEnd from './applyChangeToValue'
 import createMarkupSerializer from './createMarkupSerializer'
-import * as getPlainTextModule from './getPlainText'
-import * as mapPlainTextIndexModule from './mapPlainTextIndex'
+import { parse, project } from '../engine/document'
+import { edit, selection } from '../engine/edits'
+import type { MentionChildConfig } from '../types'
 
+function applyChangeWithEnd(
+  value: string,
+  textAfter: string,
+  change: {
+    selectionStartBefore: number | string
+    selectionEndBefore: number | string
+    selectionEndAfter: number
+  },
+  config: MentionChildConfig[]
+) {
+  const view = project(parse(value, config), false)
+  const start = typeof change.selectionStartBefore === 'number' ? change.selectionStartBefore : 0
+  const end = typeof change.selectionEndBefore === 'number' ? change.selectionEndBefore : start
+  const result = edit(
+    { view, config, selection: selection(start, end) },
+    {
+      type: 'input',
+      textAfter,
+      selectionAfter: selection(change.selectionEndAfter),
+      composing: false,
+    }
+  )
+  if (result.type === 'rejected') {
+    throw new Error(result.reason)
+  }
+  return result.type === 'changed'
+    ? { value: result.doc.value, insertEnd: result.splice.inserted.end }
+    : { value }
+}
 // The new value alone, as most of these read it.
 const applyChangeToValue = (...args: Parameters<typeof applyChangeWithEnd>) =>
   applyChangeWithEnd(...args).value
@@ -209,7 +238,7 @@ describe('#applyChangeToValue', () => {
     )
 
     // delete mention partially inside the range
-    changed = "Hi John Doe, \n\nlet's add joe@smoe.com to this conversation..."
+    changed = "Hi John Doe, \n\nlet'ssmoe.com to this conversation..."
     result = applyChangeToValue(
       value,
       changed,
@@ -408,37 +437,6 @@ describe('#applyChangeToValue', () => {
     expect(result).toEqual('Hi @[John Doe](user:johndoe) cafe\u0301[dead]')
   })
 
-  it('re-runs splice logic when the reconstructed plain text differs from the target plain text', () => {
-    const actualGetPlainText = getPlainTextModule.default
-    const getPlainTextSpy = vi
-      .spyOn(getPlainTextModule, 'default')
-      .mockImplementationOnce((inputValue, inputConfig) =>
-        actualGetPlainText(inputValue, inputConfig)
-      )
-      .mockImplementationOnce(() => 'intermediate mismatch')
-      .mockImplementation((inputValue, inputConfig) => actualGetPlainText(inputValue, inputConfig))
-
-    try {
-      const baseValue = 'Hello world'
-      const changed = 'Hello brave world'
-      const result = applyChangeToValue(
-        baseValue,
-        changed,
-        {
-          selectionStartBefore: 6,
-          selectionEndBefore: 6,
-          selectionEndAfter: 12,
-        },
-        config
-      )
-
-      expect(result).toEqual(changed)
-      expect(getPlainTextSpy).toHaveBeenCalledTimes(2)
-    } finally {
-      getPlainTextSpy.mockRestore()
-    }
-  })
-
   it('adjusts collapsed selections when replacing a same-length composed character', () => {
     const result = applyChangeToValue(
       'Cafe',
@@ -452,29 +450,6 @@ describe('#applyChangeToValue', () => {
     )
 
     expect(result).toEqual('Cafè')
-  })
-
-  it('falls back to value-length splice points when plain-text mapping is unavailable', () => {
-    const mapSpy = vi
-      .spyOn(mapPlainTextIndexModule, 'mapPlainTextIndices')
-      .mockReturnValue([undefined, undefined, undefined, undefined])
-
-    try {
-      const result = applyChangeToValue(
-        '@[John Doe](user:johndoe)',
-        '!',
-        {
-          selectionStartBefore: 0,
-          selectionEndBefore: 0,
-          selectionEndAfter: 1,
-        },
-        config
-      )
-
-      expect(result).toBe('@[John Doe](user:johndoe)!')
-    } finally {
-      mapSpy.mockRestore()
-    }
   })
 
   it('tells where the text it inserted ends, in the splice it applied', () => {

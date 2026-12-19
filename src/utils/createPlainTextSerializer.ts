@@ -64,13 +64,18 @@ const createPlainTextSerializer = (
         `createPlainTextSerializer('${trigger}') can't store the id ${JSON.stringify(String(id))}: ${JSON.stringify(text)} doesn't read back as one mention with that id.`
       )
     }
-    return text
+    return { markup: text, mention: { start: 0, end: text.length }, expectedId: String(id) }
   }
 
   // Plain text tells the input where a mention can start.
+  const start = createInternalRegExp(MENTION_START, 'uy')
   return withSerializerTraits(
     {
       id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
+      canStart(value, index) {
+        start.lastIndex = index
+        return start.test(value)
+      },
       insert,
       findAll,
     },

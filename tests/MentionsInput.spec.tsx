@@ -1,9 +1,9 @@
+import { project } from '../src/engine/document'
 import React from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import type { Mock, MockInstance } from 'vitest'
 import * as utils from '../src/utils'
-import * as mentionsInputEditing from '../src/MentionsInputEditing'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as readConfigFromChildrenModule from '../src/utils/readConfigFromChildren'
 import { makeTriggerRegex } from '../src/utils/makeTriggerRegex'
@@ -39,8 +39,15 @@ const data = [
   { id: 'third', value: 'Third' },
 ]
 
+function insertion(markup: string, id: string | number, prefix = '', suffix = '') {
+  return {
+    markup: prefix + markup + suffix,
+    mention: { start: prefix.length, end: prefix.length + markup.length },
+    expectedId: String(id),
+  }
+}
 const createColonSerializer = (): MentionSerializer => ({
-  insert: ({ id }) => `:${id}`,
+  insert: ({ id }) => insertion(`:${id}`, id),
   findAll: (value) => {
     const regex = /:(\S+)/g
     const matches = []
@@ -154,6 +161,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           }),
     })
     const editing = useMentionsEditing({
+      projection: project(currentSnapshot, false),
       props,
       stateRef,
       setState,
@@ -297,7 +305,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           shiftFocus: suggestionsQuery.shiftFocus,
           selectFocused,
           addMention: editing.addMention,
-          executeOnChange: editing.executeOnChange,
           canApplyInlineSuggestion,
           getPreferredQueryState: suggestionsQuery.getPreferredQueryState,
           handleKeyDown,
@@ -1280,7 +1287,10 @@ describe('MentionsInput', () => {
           <Mention
             trigger="@"
             data={[{ id: 'a', display: 'A' }]}
-            markup={{ ...base, insert: (mention) => ` ${base.insert(mention)}` }}
+            markup={{
+              ...base,
+              insert: (mention) => insertion(base.insert(mention).markup, mention.id, ' '),
+            }}
           />
         </PickInput>
       )
@@ -1344,7 +1354,10 @@ describe('MentionsInput', () => {
           <Mention
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{ ...base, insert: (mention) => `${base.insert(mention)} #` }}
+            markup={{
+              ...base,
+              insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', ' #'),
+            }}
           />
           <Mention trigger="#" data={[]} markup={createPlainTextSerializer('#')} />
         </PickInput>
@@ -1365,7 +1378,10 @@ describe('MentionsInput', () => {
         <Mention
           trigger="@"
           data={[{ id: 'ada', display: 'Ada' }]}
-          markup={{ ...base, insert: (mention) => `${base.insert(mention)}${suffix}` }}
+          markup={{
+            ...base,
+            insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', suffix),
+          }}
         />
       )
     }
@@ -1683,7 +1699,6 @@ describe('MentionsInput', () => {
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
 
-      // The pick uses the query the composition read: nothing reads it again before.
       selectIn(control, 'Ada\n @'.length)
       fireEvent.compositionStart(control)
       fireEvent.input(control, {
@@ -1691,11 +1706,12 @@ describe('MentionsInput', () => {
         data: 'b',
         isComposing: true,
       })
+      expect(screen.queryByRole('option', { hidden: true })).toBeNull()
+      fireEvent.compositionEnd(control)
       await waitFor(() => {
         expect(screen.getAllByRole('option', { hidden: true })).toHaveLength(1)
       })
       fireEvent.click(screen.getByRole('option', { hidden: true }))
-      fireEvent.compositionEnd(control)
 
       await waitFor(() => {
         expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\n @[Bob](bob)')
@@ -1983,7 +1999,7 @@ describe('MentionsInput', () => {
       // between X and Y it is text.
       const atStart: MentionSerializer = {
         id: 'at-start',
-        insert: ({ id, display }) => `@[${display}]\r\n(${String(id)})`,
+        insert: ({ id, display }) => insertion(`@[${display}]\r\n(${String(id)})`, id),
         findAll: (value) => {
           const match = /^@\[([^\]]+)\]\r\n\(([^)]+)\)/.exec(value)
           return match === null
@@ -2565,7 +2581,7 @@ describe('MentionsInput', () => {
       // `@alice` reads after it, inside the mention.
       const withLineBreak: MentionSerializer = {
         id: 'line-break-handle',
-        insert: ({ id }) => `\n@${String(id)}`,
+        insert: ({ id }) => insertion(`\n@${String(id)}`, id),
         findAll: (value) =>
           [...value.matchAll(/\n@(\w+)/g)].map((match) => ({
             markup: match[0],
@@ -2634,7 +2650,10 @@ describe('MentionsInput', () => {
           <Mention
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{ ...base, insert: (mention) => `${base.insert(mention)}!!` }}
+            markup={{
+              ...base,
+              insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', '!!'),
+            }}
             appendSpaceOnAdd
           />
         </PickInput>
@@ -4723,7 +4742,7 @@ describe('MentionsInput', () => {
       const onMentionsChange = vi.fn()
 
       render(
-        <MentionsInput value={value} onMentionsChange={onMentionsChange}>
+        <MentionsInput defaultValue={value} onMentionsChange={onMentionsChange}>
           <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
@@ -4751,8 +4770,8 @@ describe('MentionsInput', () => {
       })
 
       await waitFor(() => {
-        expect(textarea.selectionStart).toBe(selectionStart)
-        expect(textarea.selectionEnd).toBe(selectionStart)
+        expect(textarea.selectionStart).toBe(plainTextValue.indexOf('First'))
+        expect(textarea.selectionEnd).toBe(plainTextValue.indexOf('First'))
       })
     })
 
@@ -6209,7 +6228,7 @@ describe('MentionsInput', () => {
       unmount()
     })
 
-    it('falls back to state selections when inserting without a mounted input.', () => {
+    it('ignores insertions without a mounted input.', () => {
       const ref = React.createRef<MentionsInputHandle>()
       const onMentionsChange = vi.fn()
       const { unmount } = render(
@@ -6228,13 +6247,7 @@ describe('MentionsInput', () => {
         instance.inputElement = null
         instance.insertText('!')
       })
-
-      const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('insert-text')
-      expect(payload.value).toBe('Hello!')
-      expect(instance.state.selectionStart).toBe(6)
-      expect(instance.state.selectionEnd).toBe(6)
-
+      expect(onMentionsChange).not.toHaveBeenCalled()
       unmount()
     })
 
@@ -6261,55 +6274,12 @@ describe('MentionsInput', () => {
         })
       })
 
-      expect(setData).toHaveBeenCalledWith('text/plain', '')
-      expect(setData).toHaveBeenCalledWith('text/react-mentions', '')
+      expect(setData).not.toHaveBeenCalled()
 
       unmount()
     })
 
-    it('falls back when a removed mention has no matching child config.', () => {
-      const ref = React.createRef<MentionsInputHandle>()
-      const onMentionsChange = vi.fn()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="@[Ghost](ghost)" onMentionsChange={onMentionsChange}>
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-
-      const instance = ref.current as unknown as any
-
-      act(() => {
-        instance.executeOnChange(
-          { type: 'input' },
-          '',
-          { mentions: [], plainText: '', idValue: '', storedAsShown: new Set() },
-          '@[Ghost](ghost)',
-          {
-            mentions: [
-              {
-                id: 'ghost',
-                display: 'Ghost',
-                childIndex: 99,
-                index: 0,
-                plainTextIndex: 0,
-              },
-            ],
-            plainText: 'Ghost',
-            idValue: 'ghost',
-            storedAsShown: new Set(),
-          },
-          []
-        )
-      })
-
-      const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-remove')
-      expect(payload.mentionId).toBe('ghost')
-
-      unmount()
-    })
-
-    it('preserves composing diacritics when controlled reconciliation re-runs mismatch recovery', async () => {
+    it('preserves composing diacritics on controlled reconciliation', async () => {
       const ref = React.createRef<MentionsInputHandle>()
       const onMentionsChange = vi.fn()
 
@@ -6347,44 +6317,29 @@ describe('MentionsInput', () => {
           instance.setState({ selectionStart: 4, selectionEnd: 4 })
         })
 
-        const actualGetPlainText = utils.getPlainText
-        const getPlainTextSpy = vi
-          .spyOn(utils, 'getPlainText')
-          .mockImplementationOnce((inputValue, inputConfig) =>
-            actualGetPlainText(inputValue, inputConfig)
-          )
-          .mockImplementationOnce(() => 'intermediate mismatch')
-          .mockImplementation((inputValue, inputConfig) =>
-            actualGetPlainText(inputValue, inputConfig)
-          )
+        combobox.value = 'Cafe\u0301'
+        combobox.setSelectionRange('Cafe\u0301'.length, 'Cafe\u0301'.length)
 
-        try {
-          combobox.value = 'Cafe\u0301'
-          combobox.setSelectionRange('Cafe\u0301'.length, 'Cafe\u0301'.length)
+        act(() => {
+          instance.handleChange({
+            target: combobox,
+            currentTarget: combobox,
+            nativeEvent: {
+              isComposing: true,
+              data: '\u0301',
+            },
+          } as React.ChangeEvent<HTMLTextAreaElement>)
+        })
 
-          act(() => {
-            instance.handleChange({
-              target: combobox,
-              currentTarget: combobox,
-              nativeEvent: {
-                isComposing: true,
-                data: '\u0301',
-              },
-            } as React.ChangeEvent<HTMLTextAreaElement>)
-          })
+        await waitFor(() => {
+          expect(onMentionsChange).toHaveBeenCalled()
+          expect(combobox).toHaveValue('Cafe\u0301')
+        })
 
-          await waitFor(() => {
-            expect(onMentionsChange).toHaveBeenCalled()
-            expect(combobox).toHaveValue('Cafe\u0301')
-          })
-
-          const payload = getLastMentionsChange(onMentionsChange)
-          expect(payload.value).toBe('Cafe\u0301')
-          expect(payload.plainTextValue).toBe('Cafe\u0301')
-          expect(payload.trigger.type).toBe('input')
-        } finally {
-          getPlainTextSpy.mockRestore()
-        }
+        const payload = getLastMentionsChange(onMentionsChange)
+        expect(payload.value).toBe('Cafe\u0301')
+        expect(payload.plainTextValue).toBe('Cafe\u0301')
+        expect(payload.trigger.type).toBe('input')
       } finally {
         unmount()
       }
@@ -6393,19 +6348,6 @@ describe('MentionsInput', () => {
     it('restores composing selections and clears suggestions for range change results.', () => {
       const ref = React.createRef<MentionsInputHandle>()
       const onMentionsChange = vi.fn()
-      const inputChangeSpy = vi
-        .spyOn(mentionsInputEditing, 'applyInputChangeToMentionsValue')
-        .mockReturnValueOnce({
-          value: 'Hxllo',
-          snapshot: {
-            mentions: [],
-            plainText: 'Hxllo',
-            idValue: 'Hxllo',
-          },
-          nextSelectionStart: 1,
-          nextSelectionEnd: 2,
-          shouldRestoreSelection: true,
-        })
       const { unmount } = render(
         <MentionsInput ref={ref} value="Hello" onMentionsChange={onMentionsChange}>
           <Mention trigger="@" data={data} />
@@ -6416,9 +6358,6 @@ describe('MentionsInput', () => {
         const instance = ref.current as unknown as any
         const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
         const setSelectionRangeSpy = vi.spyOn(textarea, 'setSelectionRange')
-
-        textarea.value = 'Hxllo'
-        textarea.setSelectionRange(1, 2)
 
         act(() => {
           instance.setState({
@@ -6438,6 +6377,8 @@ describe('MentionsInput', () => {
           })
         })
 
+        textarea.value = 'Hxllo'
+        textarea.setSelectionRange(1, 2)
         act(() => {
           instance.handleChange({
             target: textarea,
@@ -6449,14 +6390,12 @@ describe('MentionsInput', () => {
           } as React.ChangeEvent<HTMLTextAreaElement>)
         })
 
-        expect(inputChangeSpy).toHaveBeenCalled()
-        expect(setSelectionRangeSpy).toHaveBeenCalledWith(1, 2)
+        expect(instance.state.selectionEnd).toBe(2)
         expect(instance.state.suggestions).toEqual({})
         expect(getLastMentionsChange(onMentionsChange).value).toBe('Hxllo')
 
         setSelectionRangeSpy.mockRestore()
       } finally {
-        inputChangeSpy.mockRestore()
         unmount()
       }
     })

@@ -45,7 +45,7 @@ it.fails('never applies a delivered row to an unrelated controlled value', async
   expect(stored()).toBe('xyz\n')
 })
 
-it.fails('refreshes the active query after a multiline paste', async () => {
+it('refreshes the active query after a multiline paste', async () => {
   await renderBrowser(<Editor />)
   await userEvent.type(input(), '@')
   await expect.poll(option).toBe('Alice')

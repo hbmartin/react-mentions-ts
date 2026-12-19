@@ -5,7 +5,7 @@ describe('createMarkupSerializer', () => {
   it('inserts markup using the provided template', () => {
     const serializer = createMarkupSerializer('@[__display__](__id__)')
 
-    expect(serializer.insert({ id: '123', display: 'Ada' })).toBe('@[Ada](123)')
+    expect(serializer.insert({ id: '123', display: 'Ada' }).markup).toBe('@[Ada](123)')
   })
 
   it('finds mentions and returns ids with displays', () => {
@@ -128,7 +128,7 @@ describe('createMarkupSerializer', () => {
 
     it('round-trips an id through insert and findAll', () => {
       const serializer = createMarkupSerializer(':__id__')
-      const value = `say ${serializer.insert({ id: 'wave', display: 'Wave' })} back`
+      const value = `say ${serializer.insert({ id: 'wave', display: 'Wave' }).markup} back`
 
       expect(serializer.findAll(value)).toEqual([
         { markup: ':wave', index: 4, id: 'wave', display: null },
