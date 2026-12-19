@@ -1,3 +1,5 @@
+import { parse, project } from './engine/document'
+import { selection } from './engine/edits'
 import createMarkupSerializer from './utils/createMarkupSerializer'
 import {
   applyHighlighterViewPatch,
@@ -13,11 +15,35 @@ import {
   getTextareaResizePatch,
   getViewSyncDecision,
   mergePendingViewSync,
+  sameMeasurement,
+  type MeasurementKey,
 } from './MentionsInputLayout'
 import type { PreparedMentionChildConfig } from './types'
 
 describe('MentionsInputLayout', () => {
-  const defaultCaretPosition = { left: 0, top: 0 }
+  it('invalidates queued placement when the frame, portal, content, mode or either DOM node changes', () => {
+    const element = () => document.createElement('div')
+    const view = project(parse('hi', []), false)
+    const original: MeasurementKey = {
+      frame: { view, selection: selection(1) },
+      target: element(),
+      content: {},
+      inline: false,
+      highlighter: element(),
+      overlay: element(),
+    }
+    expect(sameMeasurement(original, { ...original })).toBe(true)
+    for (const change of [
+      { frame: { view, selection: selection(2) } },
+      { content: {} },
+      { target: element() },
+      { inline: true },
+      { highlighter: element() },
+      { overlay: element() },
+    ]) {
+      expect(sameMeasurement(original, { ...original, ...change })).toBe(false)
+    }
+  })
   const defaultMentionQuery = {
     regex: /(@(\w*))$/,
     ignoreAccents: false,
@@ -47,7 +73,6 @@ describe('MentionsInputLayout', () => {
     selectionStart: 0,
     selectionEnd: 0,
     generatedId: 'mentions-test',
-    caretPosition: defaultCaretPosition,
     ...overrides,
   })
 

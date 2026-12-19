@@ -1,3 +1,4 @@
+import type { BoundFrame } from './engine/adapter'
 import { place } from './engine/placement'
 import type { CSSProperties } from 'react'
 import type {
@@ -10,6 +11,35 @@ import type {
 } from './types'
 import { areMentionConfigsEqual } from './MentionsInputChildren'
 import { getInputStructuralStyle } from './structuralStyles'
+
+export interface MeasurementKey {
+  readonly frame: BoundFrame
+  readonly target: Element | null
+  readonly content: object | null
+  readonly inline: boolean
+  readonly highlighter: HTMLDivElement | null
+  readonly overlay: HTMLDivElement | null
+}
+
+export const sameMeasurement = (left: MeasurementKey, right: MeasurementKey): boolean =>
+  left.frame === right.frame &&
+  left.target === right.target &&
+  left.content === right.content &&
+  left.inline === right.inline &&
+  left.highlighter === right.highlighter &&
+  left.overlay === right.overlay
+
+export const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordinates => {
+  const previousElement = caretElement.previousElementSibling as HTMLSpanElement | null
+
+  return {
+    left: caretElement.offsetLeft,
+    top:
+      previousElement === null
+        ? caretElement.offsetTop
+        : previousElement.offsetTop + previousElement.offsetHeight,
+  }
+}
 
 export interface PendingViewSync {
   syncScroll: boolean
@@ -46,7 +76,6 @@ export interface ViewSyncCommit<Extra extends Record<string, unknown> = Record<s
   selectionStart: number | null
   selectionEnd: number | null
   generatedId: string | null
-  caretPosition: CaretCoordinates | null
 }
 
 export interface ViewSyncDecision {
@@ -222,16 +251,16 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
 
   if (suggestionsContentLayoutChanged) {
     flags.measureSuggestions = true
+    if (currentCommit.isInlineAutocomplete) {
+      flags.measureInline = true
+    }
   }
 
   if (inlineSuggestionVisibilityChanged) {
     flags.measureInline = true
   }
 
-  if (
-    previousCommit.generatedId !== currentCommit.generatedId ||
-    previousCommit.caretPosition !== currentCommit.caretPosition
-  ) {
+  if (previousCommit.generatedId !== currentCommit.generatedId) {
     flags.measureSuggestions = true
     flags.measureInline = true
   }

@@ -116,9 +116,12 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
   const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
   const isInlineAutocomplete = suggestionsQuery.inline
-  const suggestionsLayoutKey = suggestionsQuery.layoutKey
+  const suggestionsLayoutKey = isInlineAutocomplete
+    ? suggestionsQuery.inlineSuggestionDetails
+    : suggestionsQuery.layoutKey
 
   const caretLayout = useCaretLayout<Extra>({
+    frame: owner.frame,
     props,
     inputElementRef,
     state,

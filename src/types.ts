@@ -304,7 +304,6 @@ export interface MentionsInputState<
 > {
   selectionStart: number | null
   selectionEnd: number | null
-  caretPosition: CaretCoordinates | null
   suggestionsPosition: SuggestionsPosition
   inlineSuggestionPosition: InlineSuggestionPosition | null
   scrollFocusedIntoView?: boolean

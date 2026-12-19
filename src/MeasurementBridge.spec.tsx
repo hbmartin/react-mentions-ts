@@ -108,6 +108,12 @@ describe('MeasurementBridge', () => {
         }
       })
 
+      // A ResizeObserver delivery already queued when the target was
+      // detached must not schedule geometry against a replacement.
+      for (const observer of observers) {
+        observer.callback()
+      }
+      expect(requestViewSync).toHaveBeenCalledTimes(callsBeforeInputScroll)
       expect(handlers.resize).toBeDefined()
       expect(handlers.orientationchange).toBeDefined()
       expect(addListener).toHaveBeenCalledWith('resize', handlers.resize)

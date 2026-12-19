@@ -59,13 +59,17 @@ const MeasurementBridge = ({
       return undefined
     }
 
+    let current = true
     const observer = new resizeObserverConstructor(() => {
-      callback()
+      if (current) {
+        callback()
+      }
     })
 
     observer.observe(element)
 
     return () => {
+      current = false
       observer.disconnect()
     }
   })

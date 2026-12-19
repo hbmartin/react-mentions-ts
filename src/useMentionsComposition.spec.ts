@@ -10,7 +10,6 @@ import type { InputElement, MentionsInputState } from './types'
 const createCompositionState = (): MentionsInputState => ({
   selectionStart: null,
   selectionEnd: null,
-  caretPosition: null,
   suggestionsPosition: {},
   inlineSuggestionPosition: null,
   highlighterRecomputeVersion: 0,
