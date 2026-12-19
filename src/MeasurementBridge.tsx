@@ -12,6 +12,7 @@ export interface MeasurementBridgeProps {
 }
 
 const ALL_MEASUREMENT_FLAGS: Partial<PendingViewSync> = {
+  resizeTextarea: true,
   syncScroll: true,
   measureSuggestions: true,
   measureInline: true,

@@ -154,12 +154,22 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     return inputElementRef.current?.ownerDocument.body ?? defaultSuggestionsPortalHostRef.current
   })
 
+  // Below the caret, the list's height cannot affect placement. A page or
+  // loading indicator changing inside the same node needs no new portal probe.
+  // Above and auto placement depend on the height of the current content.
+  const placementContent = useEventCallback(() => {
+    const { props, isInlineAutocomplete, suggestionsLayoutKey } = argsRef.current
+    return !isInlineAutocomplete && (props.suggestionsPlacement ?? 'below') === 'below'
+      ? suggestionsElementRef.current
+      : suggestionsLayoutKey
+  })
+
   const measurementKey = useEventCallback((): MeasurementKey => {
-    const { frame, isInlineAutocomplete: inline, suggestionsLayoutKey: content } = argsRef.current
+    const { frame, isInlineAutocomplete: inline } = argsRef.current
     return {
       frame,
       inline,
-      content,
+      content: placementContent(),
       highlighter: highlighterElementRef.current,
       overlay: suggestionsElementRef.current,
       target: inline
@@ -183,6 +193,9 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     (flags: Partial<PendingViewSync>): Partial<PendingViewSync> => {
       const nextFlags: Partial<PendingViewSync> = {}
 
+      if (flags.resizeTextarea === true) {
+        nextFlags.resizeTextarea = true
+      }
       if (flags.syncScroll === true) {
         nextFlags.syncScroll = true
       }
@@ -361,12 +374,12 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       const pendingViewSync = pendingViewSyncRef.current
       pendingViewSyncRef.current = createPendingViewSync()
       const patch = createViewSyncPatch()
-      let layoutDidChange = false
+      // Scroll events mirror the box. Only a committed value or a change
+      // to the box itself needs to measure and reset the textarea's height.
+      let layoutDidChange = pendingViewSync.resizeTextarea && resetTextareaHeight()
 
-      if (pendingViewSync.syncScroll) {
+      if (pendingViewSync.syncScroll || pendingViewSync.resizeTextarea) {
         patch.syncedScroll = true
-        // Resize the textarea first, so the highlighter copies its final box.
-        layoutDidChange = resetTextareaHeight() || layoutDidChange
         layoutDidChange = updateHighlighterScroll() || layoutDidChange
       }
 
@@ -528,15 +541,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   }, [args.state.highlighterRecomputeVersion, scheduleHighlighterRecompute])
 
   useLayoutEffect(() => {
-    const {
-      props,
-      state,
-      value,
-      config,
-      isInlineAutocomplete,
-      hasInlineSuggestion,
-      suggestionsLayoutKey,
-    } = argsRef.current
+    const { props, state, value, config, isInlineAutocomplete, hasInlineSuggestion } =
+      argsRef.current
     const previousCommit = previousCommitRef.current
     const currentCommit: ViewSyncCommit<Extra> = {
       value,
@@ -548,7 +554,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       suggestionsPortalHost: props.suggestionsPortalHost,
       isInlineAutocomplete,
       hasInlineSuggestion,
-      suggestionsLayoutKey,
+      suggestionsLayoutKey: placementContent(),
       selectionStart: state.selectionStart,
       selectionEnd: state.selectionEnd,
       generatedId: state.generatedId,
@@ -578,6 +584,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.state.selectionStart,
     args.suggestionsLayoutKey,
     args.value,
+    placementContent,
     ensureGeneratedId,
     flushPendingViewSync,
     requestViewSync,
@@ -589,7 +596,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   useLayoutEffect(() => {
     if (readInputAttributes(inputElementRef.current) !== syncedInputAttributesRef.current) {
       requestViewSync(
-        { syncScroll: true, measureSuggestions: true, measureInline: true },
+        { resizeTextarea: true, syncScroll: true, measureSuggestions: true, measureInline: true },
         { flushNow: true }
       )
     }

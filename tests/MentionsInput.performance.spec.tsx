@@ -235,6 +235,47 @@ describe('MentionsInput performance', () => {
     expect(metrics.calculateInlineSuggestionPositionCalls).toBe(0)
   })
 
+  it.each(['below', 'above', 'auto'] as const)(
+    'remeasures resolved rows only if list height affects %s placement',
+    async (placement) => {
+      render(
+        <MentionsInput value="@a" suggestionsPlacement={placement}>
+          <Mention trigger="@" data={mentionData} />
+        </MentionsInput>
+      )
+      focusControlAt(screen.getByRole<TextControl>('combobox'), 2)
+      const overlay = document.querySelector('[data-slot="suggestions"]')
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+      const measure = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+      try {
+        measure.mockClear()
+        await flushMicrotasks()
+        expect(screen.getAllByRole('option', { hidden: true })).toHaveLength(2)
+        expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
+        expect(overlay).toHaveAttribute('aria-busy', 'false')
+        expect(measure).toHaveBeenCalledTimes(placement === 'below' ? 0 : 1)
+      } finally {
+        measure.mockRestore()
+      }
+    }
+  )
+
+  it('mirrors scrolling without measuring textarea height again', () => {
+    render(
+      <MentionsInput value="short" autoResize>
+        <Mention trigger="@" data={mentionData} />
+      </MentionsInput>
+    )
+    const measure = vi.spyOn(mentionsInputLayout, 'getTextareaResizePatch')
+    try {
+      measure.mockClear()
+      fireEvent.scroll(screen.getByRole('combobox'), { target: { scrollTop: 24 } })
+      expect(measure).not.toHaveBeenCalled()
+    } finally {
+      measure.mockRestore()
+    }
+  })
+
   it('reports stable-sibling render counts in a locality fixture', async () => {
     const counter = createRenderCounter()
 

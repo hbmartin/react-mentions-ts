@@ -79,6 +79,7 @@ describe('MentionsInputLayout', () => {
   it('derives an initial view-sync decision that flushes layout immediately', () => {
     expect(getViewSyncDecision(null, createViewSyncCommit())).toEqual({
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -94,6 +95,7 @@ describe('MentionsInputLayout', () => {
       getViewSyncDecision(previousCommit, createViewSyncCommit({ value: 'Hello world' }))
     ).toEqual({
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -126,6 +128,7 @@ describe('MentionsInputLayout', () => {
 
     expect(getViewSyncDecision(previousCommit, currentCommit)).toEqual({
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -196,6 +199,7 @@ describe('MentionsInputLayout', () => {
       getViewSyncDecision(createViewSyncCommit(), createViewSyncCommit({ singleLine: true }))
     ).toEqual({
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -930,6 +934,7 @@ describe('MentionsInputLayout', () => {
 
   it('merges pending view-sync flags without dropping prior work', () => {
     const pending = mergePendingViewSync(createPendingViewSync(), {
+      resizeTextarea: true,
       syncScroll: true,
       measureSuggestions: true,
     })
@@ -938,6 +943,7 @@ describe('MentionsInputLayout', () => {
     })
 
     expect(merged).toMatchObject({
+      resizeTextarea: true,
       syncScroll: true,
       measureSuggestions: true,
       measureInline: true,

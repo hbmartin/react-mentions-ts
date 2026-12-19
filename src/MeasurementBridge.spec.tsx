@@ -71,6 +71,7 @@ describe('MeasurementBridge', () => {
       )
 
       expect(requestViewSync).toHaveBeenCalledWith({
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -146,6 +147,7 @@ describe('MeasurementBridge', () => {
 
       expect(requestViewSync).toHaveBeenCalledTimes(1)
       expect(requestViewSync).toHaveBeenCalledWith({
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -189,6 +191,7 @@ describe('MeasurementBridge', () => {
         )
 
         expect(requestViewSync).toHaveBeenCalledWith({
+          resizeTextarea: true,
           syncScroll: true,
           measureSuggestions: true,
           measureInline: true,

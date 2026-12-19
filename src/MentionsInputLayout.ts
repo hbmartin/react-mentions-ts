@@ -42,6 +42,7 @@ export const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordina
 }
 
 export interface PendingViewSync {
+  resizeTextarea: boolean
   syncScroll: boolean
   measureSuggestions: boolean
   measureInline: boolean
@@ -173,6 +174,7 @@ const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
 }
 
 export const createPendingViewSync = (): PendingViewSync => ({
+  resizeTextarea: false,
   syncScroll: false,
   measureSuggestions: false,
   measureInline: false,
@@ -180,6 +182,7 @@ export const createPendingViewSync = (): PendingViewSync => ({
 })
 
 export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
+  pendingViewSync.resizeTextarea ||
   pendingViewSync.syncScroll ||
   pendingViewSync.measureSuggestions ||
   pendingViewSync.measureInline ||
@@ -189,6 +192,7 @@ export const mergePendingViewSync = (
   current: PendingViewSync,
   next: Partial<PendingViewSync>
 ): PendingViewSync => ({
+  resizeTextarea: current.resizeTextarea || next.resizeTextarea === true,
   syncScroll: current.syncScroll || next.syncScroll === true,
   measureSuggestions: current.measureSuggestions || next.measureSuggestions === true,
   measureInline: current.measureInline || next.measureInline === true,
@@ -202,6 +206,7 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
   if (previousCommit === null) {
     return {
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -227,13 +232,12 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
     previousCommit.hasInlineSuggestion !== currentCommit.hasInlineSuggestion
   const flags: Partial<PendingViewSync> = {}
 
-  if (valueChanged || previousCommit.autoResize !== currentCommit.autoResize) {
-    flags.syncScroll = true
-    flags.measureSuggestions = true
-    flags.measureInline = true
-  }
-
-  if (previousCommit.singleLine !== currentCommit.singleLine) {
+  if (
+    valueChanged ||
+    previousCommit.autoResize !== currentCommit.autoResize ||
+    previousCommit.singleLine !== currentCommit.singleLine
+  ) {
+    flags.resizeTextarea = true
     flags.syncScroll = true
     flags.measureSuggestions = true
     flags.measureInline = true
