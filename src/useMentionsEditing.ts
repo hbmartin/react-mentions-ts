@@ -601,7 +601,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const mentionDisplay = display
       let mentionMarkup: string
       try {
-        mentionMarkup = serializer.insert({ id, display: mentionDisplay })
+        // Stored as the control shows it, as pasted text is, so that offsets in the control
+        // and in the stored text agree for every later edit: a textarea turns `\r\n` into
+        // `\n`, and an input drops line breaks.
+        const markup = serializer.insert({ id, display: mentionDisplay })
+        mentionMarkup =
+          inputElementRef.current?.localName === 'input'
+            ? markup.replaceAll(/[\r\n]/g, '')
+            : normalizeLineEndings(markup)
       } catch (error) {
         // An id the serializer refuses, such as one its idPattern reads back as another:
         // the pick changes nothing, and the app hears about it without the input breaking.
@@ -628,24 +635,22 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         start + mentionMarkup.length,
         start + insert.length
       )
-      const readBackId = serializer.findAll(mentionMarkup).at(0)?.id
+      // Parsed alone only when the new value reads another id than the picked one.
+      const readsAloneAsAnotherId = (insertedId: string): boolean => {
+        const readBackId = serializer.findAll(mentionMarkup).at(0)?.id
+        return readBackId !== undefined && insertedId !== readBackId
+      }
       if (
         inserted === undefined ||
-        (inserted.id !== String(id) && readBackId !== undefined && inserted.id !== readBackId)
+        (inserted.id !== String(id) && readsAloneAsAnotherId(inserted.id))
       ) {
         clearSuggestions()
         return
       }
 
-      // The caret goes after everything the pick inserted, counted as the control holds the
-      // text: a textarea turns `\r\n` into `\n`, and an input drops line breaks.
+      // The caret goes after everything the pick inserted.
+      const newCaretPosition = inserted.caret
       const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
-      const textBeforeCaret = nextMentions.plainText.slice(0, inserted.caret)
-      const newCaretPosition = (
-        inputElementRef.current instanceof HTMLInputElement
-          ? textBeforeCaret.replaceAll(/[\r\n]/g, '')
-          : normalizeLineEndings(textBeforeCaret)
-      ).length
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,

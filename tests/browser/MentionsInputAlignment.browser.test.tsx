@@ -703,6 +703,11 @@ describe('highlighter box follows the input box', () => {
           display: none !important; transform: translate(50px, 50px) !important; }`,
       },
     ],
+    // A responsive rule would shrink a box inside a 0px-wide one to nothing.
+    [
+      'a scaled ancestor whose CSS keeps everything within its parent',
+      { pageCss: '.scaled-host * { max-width: 100%; }' },
+    ],
     // A 100px box would overflow this host and show its scrollbar, on the left.
     [
       'a short right-to-left scrolling ancestor',

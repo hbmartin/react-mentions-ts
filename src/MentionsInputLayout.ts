@@ -327,10 +327,10 @@ const getElementSpace = (element: Element): CoordinateSpace => {
 }
 
 // Every declaration of the probe is inline and !important, which no stylesheet, cascade layer
-// or animation overrides, so page CSS such as `.portal > :empty { display: none }` can't hide,
-// move or transform it.
+// or animation overrides, so page CSS such as `.portal > :empty { display: none }` or
+// `.panel * { max-width: 100% }` can't hide, move, resize or transform it.
 const PROBE_RESET =
-  'right:auto;bottom:auto;display:block;margin:0;border:0;padding:0;transform:none;translate:none;scale:none;rotate:none;visibility:hidden;pointer-events:none'
+  'right:auto;bottom:auto;display:block;margin:0;border:0;padding:0;min-width:0;max-width:none;min-height:0;max-height:none;zoom:1;transform:none;translate:none;scale:none;rotate:none;visibility:hidden;pointer-events:none'
 const important = (declarations: string): string => declarations.replaceAll(/;|$/g, '!important;')
 
 // The probe's own size has no rounding to allow for, so a scale near 1 is kept.
