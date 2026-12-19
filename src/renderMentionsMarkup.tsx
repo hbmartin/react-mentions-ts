@@ -1,10 +1,16 @@
 import { Fragment, type ReactNode } from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import type { DisplayTransform, MentionChildConfig, MentionSerializer } from './types'
+import type {
+  DisplayTransform,
+  MentionChildConfig,
+  MentionSerializer,
+  MentionDefinition,
+} from './types'
 import createMarkupSerializer from './utils/createMarkupSerializer'
-import iterateMentionsMarkup from './utils/iterateMentionsMarkup'
+import { parse } from './engine/document'
 
 export interface MentionsTextMention {
+  kind?: string
   id: string
   display: string
   /** Index of the mention's markup within the raw markup value */
@@ -24,6 +30,7 @@ export interface ParseMentionsMarkupOptions {
    * Markup template(s) or serializer(s) used when the value was created.
    * Defaults to the library's default markup `@[__display__](__id__)`.
    */
+  definitions?: readonly MentionDefinition[]
   markup?: string | MentionSerializer | ReadonlyArray<string | MentionSerializer>
   /** Same transform passed to `Mention` when the value was created */
   displayTransform?: DisplayTransform
@@ -33,9 +40,25 @@ const toSerializer = (markup: string | MentionSerializer): MentionSerializer =>
   typeof markup === 'string' ? createMarkupSerializer(markup) : markup
 
 const buildRenderConfig = ({
+  definitions,
   markup = DEFAULT_MENTION_PROPS.markup,
   displayTransform = DEFAULT_MENTION_PROPS.displayTransform,
 }: ParseMentionsMarkupOptions): MentionChildConfig[] => {
+  if (definitions !== undefined) {
+    if (
+      new Set(definitions.map((item) => item.kind)).size !== definitions.length ||
+      definitions.some((item) => item.kind.length === 0)
+    ) {
+      throw new TypeError('Expected distinct nonempty mention kinds')
+    }
+    return definitions.map((definition) => ({
+      ...DEFAULT_MENTION_PROPS,
+      definition,
+      serializer: definition.serializer,
+      displayTransform: definition.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
+      data: [],
+    }))
+  }
   const markups: ReadonlyArray<string | MentionSerializer> = Array.isArray(markup)
     ? markup
     : [markup as string | MentionSerializer]
@@ -57,30 +80,24 @@ export const parseMentionsMarkup = (
   options: ParseMentionsMarkupOptions = {}
 ): MentionsTextSegment[] => {
   const config = buildRenderConfig(options)
-  const segments: MentionsTextSegment[] = []
-
-  iterateMentionsMarkup(
-    value,
-    config,
-    (markup, index, plainTextIndex, id, display, childIndex) => {
-      segments.push({
-        type: 'mention',
-        markup,
-        id,
-        display,
-        index,
-        plainTextIndex,
-        serializerId: config[childIndex].serializer.id,
-      })
-    },
-    (text, index, plainTextIndex) => {
-      if (text.length > 0) {
-        segments.push({ type: 'text', text, index, plainTextIndex })
-      }
+  return parse(value, config).spans.map((span): MentionsTextSegment => {
+    const index = span.stored.start
+    const plainTextIndex = span.plain.start
+    const markup = value.slice(index, span.stored.end)
+    if (span.type === 'text') {
+      return { type: 'text', text: markup, index, plainTextIndex }
     }
-  )
-
-  return segments
+    return {
+      type: 'mention',
+      index,
+      plainTextIndex,
+      markup,
+      id: span.id,
+      display: span.display,
+      serializerId: config[span.childIndex].serializer.id,
+      ...(options.definitions ? { kind: span.kind } : {}),
+    }
+  })
 }
 
 export interface RenderMentionsOptions extends ParseMentionsMarkupOptions {

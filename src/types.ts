@@ -12,6 +12,12 @@ import type {
 export type MentionTrigger = string | RegExp
 export type MentionIdentifier = string | number
 
+export interface MentionDefinition {
+  readonly kind: string
+  readonly serializer: MentionSerializer
+  readonly displayTransform?: DisplayTransform
+}
+
 export interface MentionSerializerMatch {
   markup: string
   index: number
@@ -138,6 +144,7 @@ export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
 export interface MentionComponentProps<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > {
+  definition?: MentionDefinition
   trigger?: MentionTrigger
   markup?: string | MentionSerializer
   displayTransform?: DisplayTransform

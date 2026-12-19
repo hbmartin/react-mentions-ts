@@ -98,18 +98,21 @@ const readConfigFromChildren = <Extra extends Record<string, unknown> = Record<s
   return mentionChildren.map((child) => {
     const props = child.props
     const trigger = props.trigger ?? DEFAULT_MENTION_PROPS.trigger
-    const displayTransform = props.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform
+    const displayTransform =
+      props.definition?.displayTransform ??
+      props.displayTransform ??
+      DEFAULT_MENTION_PROPS.displayTransform
     const baseMarkup = generateMarkupForTrigger(trigger)
     const serializer: MentionSerializer =
-      props.markup !== undefined && typeof props.markup !== 'string'
+      props.definition?.serializer ??
+      (props.markup !== undefined && typeof props.markup !== 'string'
         ? props.markup
         : createMarkupSerializer(
             props.markup ??
               ((serializerIdCounts.get(baseMarkup) ?? 0) > 1
                 ? appendSerializerMarker(baseMarkup, autoSerializerOccurrences.get(baseMarkup) ?? 0)
                 : baseMarkup)
-          )
-
+          ))
     if (props.markup === undefined) {
       autoSerializerOccurrences.set(
         baseMarkup,
