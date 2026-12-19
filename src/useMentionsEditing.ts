@@ -30,6 +30,15 @@ import type {
 } from './types'
 import { getMentionsAndPlainText, mapPlainTextIndex, spliceString } from './utils'
 import {
+  holdsHiddenLineBreaks,
+  isSingleLineControl,
+  toControlOffset,
+  toControlText,
+  toTextChange,
+  toTextOffset,
+  toTextRange,
+} from './utils/controlText'
+import {
   buildMentionsClipboardHtml,
   extractMentionsMarkupFromHtml,
 } from './utils/mentionsClipboard'
@@ -58,7 +67,8 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   requestHighlighterScrollSync: () => void
 }
 
-const normalizeLineEndings = (text: string): string => text.replaceAll(/\r\n?/g, '\n')
+// Line endings normalized as a textarea holds them.
+const normalizeLineEndings = (text: string): string => toControlText(text, false)
 
 const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
   markup: string,
@@ -97,6 +107,14 @@ const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   }
 
   return plainText
+}
+
+// Puts the caret at an offset in the control once it shows the new value.
+const setCaret = <Extra extends Record<string, unknown>>(
+  setState: SetMentionsInputState<Extra>,
+  caret: number
+): void => {
+  setState({ selectionStart: caret, selectionEnd: caret, pendingSelectionUpdate: true })
 }
 
 const getMentionDiffKey = <Extra extends Record<string, unknown>>(
@@ -146,8 +164,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   argsRef.current = args
 
   const suggestionsMouseDownRef = useRef(false)
-  // Where the last picked suggestion left the text and caret.
-  const lastPickRef = useRef<{ readonly plainText: string; readonly caret: number } | null>(null)
+  // Where the last picked suggestion left the control's text and caret.
+  const lastPickRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
   const composition = useMentionsComposition({
     stateRef: args.stateRef,
     inputElementRef: args.inputElementRef,
@@ -219,11 +237,16 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       requestHighlighterScrollSync,
     } = argsRef.current
     const input = inputElementRef.current
-    const selectionStart = input?.selectionStart ?? stateRef.current.selectionStart
-    const selectionEnd = input?.selectionEnd ?? stateRef.current.selectionEnd
+    const singleLine = isSingleLineControl(input)
     const value = props.value ?? ''
     const config = getCurrentConfig()
     const previousSnapshot = getCurrentSnapshot(value, config)
+    const [selectionStart, selectionEnd] = toTextRange(
+      previousSnapshot.plainText,
+      input?.selectionStart ?? stateRef.current.selectionStart,
+      input?.selectionEnd ?? stateRef.current.selectionEnd,
+      singleLine
+    )
     const insertResult = applyInsertTextToMentionsValue<Extra>(
       value,
       config,
@@ -234,11 +257,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
     cacheSnapshot(insertResult.value, config, insertResult.snapshot)
     input?.focus()
-    setState({
-      selectionStart: insertResult.nextSelectionStart,
-      selectionEnd: insertResult.nextSelectionStart,
-      pendingSelectionUpdate: true,
-    })
+    setCaret(
+      setState,
+      toControlOffset(insertResult.snapshot.plainText, insertResult.nextSelectionStart, singleLine)
+    )
 
     executeOnChange(
       { type: 'insert-text' },
@@ -283,15 +305,27 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
     const valueText = props.value ?? ''
     const config = getCurrentConfig()
+    const previousSnapshot = getCurrentSnapshot(valueText, config)
+    const singleLine = isSingleLineControl(inputElementRef.current)
+    const [selectionStart, selectionEnd] = toTextRange(
+      previousSnapshot.plainText,
+      stateRef.current.selectionStart,
+      stateRef.current.selectionEnd,
+      singleLine
+    )
 
     return {
       clipboardData: event.clipboardData,
-      stateRef,
-      setState,
       cacheSnapshot,
       valueText,
       config,
-      previousSnapshot: getCurrentSnapshot(valueText, config),
+      previousSnapshot,
+      selectionStart,
+      selectionEnd,
+      // After the edit, the caret goes to this offset in the text.
+      setCaret: (plainText: string, caret: number): void => {
+        setCaret(setState, toControlOffset(plainText, caret, singleLine))
+      },
     }
   })
 
@@ -308,8 +342,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const { markupStartIndex, markupEndIndex } = getMarkupSelectionRange(
       valueText,
       config,
-      selectionStart,
-      selectionEnd
+      ...toTextRange(
+        argsRef.current.getCurrentSnapshot(valueText, config).plainText,
+        selectionStart,
+        selectionEnd,
+        isSingleLineControl(input)
+      )
     )
 
     const markupFragment = valueText.slice(markupStartIndex, markupEndIndex)
@@ -328,8 +366,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const pasteResult = applyPasteToMentionsValue<Extra>(
       mutation.valueText,
       mutation.config,
-      mutation.stateRef.current.selectionStart,
-      mutation.stateRef.current.selectionEnd,
+      mutation.selectionStart,
+      mutation.selectionEnd,
       readPastedMentionsMarkup(mutation.clipboardData, mutation.config)
     )
     mutation.cacheSnapshot(pasteResult.value, mutation.config, pasteResult.snapshot)
@@ -342,11 +380,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       mutation.previousSnapshot,
       mutation.config
     )
-    mutation.setState({
-      selectionStart: pasteResult.nextSelectionStart,
-      selectionEnd: pasteResult.nextSelectionStart,
-      pendingSelectionUpdate: true,
-    })
+    mutation.setCaret(pasteResult.snapshot.plainText, pasteResult.nextSelectionStart)
   })
 
   const handleCopy = useEventCallback((event: ClipboardEvent): void => {
@@ -368,16 +402,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const cutResult = applyCutToMentionsValue<Extra>(
       mutation.valueText,
       mutation.config,
-      mutation.stateRef.current.selectionStart,
-      mutation.stateRef.current.selectionEnd
+      mutation.selectionStart,
+      mutation.selectionEnd
     )
     mutation.cacheSnapshot(cutResult.value, mutation.config, cutResult.snapshot)
-
-    mutation.setState({
-      selectionStart: cutResult.nextSelectionStart,
-      selectionEnd: cutResult.nextSelectionStart,
-      pendingSelectionUpdate: true,
-    })
+    mutation.setCaret(cutResult.snapshot.plainText, cutResult.nextSelectionStart)
 
     executeOnChange(
       { type: 'cut', nativeEvent: event },
@@ -411,53 +440,67 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     )
     const config = getCurrentConfig()
     const previousSnapshot = getCurrentSnapshot(value, config)
+    // Where the control holds some of the text's line breaks otherwise, what it reports as
+    // typed is read in the text's own offsets, and the caret is put back in the control's.
+    const previousPlainText = previousSnapshot.plainText
+    const singleLine = isSingleLineControl(event.target)
+    const textChange = holdsHiddenLineBreaks(previousPlainText, singleLine)
+      ? toTextChange(previousPlainText, newPlainTextValue, compositionChange, singleLine)
+      : { plainTextValue: newPlainTextValue, ...compositionChange }
     const inputChangeResult = applyInputChangeToMentionsValue<Extra>(
       value,
-      newPlainTextValue,
+      textChange.plainTextValue,
       config,
-      compositionChange.selectionStartBefore,
-      compositionChange.selectionEndBefore,
-      compositionChange.selectionEndAfter,
-      compositionChange.trackedSelectionEnd,
+      textChange.selectionStartBefore,
+      textChange.selectionEndBefore,
+      textChange.selectionEndAfter,
+      compositionChange.trackedSelectionEnd === null
+        ? null
+        : toTextOffset(previousPlainText, compositionChange.trackedSelectionEnd, singleLine),
       compositionChange.insertedText
     )
     cacheSnapshot(inputChangeResult.value, config, inputChangeResult.snapshot)
+    const nextPlainText = inputChangeResult.snapshot.plainText
+    const nextSelectionStart = toControlOffset(
+      nextPlainText,
+      inputChangeResult.nextSelectionStart,
+      singleLine
+    )
+    const nextSelectionEnd = toControlOffset(
+      nextPlainText,
+      inputChangeResult.nextSelectionEnd,
+      singleLine
+    )
 
     if (compositionChange.isCompositionInput) {
-      composition.updateSelection(
-        compositionChange,
-        inputChangeResult.nextSelectionStart,
-        inputChangeResult.nextSelectionEnd
-      )
+      composition.updateSelection(compositionChange, nextSelectionStart, nextSelectionEnd)
 
       if (
         inputChangeResult.shouldRestoreSelection &&
         typeof event.target.setSelectionRange === 'function'
       ) {
-        event.target.setSelectionRange(
-          inputChangeResult.nextSelectionStart,
-          inputChangeResult.nextSelectionEnd
-        )
+        event.target.setSelectionRange(nextSelectionStart, nextSelectionEnd)
       }
     }
 
     setState((prevState) => ({
-      selectionStart: inputChangeResult.nextSelectionStart,
-      selectionEnd: inputChangeResult.nextSelectionEnd,
+      selectionStart: nextSelectionStart,
+      selectionEnd: nextSelectionEnd,
       pendingSelectionUpdate:
         prevState.pendingSelectionUpdate || inputChangeResult.shouldRestoreSelection,
     }))
 
-    if (inputChangeResult.nextSelectionStart === inputChangeResult.nextSelectionEnd) {
-      const querySource =
-        nativeEvent.isComposing === true && inputElementRef.current !== null
-          ? inputElementRef.current.value
-          : inputChangeResult.snapshot.plainText
-      updateMentionsQueries(
-        querySource,
-        inputChangeResult.nextSelectionStart,
-        inputChangeResult.value
-      )
+    if (nextSelectionStart === nextSelectionEnd) {
+      const input = inputElementRef.current
+      if (nativeEvent.isComposing === true && input !== null) {
+        updateMentionsQueries(input.value, nextSelectionStart, inputChangeResult.value)
+      } else {
+        updateMentionsQueries(
+          nextPlainText,
+          inputChangeResult.nextSelectionStart,
+          inputChangeResult.value
+        )
+      }
     } else {
       clearSuggestions()
     }
@@ -481,6 +524,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         stateRef,
         setState,
         inputElementRef,
+        getCurrentSnapshot,
         updateMentionsQueries,
         requestHighlighterScrollSync,
       } = argsRef.current
@@ -522,9 +566,20 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         // would reopen suggestions when the caret ends on a plain-text mention like `@alice`.
         const pick = lastPickRef.current
         const isAtLastPick =
-          !selectionChanged && pick?.caret === selectionStart && pick.plainText === input.value
+          !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
         if (!isAtLastPick) {
-          updateMentionsQueries(input.value, selectionStart)
+          // Read in the text's own offsets when the control shows it with some line breaks
+          // held otherwise; the control's text is read as it is while the value lags behind.
+          const { plainText } = getCurrentSnapshot()
+          const singleLine = isSingleLineControl(input)
+          if (
+            holdsHiddenLineBreaks(plainText, singleLine) &&
+            toControlText(plainText, singleLine) === input.value
+          ) {
+            updateMentionsQueries(plainText, toTextOffset(plainText, selectionStart, singleLine))
+          } else {
+            updateMentionsQueries(input.value, selectionStart)
+          }
         }
       } else {
         clearSuggestions()
@@ -601,14 +656,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const mentionDisplay = display
       let mentionMarkup: string
       try {
-        // Stored as the control shows it, as pasted text is, so that offsets in the control
-        // and in the stored text agree for every later edit: a textarea turns `\r\n` into
-        // `\n`, and an input drops line breaks.
-        const markup = serializer.insert({ id, display: mentionDisplay })
-        mentionMarkup =
-          inputElementRef.current?.localName === 'input'
-            ? markup.replaceAll(/[\r\n]/g, '')
-            : normalizeLineEndings(markup)
+        // Stored as the serializer writes it: its line breaks may be part of an id or of the
+        // template, and the control's offsets are read through the mapping instead.
+        mentionMarkup = serializer.insert({ id, display: mentionDisplay })
       } catch (error) {
         // An id the serializer refuses, such as one its idPattern reads back as another:
         // the pick changes nothing, and the app hears about it without the input breaking.
@@ -648,9 +698,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return
       }
 
-      // The caret goes after everything the pick inserted.
-      const newCaretPosition = inserted.caret
+      // The caret goes after everything the pick inserted, counted as the control holds the
+      // text: a textarea turns `\r\n` into `\n`, and an input drops line breaks, also those
+      // a displayTransform shows.
+      const singleLine = isSingleLineControl(inputElementRef.current)
       const nextMentions = getMentionsAndPlainText<Extra>(newValue, config)
+      const newCaretPosition = toControlOffset(nextMentions.plainText, inserted.caret, singleLine)
       clearSuggestions({
         selectionStart: newCaretPosition,
         selectionEnd: newCaretPosition,
@@ -658,7 +711,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       })
 
       const nextSnapshot = cacheSnapshot(newValue, config, nextMentions)
-      lastPickRef.current = { plainText: nextSnapshot.plainText, caret: newCaretPosition }
+      lastPickRef.current = {
+        controlText: toControlText(nextSnapshot.plainText, singleLine),
+        caret: newCaretPosition,
+      }
 
       executeOnChange(
         { type: 'mention-add' },

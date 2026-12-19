@@ -1355,12 +1355,31 @@ describe('MentionsInput', () => {
       )
     }
 
+    // Types with the caret at `from`, where it ends at `caret`.
+    const typeAt = (
+      control: HTMLTextAreaElement,
+      from: number,
+      value: string,
+      caret: number
+    ): void => {
+      control.setSelectionRange(from, from)
+      fireEvent.select(control)
+      fireEvent.change(control, { target: { value, selectionStart: caret, selectionEnd: caret } })
+    }
+
+    const pasteText = (control: HTMLTextAreaElement, text: string): void => {
+      const event = new Event('paste', { bubbles: true })
+      // @ts-expect-error -- jsdom events carry no clipboardData
+      event.clipboardData = { getData: (type: string) => (type === 'text/plain' ? text : '') }
+      fireEvent(control, event)
+    }
+
     it.each([
-      ['a textarea, which turns \\r\\n into \\n', false, '\r\n', '\n'],
-      ['an input, which drops line breaks', true, '\n', ''],
+      ['a textarea, which holds \\r\\n as \\n', false, '\r\n', 'Ada\n'],
+      ['an input, which drops line breaks', true, '\n', 'Ada'],
     ])(
-      'stores the line breaks a pick adds as %s, so the next edit lands at the caret',
-      async (_name, singleLine, suffix, stored) => {
+      'keeps the line breaks a pick adds and counts the caret as %s',
+      async (_name, singleLine, suffix, shownBeforeCaret) => {
         const onMentionsChange = vi.fn()
         const ref = React.createRef<MentionsInputHandle>()
         render(
@@ -1376,20 +1395,23 @@ describe('MentionsInput', () => {
 
         const control = await pickFirstAt(1)
         await waitFor(() => {
-          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${stored}X`)
+          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${suffix}X`)
         })
-        expect(control.selectionStart).toBe(`Ada${stored}`.length)
+        expect(control.value).toBe(`${shownBeforeCaret}X`)
+        expect(control.selectionStart).toBe(shownBeforeCaret.length)
 
+        // The next edit lands at the caret, after the line break, not between `\r` and `\n`.
         act(() => {
           ref.current?.insertText('!')
         })
         await waitFor(() => {
-          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${stored}!X`)
+          expect(getLastMentionsChange(onMentionsChange).value).toBe(`@[Ada](ada)${suffix}!X`)
         })
+        expect(control.selectionStart).toBe(`${shownBeforeCaret}!`.length)
       }
     )
 
-    it('drops the line breaks a pick adds in a single-line input in another window', async () => {
+    it('keeps the line breaks a pick adds in a single-line input in another window', async () => {
       const frame = document.createElement('iframe')
       document.body.append(frame)
       const frameBody = (frame.contentDocument as Document).body
@@ -1409,12 +1431,145 @@ describe('MentionsInput', () => {
         // Not an instance of this window's HTMLInputElement, but an input all the same.
         expect(control).not.toBeInstanceOf(HTMLInputElement)
         await waitFor(() => {
-          expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)X')
+          expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\nX')
         })
         expect(control.selectionStart).toBe('Ada'.length)
       } finally {
         frame.remove()
       }
+    })
+
+    it('stores an id with a line break as it is in a single-line input', async () => {
+      const onMentionsChange = vi.fn()
+      const onAdd = vi.fn()
+      render(
+        <PickInput initialValue="@" onMentionsChange={onMentionsChange} singleLine>
+          <Mention trigger="@" data={[{ id: 'team\n1', display: 'Ada' }]} onAdd={onAdd} />
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(1)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](team\n1)')
+      })
+      const change = getLastMentionsChange(onMentionsChange)
+      expect(change.mentions.map((mention) => mention.id)).toEqual(['team\n1'])
+      expect(change.idValue).toContain('team\n1')
+      expect(change.mentionId).toBe('team\n1')
+      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'team\n1' }))
+      expect(control.value).toBe('Ada')
+    })
+
+    it('keeps a pick whose template holds a line break', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue="@" onMentionsChange={onMentionsChange}>
+          <Mention
+            trigger="@"
+            data={[{ id: 'ada', display: 'Ada' }]}
+            markup={createMarkupSerializer('@[__display__]\r\n(__id__)')}
+          />
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(1)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada]\r\n(ada)')
+      })
+      expect(control.value).toBe('Ada')
+      expect(control.selectionStart).toBe('Ada'.length)
+    })
+
+    it('lets a \\r a pick adds and the \\n after it make one line break', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={'@\nXYZ'} onMentionsChange={onMentionsChange}>
+          {lineBreakMention('\r')}
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(1)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\nXYZ')
+      })
+      expect(control.value).toBe('Ada\nXYZ')
+      expect(control.selectionStart).toBe('Ada\n'.length)
+    })
+
+    it.each([
+      ['a textarea', false, 'Ada\n'],
+      ['an input', true, 'Ada'],
+    ])(
+      'counts the caret after a pick whose display transform adds a line break in %s',
+      async (_name, singleLine, shownMention) => {
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput
+            initialValue="@XYZ"
+            onMentionsChange={onMentionsChange}
+            singleLine={singleLine}
+          >
+            <Mention
+              trigger="@"
+              data={[{ id: 'ada', display: 'Ada' }]}
+              displayTransform={(_id, display) => `${display}\r\n`}
+            />
+          </PickInput>
+        )
+
+        const control = await pickFirstAt(1)
+        await waitFor(() => {
+          expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)XYZ')
+        })
+        expect(control.value).toBe(`${shownMention}XYZ`)
+        expect(control.selectionStart).toBe(shownMention.length)
+
+        // Typing there goes after the mention and keeps it.
+        typeAt(control, shownMention.length, `${shownMention}!XYZ`, `${shownMention}!`.length)
+        const change = getLastMentionsChange(onMentionsChange)
+        expect(change.value).toBe('@[Ada](ada)!XYZ')
+        expect(change.mentions.map((mention) => mention.id)).toEqual(['ada'])
+        expect(control.selectionStart).toBe(`${shownMention}!`.length)
+      }
+    )
+
+    it('keeps the mentions after the line breaks a pick adds when typing after them', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue="@ @[Bob](bob)" onMentionsChange={onMentionsChange}>
+          {lineBreakMention('\r\n')}
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(1)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\n @[Bob](bob)')
+      })
+
+      typeAt(control, 'Ada\n Bob'.length, 'Ada\n Bob!', 'Ada\n Bob!'.length)
+      const change = getLastMentionsChange(onMentionsChange)
+      expect(change.value).toBe('@[Ada](ada)\r\n @[Bob](bob)!')
+      expect(change.mentions.map((mention) => mention.id)).toEqual(['ada', 'bob'])
+    })
+
+    it('pastes at the caret after the line breaks a pick adds', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue="@X" onMentionsChange={onMentionsChange}>
+          {lineBreakMention('\r\n')}
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(1)
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\nX')
+      })
+
+      pasteText(control, 'hi ')
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\r\nhi X')
+      })
+      expect(control.selectionStart).toBe('Ada\nhi '.length)
     })
 
     it('parses the inserted text alone only when the new value reads another id', async () => {
