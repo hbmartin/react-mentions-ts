@@ -187,12 +187,9 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     setMounted(element)
   })
 
-  const handleKeyDown = useSuggestionKeys(
-    props,
-    suggestionsQuery,
-    editing,
-    caretLayout.suggestionsElementRef
-  )
+  // A custom container may defer or omit the supplied list.
+  const [list, setList] = useState<HTMLUListElement | null>(null)
+  const handleKeyDown = useSuggestionKeys(props, suggestionsQuery, editing, list)
 
   useImperativeHandle(
     ref,
@@ -210,10 +207,12 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       singleLine,
       isInlineAutocomplete,
       inlineSuggestion: isInlineAutocomplete ? suggestionsQuery.inlineSuggestionDetails : null,
-      isSuggestionsOpened: suggestionsQuery.isOpened,
+      isSuggestionsOpened:
+        suggestionsQuery.isOpened &&
+        (isInlineAutocomplete || suggestionsQuery.visible.length === 0 || list !== null),
       suggestionsOverlayId: caretLayout.suggestionsOverlayId,
       inlineAutocompleteLiveRegionId: caretLayout.inlineAutocompleteLiveRegionId,
-      focusIndex: suggestionsQuery.visible.length === 0 ? -1 : suggestionsQuery.focusIndex,
+      focusIndex: list && suggestionsQuery.visible.length > 0 ? suggestionsQuery.focusIndex : -1,
       onScroll: caretLayout.handleInputScroll,
       onChange: editing.handleChange,
       onSelect: editing.handleSelect,
@@ -278,6 +277,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         scrollFocusedIntoView={state.scrollFocusedIntoView}
         containerRef={caretLayout.setSuggestionsElement}
         rows={suggestionsQuery.visible}
+        listRef={setList}
         customSuggestionsContainer={props.customSuggestionsContainer}
         onSelect={editing.addMention}
         onMouseDown={editing.handleSuggestionsMouseDown}
@@ -286,9 +286,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         isLoading={suggestionsQuery.isLoading}
         isOpened={suggestionsQuery.isOpened}
         a11ySuggestionsListLabel={props.a11ySuggestionsListLabel}
-      >
-        {props.children}
-      </SuggestionsOverlay>
+      />
     )
 
     return portalTarget ? createPortal(suggestionsNode, portalTarget) : suggestionsNode

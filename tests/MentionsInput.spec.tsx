@@ -153,12 +153,8 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       requestHighlighterScrollSync: caretLayout.requestHighlighterScrollSync,
     })
 
-    const handleKeyDown = useSuggestionKeys(
-      props,
-      suggestionsQuery,
-      editing,
-      caretLayout.suggestionsElementRef
-    )
+    const [list, setList] = React.useState<HTMLUListElement | null>(null)
+    const handleKeyDown = useSuggestionKeys(props, suggestionsQuery, editing, list)
     const selectFocused = () => {
       const row = suggestionsQuery.getFocusedSuggestionEntry()
       if (row) editing.addMention(row.result, row.queryInfo)
@@ -275,7 +271,13 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           onCompositionStart={editing.handleCompositionStart}
           onSelect={editing.handleSelect}
         />
-        <div id="test-harness-suggestions" ref={caretLayout.setSuggestionsElement} />
+        <div id="test-harness-suggestions" ref={caretLayout.setSuggestionsElement}>
+          <ul ref={setList}>
+            {suggestionsQuery.visible.map(({ result }, index) => (
+              <li key={result.id} aria-selected={index === suggestionsQuery.focusIndex} />
+            ))}
+          </ul>
+        </div>
       </div>
     )
   }

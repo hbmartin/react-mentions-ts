@@ -19,24 +19,10 @@ export const makeTriggerRegex = (
   const escapedTriggerChar = escapeRegex(trigger)
   const triggerClassChars = escapeRegexClass(trigger)
 
-  if (ignoreAccents === true) {
-    // When ignoreAccents is true, use a Unicode-aware pattern.
-    // The 'u' flag enables Unicode mode, which makes the regex
-    // correctly handle astral symbols and complex characters.
-    const spacePattern = allowSpacesInQuery ? '' : '\\s'
-
-    // Match Unicode letters and combining marks, but exclude the trigger and optionally spaces
-    // The pattern allows letters followed by zero or more combining marks
-    return createInternalRegExp(
-      `(?:^|\\s)(${escapedTriggerChar}((?:[^${spacePattern}${triggerClassChars}])*))$`,
-      'u' // Unicode flag enables \p{} syntax
-    )
-  }
-
-  // Default behavior without accent support
-  // first capture group is the part to be replaced on completion
-  // second capture group is for extracting the search query
+  // A character class must exclude the whole trigger scalar, never one surrogate.
+  const unicode = ignoreAccents === true || /[\u{10000}-\u{10FFFF}]/u.test(trigger)
   return createInternalRegExp(
-    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`
+    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`,
+    unicode ? 'u' : ''
   )
 }

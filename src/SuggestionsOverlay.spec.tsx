@@ -1,8 +1,23 @@
 import React from 'react'
 import { render, fireEvent } from '@testing-library/react'
-import SuggestionsOverlay from './SuggestionsOverlay'
+import RowsOverlay from './SuggestionsOverlay'
+import { collectMentionElements } from './utils/readConfigFromChildren'
+import flattenSuggestions from './utils/flattenSuggestions'
 import { Mention } from './index'
 import type { SuggestionsMap } from './types'
+
+function SuggestionsOverlay({
+  children,
+  suggestions,
+  ...props
+}: Omit<React.ComponentProps<typeof RowsOverlay>, 'rows' | 'mentionChildren'> & {
+  children: React.ReactNode
+  suggestions?: SuggestionsMap
+}) {
+  const mentionChildren = collectMentionElements(children)
+  const rows = flattenSuggestions(mentionChildren, suggestions)
+  return <RowsOverlay {...props} mentionChildren={mentionChildren} rows={rows} />
+}
 
 const createSuggestionsMap = (
   suggestions: Array<{ id: string; display: string }>

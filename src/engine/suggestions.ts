@@ -226,7 +226,14 @@ function present<Extra extends Fields>(
     const rule = context.config[query.childIndex]
     for (const result of items) {
       const hint = context.inline
-        ? inlineDetails(query, result, rule.displayTransform, rule.appendSpaceOnAdd === true)
+        ? inlineDetails(
+            query,
+            result,
+            rule.displayTransform,
+            rule.appendSpaceOnAdd === true,
+            rule.serializer.preview,
+            context.view.text
+          )
         : null
       if (context.inline && !hint) {
         continue
@@ -407,9 +414,9 @@ export interface InlineSuggestionDetails<
 
 export const getInlineSuggestionRemainder = (
   displayValue: string,
-  queryInfo: QueryInfo
+  queryInfo: QueryInfo,
+  query = queryInfo.query
 ): string => {
-  const query = queryInfo.query
   if (query.length === 0) {
     return displayValue
   }
@@ -428,16 +435,22 @@ export function inlineDetails<Extra extends Fields>(
   queryInfo: QueryInfo,
   result: SuggestionDataItem<Extra>,
   transform: DisplayTransform,
-  appendSpaceOnAdd: boolean
+  appendSpaceOnAdd: boolean,
+  preview?: Rule<Extra>['serializer']['preview'],
+  text?: string
 ): InlineSuggestionDetails<Extra> | null {
-  const { id, display } = getSuggestionData(result)
-  let displayValue = transform(id, display)
+  const choice = getSuggestionData(result)
+  let displayValue = transform(choice.id, preview?.(choice) ?? choice.display)
 
   if (appendSpaceOnAdd) {
     displayValue += ' '
   }
 
-  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo)
+  const visibleText = getInlineSuggestionRemainder(
+    displayValue,
+    queryInfo,
+    preview && text?.slice(queryInfo.querySequenceStart, queryInfo.querySequenceEnd)
+  )
   if (!visibleText) {
     return null
   }

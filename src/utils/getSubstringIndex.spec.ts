@@ -1,4 +1,4 @@
-import getSubstringIndex from './getSubstringIndex'
+import getSubstringIndex, { findSubstring } from './getSubstringIndex'
 
 describe('#getSubstringIndex', () => {
   it('finds substrings regardless of case and accents', () => {
@@ -96,29 +96,10 @@ describe('#getSubstringIndex', () => {
     // combining marks (accents), not character decomposition into base letter sequences
   })
 
-  it('skips characters gracefully when String#codePointAt reports undefined', () => {
-    const originalCodePointAt = Object.getOwnPropertyDescriptor(String.prototype, 'codePointAt')
-      ?.value as (this: string, pos: number) => number | undefined
-    const codePointAtMock = vi.spyOn(String.prototype, 'codePointAt').mockImplementation(function (
-      this: unknown,
-      pos: number
-    ) {
-      const receiver = String(this)
-
-      if (receiver === 'abc' && pos === 1) {
-        return undefined
-      }
-
-      return originalCodePointAt.call(receiver, pos)
-    })
-
-    try {
-      const result = getSubstringIndex('abc', 'c', true)
-
-      expect(codePointAtMock).toHaveBeenCalledWith(1)
-      expect(result).toBe(2)
-    } finally {
-      codePointAtMock.mockRestore()
-    }
+  it('maps full source scalars and any trailing marks in a folded match', () => {
+    expect(findSubstring('😀a\u0301b', 'a', true)).toEqual({ start: 2, end: 4 })
+    expect(findSubstring('İstanbul', 'i')).toEqual({ start: 0, end: 1 })
+    expect(findSubstring('İstanbul', 'st')).toEqual({ start: 1, end: 3 })
+    expect(findSubstring('\u0301', '', true)).toEqual({ start: 0, end: 0 })
   })
 })

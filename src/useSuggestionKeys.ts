@@ -1,4 +1,4 @@
-import type { KeyboardEvent, RefObject } from 'react'
+import type { KeyboardEvent } from 'react'
 import type { InputElement, MentionsInputProps } from './types'
 import type { useSuggestionsQuery } from './useSuggestionsQuery'
 import type { useMentionsEditing } from './useMentionsEditing'
@@ -16,7 +16,7 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
   props: MentionsInputProps<Extra>,
   suggestionsQuery: ReturnType<typeof useSuggestionsQuery<Extra>>,
   editing: ReturnType<typeof useMentionsEditing<Extra>>,
-  list: RefObject<HTMLElement | null>
+  list: HTMLUListElement | null
 ) {
   const handleKeyDown = useEventCallback((event: KeyboardEvent<InputElement>): void => {
     const { key } = event
@@ -37,7 +37,13 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
       } else {
         editing.dismiss()
       }
-    } else if (!entry || (!inline && !list.current)) {
+    } else if (
+      !entry ||
+      (!inline &&
+        (list?.isConnected !== true ||
+          list.children.item(suggestionsQuery.focusIndex)?.getAttribute('aria-selected') !==
+            'true'))
+    ) {
       pass()
       return
     } else if (!inline && (key === KEY.UP || key === KEY.DOWN)) {

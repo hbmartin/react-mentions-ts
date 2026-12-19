@@ -1,34 +1,49 @@
-// eslint-disable-next-line code-complete/enforce-meaningful-names
-const stripWithMap = (s: string) => {
-  let out = ''
-  const map: number[] = []
-  // Iterate by code point to preserve surrogate pairs
-  for (let i = 0; i < s.length;) {
-    const codePoint = s.codePointAt(i)
-    if (codePoint === undefined) {
-      i++
-      continue
-    }
-    const char = String.fromCodePoint(codePoint)
-    // NFD: base + combining marks (if any)
-    const normalized = char.normalize('NFD')
-    // Remove combining marks
-    const base = normalized.replaceAll(/\p{M}/gu, '')
+type IndexOf = (
+  text: string,
+  needle: string,
+  ignoreAccents: boolean,
+  caseInsensitive: boolean
+) => number
 
-    // Track the starting position in `out` before adding `base`
-    const outStartPos = out.length
-    out += base
-
-    // For each UTF-16 code unit added to `out`, map it back to position i
-    // This ensures map[k] corresponds to indexOf results which operate on UTF-16 code units
-    // Without this, surrogate pairs (emojis) would cause off-by-one mapping errors
-    for (let j = outStartPos; j < out.length; j++) {
-      map.push(i)
-    }
-
-    i += char.length
+// Search the folded strings, then project the matched interval back to
+// UTF-16 display offsets. Only hits with changed coordinates need a walk.
+export function findSubstring(
+  haystack: string,
+  needle: string,
+  ignoreAccents = false,
+  caseInsensitive = true,
+  indexOf: IndexOf = (text, query) => text.indexOf(query)
+) {
+  function fold(value: string) {
+    const text = ignoreAccents ? value.normalize('NFD').replaceAll(/\p{M}/gu, '') : value
+    return caseInsensitive ? text.toLowerCase() : text
   }
-  return { text: out, map }
+  const text = fold(haystack)
+  const query = fold(needle)
+  const index = indexOf(text, query, false, false)
+  if (index < 0) {
+    return null
+  }
+  const limit = index + query.length
+  if (query.length === 0 || (!ignoreAccents && text.length === haystack.length)) {
+    return { start: index, end: limit }
+  }
+  let start = 0
+  let end = 0
+  let offset = 0
+  for (const character of haystack) {
+    const width = fold(character).length
+    // Removed combining marks belong to the preceding matched base.
+    if (offset >= limit && width > 0) {
+      break
+    }
+    if (offset <= index) {
+      start = end
+    }
+    end += character.length
+    offset += width
+  }
+  return { start, end }
 }
 
 const getSubstringIndex = (
@@ -36,26 +51,6 @@ const getSubstringIndex = (
   needle: string,
   ignoreAccents?: boolean,
   caseInsensitive?: boolean
-): number => {
-  if (ignoreAccents !== true) {
-    if (caseInsensitive === false) {
-      return haystack.indexOf(needle)
-    }
-    return haystack.toLowerCase().indexOf(needle.toLowerCase())
-  }
-
-  // eslint-disable-next-line code-complete/enforce-meaningful-names
-  const prep = (s: string) => {
-    const { text, map } = stripWithMap(s)
-    const transformedText = caseInsensitive === false ? text : text.toLowerCase()
-    return { text: transformedText, map }
-  }
-
-  const { text: H, map } = prep(haystack)
-  const { text: N } = prep(needle)
-
-  const k = H.indexOf(N)
-  return k === -1 ? -1 : map[k]
-}
+): number => findSubstring(haystack, needle, ignoreAccents, caseInsensitive)?.start ?? -1
 
 export default getSubstringIndex

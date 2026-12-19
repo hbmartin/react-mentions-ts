@@ -23,7 +23,6 @@ import type {
 } from './types'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getDataProvider, renderQueryStatus } from './MentionsInputSelectors'
-import getSubstringIndex from './utils/getSubstringIndex'
 import { useEventCallback } from './utils/useEventCallback'
 
 type Fields = Record<string, unknown>
@@ -130,7 +129,6 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
           ignoreAccents: rule.query.ignoreAccents,
           maxSuggestions: rule.maxSuggestions,
           signal,
-          getSubstringIndex,
         })
         const page = await provider(
           request.query.query,

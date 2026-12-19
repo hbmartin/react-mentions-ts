@@ -46,7 +46,7 @@ export const createMentionQueryConfig = (trigger: MentionTrigger): MentionQueryC
   )
   return {
     regex,
-    ignoreAccents: regex.flags.includes('u'),
+    ignoreAccents: typeof trigger !== 'string' && regex.flags.includes('u'),
   }
 }
 

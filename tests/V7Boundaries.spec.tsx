@@ -4,11 +4,14 @@ import {
   Mention,
   MentionsInput,
   createMarkupSerializer,
+  getSubstringIndex,
+  makeTriggerRegex,
   type MentionsInputHandle,
   type MentionSearchContext,
 } from '../src'
 import { parse, project } from '../src/engine/document'
 import { edit, selection } from '../src/engine/edits'
+import { getDataProvider } from '../src/MentionsInputSelectors'
 
 const people = [{ id: '7', display: 'Ada' }]
 const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)') }
@@ -122,4 +125,32 @@ it('prevents an abandoned request from mutating a newer query after Escape', asy
   expect(screen.queryByRole('option')).toBeNull()
   await act(async () => release(people))
   expect(screen.getByRole('option')).toHaveTextContent('Ada')
+})
+
+// Minimal cases from #317, tests/property/FINDINGS.md. Offsets in a
+// normalized search key are not necessarily offsets in the original display.
+
+it('PBT-005 allows a different emoji sharing a surrogate with a literal trigger', () => {
+  expect(makeTriggerRegex('🐀').exec('🐀😀')?.slice(1)).toEqual(['🐀😀', '😀'])
+})
+
+it('PBT-010 maps an empty folded match to a finite start', () => {
+  expect(getSubstringIndex('', '', true)).toBe(0)
+})
+
+it('PBT-011 reports a match in the source display after case expansion', () => {
+  const display = 'İlker Ayşe'
+  expect(getSubstringIndex(display, 'ay')).toBe(display.indexOf('Ay'))
+})
+
+it('PBT-012 maps both highlight boundaries back to the decomposed display', async () => {
+  const display = 'Franc\u0327ois'
+  const provider = getDataProvider([{ id: '1', display }], {
+    ignoreAccents: true,
+    signal: new AbortController().signal,
+    getSubstringIndex,
+  })
+  const { items } = await provider('ço')
+  const highlight = items[0].highlights![0]
+  expect(display.slice(highlight.start, highlight.end)).toBe('c\u0327o')
 })

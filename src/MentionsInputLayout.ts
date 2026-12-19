@@ -455,21 +455,20 @@ export const calculateInlineSuggestionPosition = ({
 
   const caretElement = highlighter.querySelector<HTMLSpanElement>('[data-mentions-caret]')
   const controlElement = highlighter.parentElement
-  const controlRect = controlElement?.getBoundingClientRect()
   const caretRect = caretElement?.getBoundingClientRect()
   const previousInlineBoxRect = getLastClientRect(caretElement?.previousElementSibling ?? null)
 
-  if (!caretRect || !controlElement || !controlRect) {
+  if (!caretRect || !controlElement) {
     return null
   }
 
+  const space = getElementSpace(controlElement)
   const controlBorderLeft = getComputedStyleLengthProp(controlElement, 'border-left-width')
   const controlBorderTop = getComputedStyleLengthProp(controlElement, 'border-top-width')
   const lineHeight = getComputedStyleLengthProp(highlighter, 'line-height')
-  const inlineLeadingOffset =
-    previousInlineBoxRect === undefined || lineHeight <= previousInlineBoxRect.height
-      ? 0
-      : (lineHeight - previousInlineBoxRect.height) / 2
+  const inlineLeadingOffset = previousInlineBoxRect
+    ? Math.max(0, (lineHeight - previousInlineBoxRect.height / space.scaleY) / 2)
+    : 0
   const typographyStyle: Pick<
     InlineSuggestionPosition,
     'fontFamily' | 'fontSize' | 'letterSpacing' | 'lineHeight' | 'textTransform' | 'wordSpacing'
@@ -483,10 +482,9 @@ export const calculateInlineSuggestionPosition = ({
   }
 
   return {
-    left: caretRect.left - controlRect.left - controlBorderLeft,
+    left: (caretRect.left - space.left) / space.scaleX - controlBorderLeft,
     top:
-      (previousInlineBoxRect?.top ?? caretRect.top) -
-      controlRect.top -
+      ((previousInlineBoxRect?.top ?? caretRect.top) - space.top) / space.scaleY -
       controlBorderTop -
       inlineLeadingOffset,
     ...typographyStyle,
