@@ -150,7 +150,7 @@ export const applyInputChangeToMentionsValue = <Extra extends Record<string, unk
   selectionEndBefore: number,
   selectionEndAfter: number
 ): InputChangeResult<Extra> => {
-  const nextValue = applyChangeToValue(
+  const { value: nextValue, insertEnd } = applyChangeToValue(
     value,
     plainTextValue,
     {
@@ -164,24 +164,11 @@ export const applyInputChangeToMentionsValue = <Extra extends Record<string, unk
 
   // Where the value reads otherwise than the control, as when the change took in a whole
   // mention or completed one, the control is set to other text than it holds. The caret is
-  // put back after what was inserted, read in the new value: the change starts at the start of
-  // a mention it starts inside.
-  let nextSelectionStart = selectionEndAfter
+  // put back after what the applied splice inserted, read in the new value.
   const shouldRestoreSelection = snapshot.plainText !== plainTextValue
-  if (shouldRestoreSelection) {
-    const [spliceStart] = mapPlainTextIndices(value, config, [
-      {
-        indexInPlainText: Math.min(selectionStartBefore, selectionEndAfter),
-        inMarkupCorrection: 'START',
-      },
-    ])
-    nextSelectionStart = getPlainTextIndexAt(
-      nextValue,
-      config,
-      ensureNumber(spliceStart, value.length) +
-        Math.max(0, selectionEndAfter - selectionStartBefore)
-    )
-  }
+  const nextSelectionStart = shouldRestoreSelection
+    ? getPlainTextIndexAt(nextValue, config, insertEnd)
+    : selectionEndAfter
 
   return {
     value: nextValue,

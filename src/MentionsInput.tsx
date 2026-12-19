@@ -5,11 +5,7 @@ import { createPortal } from 'react-dom'
 import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
-import {
-  findStoredAsShownMentionAround,
-  getQueryCarets,
-  toPlainTextSelection,
-} from './MentionsInputDerived'
+import { findStoredAsShownMentionAround, toPlainTextSelection } from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -219,20 +215,6 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     }
   })
 
-  // An inline hint applies at the caret the state holds, read where its query reads; one that
-  // holds no caret applies nowhere.
-  const canApplyInlineSuggestion = (): boolean => {
-    const snapshot = getCurrentSnapshot()
-    return suggestionsQuery.canApplyInlineSuggestion(
-      snapshot.plainText,
-      getQueryCarets(
-        snapshot,
-        stateRef.current.selectionStart ?? 0,
-        isSingleLineControl(inputElementRef.current)
-      )
-    )
-  }
-
   const selectFocused = useEventCallback((): void => {
     const entry = suggestionsQuery.getFocusedSuggestionEntry()
     if (!entry) {
@@ -265,7 +247,13 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         case KEY.RETURN:
         case KEY.TAB:
         case KEY.RIGHT: {
-          if ((event.key === KEY.TAB && event.shiftKey) || !canApplyInlineSuggestion()) {
+          if (
+            (event.key === KEY.TAB && event.shiftKey) ||
+            !suggestionsQuery.canApplyInlineSuggestion(
+              getCurrentSnapshot(),
+              isSingleLineControl(inputElementRef.current)
+            )
+          ) {
             break
           }
           event.preventDefault()

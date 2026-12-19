@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
+import { getQueryCarets } from './MentionsInputDerived'
+import type { MentionValueSnapshot } from './MentionsInputDerived'
 import {
   getDataProvider,
   getFocusedSuggestionEntryForMentionChildren,
@@ -39,6 +41,7 @@ import {
   getSubstringIndex,
   mapPlainTextIndex,
 } from './utils'
+import { toControlOffset } from './utils/controlText'
 import { canSerializerStartAt } from './utils/serializerTraits'
 import { useEventCallback } from './utils/useEventCallback'
 
@@ -408,20 +411,24 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   )
 
-  // The queries read at the first of `carets` where any reads: places in the plain text the
-  // control shows as one caret.
+  // Each child's query read at the first of `carets` where it reads: places in the plain text
+  // the control shows as one caret, which each trigger reads up to its own way.
   const readActiveQueries = (
     plainTextValue: string,
     carets: number | readonly number[],
     value?: string
   ): ActiveSuggestionQuery<Extra>[] => {
+    const byChild = new Map<number, ActiveSuggestionQuery<Extra>>()
     for (const caret of [carets].flat()) {
-      const activeQueries = getActiveSuggestionQueries(plainTextValue, caret, value)
-      if (activeQueries.length > 0) {
-        return activeQueries
+      for (const activeQuery of getActiveSuggestionQueries(plainTextValue, caret, value)) {
+        if (!byChild.has(activeQuery.childIndex)) {
+          byChild.set(activeQuery.childIndex, activeQuery)
+        }
       }
     }
-    return []
+    const activeQueries = [...byChild.values()]
+    activeQueries.sort((first, second) => first.childIndex - second.childIndex)
+    return activeQueries
   }
 
   const updateMentionsQueries = useEventCallback(
@@ -545,11 +552,11 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       : null
   )
 
-  // The hint applies while the caret is collapsed and still reads its query: the same range
-  // and text, read now at `carets` in `plainTextValue`. A value changed since, also only in
-  // line breaks the control doesn't show, may read another range there.
+  // The hint applies at a collapsed caret where its query ends, as the control shows it, while
+  // the text still reads that query there: the same range and text. A value changed since,
+  // also only in line breaks the control doesn't show, may read another range there.
   const canApplyInlineSuggestion = useEventCallback(
-    (plainTextValue: string, carets: readonly number[]): boolean => {
+    (snapshot: MentionValueSnapshot<Extra>, singleLine: boolean): boolean => {
       if (!argsRef.current.isInlineAutocomplete) {
         return false
       }
@@ -560,14 +567,20 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       }
 
       const { selectionStart, selectionEnd } = argsRef.current.stateRef.current
-      if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
+      const { queryInfo } = inlineSuggestion
+      if (
+        selectionStart === null ||
+        selectionStart !== selectionEnd ||
+        toControlOffset(snapshot.plainText, queryInfo.querySequenceEnd, singleLine) !==
+          selectionStart
+      ) {
         return false
       }
 
-      const { queryInfo } = inlineSuggestion
-      const current = readActiveQueries(plainTextValue, carets).find(
-        (activeQuery) => activeQuery.childIndex === queryInfo.childIndex
-      )?.queryInfo
+      const current = readActiveQueries(
+        snapshot.plainText,
+        getQueryCarets(snapshot, selectionStart, singleLine)
+      ).find((activeQuery) => activeQuery.childIndex === queryInfo.childIndex)?.queryInfo
       return (
         current?.querySequenceStart === queryInfo.querySequenceStart &&
         current.querySequenceEnd === queryInfo.querySequenceEnd &&
