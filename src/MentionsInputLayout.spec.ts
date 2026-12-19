@@ -1376,6 +1376,42 @@ describe('MentionsInputLayout', () => {
       expect(position?.top).toBeCloseTo((20 + 20 * 0.994 - 10) / 0.994, 6)
     })
 
+    it("measures a portaled list's position with the list's own zoom", () => {
+      const host = document.createElement('div')
+      const suggestions = document.createElement('div')
+      suggestions.style.setProperty('zoom', '0.8')
+      document.body.append(host)
+      host.append(suggestions)
+      const zooms: string[] = []
+      const append = host.append.bind(host)
+      vi.spyOn(host, 'append').mockImplementation((...nodes) => {
+        for (const node of nodes) {
+          const box = node instanceof HTMLElement ? node.firstElementChild : null
+          if (node instanceof HTMLElement && box instanceof HTMLElement) {
+            zooms.push(node.style.getPropertyValue('zoom'), box.style.getPropertyValue('zoom'))
+          }
+        }
+        append(...nodes)
+      })
+
+      try {
+        calculateSuggestionsPosition({
+          caretPosition: { left: 0, top: 0 },
+          suggestionsPlacement: 'below',
+          anchorMode: 'caret',
+          resolvedPortalHost: host,
+          suggestions,
+          highlighter: document.createElement('div'),
+          container: document.createElement('div'),
+        })
+      } finally {
+        host.remove()
+      }
+
+      // The probe is zoomed as the list is; the box measured inside it adds no zoom of its own.
+      expect(zooms).toEqual(['0.8', '1'])
+    })
+
     it('measures the caret line in screen pixels when placing a list above it', () => {
       const highlighter = document.createElement('div')
       const suggestions = document.createElement('div')

@@ -404,3 +404,64 @@ describe('MentionsInput browser caret and IME behavior', () => {
     }
   )
 })
+
+describe('MentionsInput browser line breaks the control holds otherwise', () => {
+  // The display transform adds a line break a textarea holds as `\n` and an input drops.
+  function LineBreakFixture({
+    singleLine,
+    onValue,
+  }: {
+    readonly singleLine: boolean
+    readonly onValue: (value: string) => void
+  }) {
+    const [value, setValue] = useState('@XYZ')
+    return (
+      <MentionsInput
+        aria-label="Composer"
+        singleLine={singleLine}
+        value={value}
+        onMentionsChange={(change) => {
+          onValue(change.value)
+          setValue(change.value)
+        }}
+      >
+        <Mention
+          trigger="@"
+          data={[{ id: 'ada', display: 'Ada' }]}
+          displayTransform={(_id, display) => `${display}\r\n`}
+        />
+      </MentionsInput>
+    )
+  }
+
+  it.each([
+    ['a textarea', false, 'Ada\n'],
+    ['an input', true, 'Ada'],
+  ] as const)(
+    'puts the caret after a picked mention whose display ends in a line break in %s, and types there',
+    async (_name, singleLine, shownMention) => {
+      const values: string[] = []
+      await renderBrowser(
+        <LineBreakFixture singleLine={singleLine} onValue={(value) => values.push(value)} />
+      )
+
+      const control = await page.getByRole('combobox', { name: 'Composer' }).findElement()
+      if (!(control instanceof HTMLTextAreaElement || control instanceof HTMLInputElement)) {
+        throw new TypeError('Expected MentionsInput to render a text control')
+      }
+      control.focus()
+      control.setSelectionRange(1, 1)
+      control.dispatchEvent(new Event('select', { bubbles: true }))
+      await expect.element(page.getByRole('option', { name: 'Ada' })).toBeVisible()
+      await userEvent.keyboard('{Enter}')
+
+      await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)XYZ')
+      expect(control.value).toBe(`${shownMention}XYZ`)
+      await expect.poll(() => control.selectionStart).toBe(shownMention.length)
+
+      await userEvent.keyboard('!')
+      await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)!XYZ')
+      await expect.poll(() => control.selectionStart).toBe(`${shownMention}!`.length)
+    }
+  )
+})
