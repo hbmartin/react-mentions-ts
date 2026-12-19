@@ -1,0 +1,153 @@
+import { createRef } from 'react'
+import { userEvent } from 'vitest/browser'
+import {
+  Mention,
+  MentionsInput,
+  createMarkupSerializer,
+  type MentionsInputHandle,
+  type MentionsInputChangeEvent,
+} from '../../src'
+import { renderBrowser } from './render'
+
+const people = [{ id: 7, display: 'Ada' }]
+const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)') }
+async function paint(count = 4) {
+  for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
+}
+async function select(start: number, end = start) {
+  const input = document.querySelector('textarea')!
+  input.focus()
+  input.setSelectionRange(start, end)
+  input.ownerDocument.dispatchEvent(new Event('selectionchange'))
+  await paint()
+  return input
+}
+
+it('keeps the original ID when a native insert follows a synchronous caret move', async () => {
+  const edits: MentionsInputChangeEvent[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue="@[Ada](7)!" onMentionsChange={(e) => edits.push(e)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(0, 3)
+  // A DOM range can change before the browser delivers selectionchange.
+  input.setSelectionRange(3, 3)
+  const inserted = document.execCommand('insertText', false, 'X')
+  await paint()
+  expect(inserted).toBe(true)
+  expect(input.value).toBe('AdaX!')
+  expect(edits).toHaveLength(1)
+  expect({ value: edits[0].value, removed: edits[0].removedAtomic.map((m) => m.id) }).toEqual({
+    value: '@[Ada](7)X!',
+    removed: [],
+  })
+})
+
+it('preserves two visible line breaks when deletion joins a free CR to a transformed LF', async () => {
+  const edits: MentionsInputChangeEvent[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue={'x\rZ@[Ada](7)'} onMentionsChange={(e) => edits.push(e)}>
+      <Mention data={people} definition={{ ...person, displayTransform: () => '\nAda' }} />
+    </MentionsInput>
+  )
+  const input = await select(3)
+  expect(input.value).toBe('x\nZ\nAda')
+  await userEvent.keyboard('{Backspace}')
+  await paint()
+  expect(edits).toHaveLength(1)
+  expect({ text: input.value, value: edits[0].value, removed: edits[0].removedAtomic }).toEqual({
+    text: 'x\n\nAda',
+    value: 'x\r\n@[Ada](7)',
+    removed: [],
+  })
+})
+
+it('keeps rich clipboard text for a mention recognized only in its original context', async () => {
+  const definition = {
+    kind: 'person',
+    serializer: {
+      ...person.serializer,
+      findAll: (value: string) =>
+        person.serializer.findAll(value).filter((match) => value[match.index - 1] === '!'),
+    },
+  }
+  await renderBrowser(
+    <MentionsInput defaultValue="!@[Ada](7)">
+      <Mention definition={definition} data={people} />
+    </MentionsInput>
+  )
+  const input = await select(1, 4)
+  const clipboardData = new DataTransfer()
+  input.dispatchEvent(
+    new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData })
+  )
+  const html = new DOMParser().parseFromString(clipboardData.getData('text/html'), 'text/html')
+  expect(clipboardData.getData('text/plain')).toBe('Ada')
+  expect(clipboardData.getData('text/react-mentions')).toBe('@[Ada](7)')
+  expect(html.body.textContent).toBe('Ada')
+})
+
+it('keeps the original ID if selectionchange already delivered the caret move', async () => {
+  const edits: MentionsInputChangeEvent[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue="@[Ada](7)!" onMentionsChange={(e) => edits.push(e)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  await select(0, 3)
+  await select(3)
+  expect(document.execCommand('insertText', false, 'X')).toBe(true)
+  await paint()
+  expect(edits.map((e) => e.value)).toEqual(['@[Ada](7)X!'])
+})
+
+it('keeps a hidden atom when deleting a displayed newline ending at its only visible point', async () => {
+  const edits: MentionsInputChangeEvent[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue={'x\r@[Hidden](7)\nZ'} onMentionsChange={(e) => edits.push(e)}>
+      <Mention definition={{ ...person, displayTransform: () => '' }} data={people} />
+    </MentionsInput>
+  )
+  const input = await select(2)
+  expect(input.value).toBe('x\nZ')
+  await userEvent.keyboard('{Backspace}')
+  await paint()
+  expect(edits).toHaveLength(1)
+  expect({ text: input.value, markup: edits[0].value, removed: edits[0].removedAtomic }).toEqual({
+    text: 'xZ',
+    markup: 'x@[Hidden](7)Z',
+    removed: [],
+  })
+})
+
+it('PBT-018 ignores the select echo when a keyless pick leaves the caret in place', async () => {
+  const ref = createRef<MentionsInputHandle>()
+  const edits: string[] = []
+  await renderBrowser(
+    <MentionsInput ref={ref} onMentionsChange={(e) => edits.push(e.value)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(0)
+  ref.current!.insertText('@Ad')
+  await paint()
+  await userEvent.keyboard('{Tab}')
+  await paint()
+  expect(input.selectionStart).toBe(3)
+  await userEvent.keyboard('{Enter}')
+  await paint()
+  expect(edits).toEqual(['@Ad', '@[Ada](7)', '@[Ada](7)\n'])
+})
+
+it('PBT-021 leaves the caret at the start of an atom deleted before trailing text', async () => {
+  await renderBrowser(
+    <MentionsInput defaultValue="ab @[Ada](7)xyz">
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(3)
+  await userEvent.keyboard('{Delete}')
+  await paint()
+  expect({ text: input.value, caret: input.selectionStart }).toEqual({ text: 'ab xyz', caret: 3 })
+})

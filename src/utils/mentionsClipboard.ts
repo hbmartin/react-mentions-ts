@@ -1,5 +1,5 @@
 import type { MentionChildConfig } from '../types'
-import iterateMentionsMarkup from './iterateMentionsMarkup'
+import { parse, type Document as MentionDocument } from '../engine/document'
 
 export const MENTIONS_MARKUP_HTML_ATTRIBUTE = 'data-react-mentions'
 
@@ -26,19 +26,23 @@ export const buildMentionsClipboardHtml = <
   markupValue: string,
   config: ReadonlyArray<MentionChildConfig<Extra>>
 ): string => {
+  return clipboardHtml(parse(markupValue, config), 0, markupValue.length)
+}
+
+export function clipboardHtml(doc: MentionDocument, start: number, end: number): string {
+  const markupValue = doc.value.slice(start, end)
   let contentHtml = ''
-
-  iterateMentionsMarkup(
-    markupValue,
-    config,
-    (_match, _index, _plainTextIndex, id, display) => {
-      contentHtml += `<strong data-mention-id="${escapeHtmlAttribute(id)}">${escapeHtml(display)}</strong>`
-    },
-    (text) => {
-      contentHtml += escapeHtml(text).replaceAll('\n', '<br>')
+  for (const span of doc.spans) {
+    const from = Math.max(start, span.stored.start)
+    const until = Math.min(end, span.stored.end)
+    if (from >= until) {
+      continue
     }
-  )
-
+    contentHtml +=
+      span.type === 'mention' && from === span.stored.start && until === span.stored.end
+        ? `<strong data-mention-id="${escapeHtmlAttribute(span.id)}">${escapeHtml(span.display)}</strong>`
+        : escapeHtml(doc.value.slice(from, until)).replaceAll(/\r\n?|\n/g, '<br>')
+  }
   return `<span ${MENTIONS_MARKUP_HTML_ATTRIBUTE}="${escapeHtmlAttribute(markupValue)}">${contentHtml}</span>`
 }
 

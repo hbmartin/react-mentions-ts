@@ -1,5 +1,4 @@
 import { useMemo, useRef, useLayoutEffect } from 'react'
-import type { PreparedMentionsInputChildren } from './MentionsInputChildren'
 import { prepareMentionsInputChildren } from './MentionsInputChildren'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import { deriveMentionValueSnapshot } from './MentionsInputDerived'
@@ -68,18 +67,6 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
     }
   }, [currentValue, currentSnapshot, preparedChildren.config])
 
-  const getPreparedChildren = useEventCallback(
-    (
-      nextChildren: MentionsInputProps<Extra>['children'] = children
-    ): PreparedMentionsInputChildren<Extra> => {
-      if (nextChildren === children) {
-        return preparedChildren
-      }
-
-      return prepareMentionsInputChildren<Extra>(nextChildren)
-    }
-  )
-
   const cacheSnapshot = useEventCallback(
     (
       nextValue: string,
@@ -97,34 +84,5 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
 
   const getCurrentConfig = useEventCallback(() => preparedChildren.config)
 
-  const getMentionChildren = useEventCallback(() => preparedChildren.mentionChildren)
-
-  const getCurrentSnapshot = useEventCallback(
-    (
-      nextValue: string = currentValue,
-      config: ReadonlyArray<PreparedMentionChildConfig<Extra>> = getCurrentConfig()
-    ): MentionValueSnapshot<Extra> => {
-      if (nextValue === currentValue && sameDefinitions(config, preparedChildren.config)) {
-        return currentSnapshot
-      }
-
-      const cachedSnapshot = snapshotCacheRef.current
-
-      if (cachedSnapshot?.value === nextValue && sameDefinitions(config, cachedSnapshot.config)) {
-        return cachedSnapshot.snapshot
-      }
-
-      return cacheSnapshot(nextValue, config, deriveMentionValueSnapshot<Extra>(nextValue, config))
-    }
-  )
-
-  return {
-    preparedChildren,
-    currentSnapshot,
-    getPreparedChildren,
-    getMentionChildren,
-    getCurrentConfig,
-    getCurrentSnapshot,
-    cacheSnapshot,
-  }
+  return { preparedChildren, currentSnapshot, getCurrentConfig, cacheSnapshot }
 }

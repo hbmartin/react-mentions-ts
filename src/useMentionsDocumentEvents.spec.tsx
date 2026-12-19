@@ -6,6 +6,7 @@ import type { InputElement } from './types'
 
 interface DocumentEventsHarnessProps {
   inputElementRef: React.RefObject<InputElement | null>
+  onBeforeInput: (event: Event) => void
   onCopy: (event: ClipboardEvent) => void
   onCut: (event: ClipboardEvent) => void
   onPaste: (event: ClipboardEvent) => void
@@ -21,6 +22,7 @@ describe('useMentionsDocumentEvents', () => {
   it('subscribes on the input owner document and cleans up listeners', () => {
     const input = document.createElement('textarea')
     const inputElementRef = { current: input }
+    const onBeforeInput = vi.fn()
     const onCopy = vi.fn()
     const onCut = vi.fn()
     const onPaste = vi.fn()
@@ -34,6 +36,7 @@ describe('useMentionsDocumentEvents', () => {
       root.render(
         <DocumentEventsHarness
           inputElementRef={inputElementRef}
+          onBeforeInput={onBeforeInput}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}
@@ -42,6 +45,7 @@ describe('useMentionsDocumentEvents', () => {
       )
     })
 
+    expect(addEventListenerSpy).toHaveBeenCalledWith('beforeinput', onBeforeInput, true)
     expect(addEventListenerSpy).toHaveBeenCalledWith('copy', onCopy)
     expect(addEventListenerSpy).toHaveBeenCalledWith('cut', onCut)
     expect(addEventListenerSpy).toHaveBeenCalledWith('paste', onPaste)
@@ -51,6 +55,7 @@ describe('useMentionsDocumentEvents', () => {
       root.unmount()
     })
 
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('beforeinput', onBeforeInput, true)
     expect(removeEventListenerSpy).toHaveBeenCalledWith('copy', onCopy)
     expect(removeEventListenerSpy).toHaveBeenCalledWith('cut', onCut)
     expect(removeEventListenerSpy).toHaveBeenCalledWith('paste', onPaste)
@@ -65,6 +70,7 @@ describe('useMentionsDocumentEvents', () => {
     const inputElementRef = { current: null }
     const container = originalDocument.createElement('div')
     const root = createRoot(container)
+    const onBeforeInput = vi.fn()
     const onCopy = vi.fn()
     const onCut = vi.fn()
     const onPaste = vi.fn()
@@ -77,6 +83,7 @@ describe('useMentionsDocumentEvents', () => {
         root.render(
           <DocumentEventsHarness
             inputElementRef={inputElementRef}
+            onBeforeInput={onBeforeInput}
             onCopy={onCopy}
             onCut={onCut}
             onPaste={onPaste}

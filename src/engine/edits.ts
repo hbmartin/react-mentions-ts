@@ -11,6 +11,8 @@ import {
   project,
   resolveRange,
   toPlain,
+  toStored,
+  validRange,
   toControl,
   type Control,
   type RangeAt,
@@ -87,16 +89,8 @@ export function inferReplacement(
   }
   const { start, end } = before.selection
   const caret = input.selectionAfter.end
-  // Prefer the selected occurrence, even when the same text appears on both sides.
-  const width = next.length - old.length + end - start
-  if (
-    width >= 0 &&
-    start + width === caret &&
-    next.startsWith(old.slice(0, start)) &&
-    next.slice(caret) === old.slice(end)
-  ) {
-    return { target: before.selection, text: next.slice(start, caret) }
-  }
+  // A stale selection can explain the new string by replacing a whole
+  // mention. Prefer a reconstruction that also explains the native data.
   const data = input.data
   if (
     data !== null &&
@@ -114,6 +108,15 @@ export function inferReplacement(
     ) {
       return { target: selection(from, until), text: data }
     }
+  }
+  const width = next.length - old.length + end - start
+  if (
+    width >= 0 &&
+    start + width === caret &&
+    next.startsWith(old.slice(0, start)) &&
+    next.slice(caret) === old.slice(end)
+  ) {
+    return { target: before.selection, text: next.slice(start, caret) }
   }
   // Limit the common prefix at the native caret. If a stale before selection
   // would expand through unrelated atoms, keep the smallest actual change.
@@ -136,7 +139,12 @@ export function inferReplacement(
   }
 }
 
-export function removedAtomic(before: Document, after: Document, splice: Splice): Occurrence[] {
+export function removedAtomic(
+  before: Document,
+  after: Document,
+  splice: Splice,
+  retained = 0
+): Occurrence[] {
   const { replaced, inserted } = splice
   const byStart = new Map<number, Occurrence>(
     after.occurrences.map((item) => [item.stored.start, item])
@@ -146,10 +154,15 @@ export function removedAtomic(before: Document, after: Document, splice: Splice)
       return false
     }
     const { start, end } = item.stored
+    let shift = start >= replaced.end ? inserted.end - replaced.end : 0
     if (start < replaced.end && end > replaced.start) {
-      return true
+      // The protected interval immediately precedes the LF and moves
+      // intact to the end of the insertion. Revalidate each occurrence.
+      if (start < replaced.end - 1 - retained || end > replaced.end - 1) {
+        return true
+      }
+      shift = inserted.end - (replaced.end - 1)
     }
-    const shift = start >= replaced.end ? inserted.end - replaced.end : 0
     const next = byStart.get(start + shift)
     return (
       next?.editing !== 'atomic' ||
@@ -192,23 +205,47 @@ function apply<Extra extends Record<string, unknown>>(
   ) {
     return { type: 'rejected', reason: 'invalid-range' }
   }
-  const guard =
-    !singleLine &&
-    doc.value[start - 1] === '\r' &&
-    (text.at(0) ?? doc.value[end]) === '\n' &&
-    (text.length > 0 || end > start) &&
-    doc.spans.some(
-      (span) => span.type === 'text' && span.stored.start < start && span.stored.end >= start
-    )
-  const insert = guard ? `\n${text}` : text
-  const value = doc.value.slice(0, start) + insert + doc.value.slice(end)
+  // A single displayed newline can contain hidden stored occurrences.
+  // Consume both free units, carrying the protected middle across the edit.
+  let tail = ''
+  let until = end
+  if (!singleLine && start < end && before.view.breaks.length > 0) {
+    const at = toPlain(doc, end, 'end')
+    if (doc.plainText[at - 1] === '\r' && doc.plainText[at] === '\n') {
+      const lineFeed = toStored(doc, at, 'end')
+      if (
+        lineFeed > end &&
+        doc.spans.some((span) => span.type === 'text' && span.stored.start === lineFeed)
+      ) {
+        tail = doc.value.slice(end, lineFeed)
+        until = (lineFeed + 1) as Stored
+      }
+    }
+  }
+
+  const prefix = doc.value.slice(0, start)
+  const suffix = tail + doc.value.slice(until)
+  const value = prefix + text + suffix
   const unchanged = value === doc.value
   if (unchanged && origin.type !== 'pick') {
     return { type: 'unchanged' }
   }
-  const next = unchanged ? doc : parse(value, before.config)
-  const inserted = { start, end: (start + insert.length) as Stored }
-  const splice = { replaced: target, inserted }
+  let next = unchanged ? doc : parse(value, before.config)
+  // Check the candidate display. An LF may come from an atomic label
+  // whose stored representation starts with a completely different byte.
+  const guard =
+    !unchanged &&
+    !singleLine &&
+    prefix.endsWith('\r') &&
+    next.plainText[toPlain(next, start, 'start')] === '\n' &&
+    next.spans.some(
+      (span) => span.type === 'text' && span.stored.start < start && span.stored.end >= start
+    )
+  if (guard) {
+    next = parse(`${prefix}\n${text}${suffix}`, before.config)
+  }
+  const inserted = { start, end: (start + Number(guard) + text.length + tail.length) as Stored }
+  const splice = { replaced: { start, end: until }, inserted }
   let cause: Cause
   if (origin.type === 'pick') {
     const { mention, expectedId, markup } = origin.insertion
@@ -240,7 +277,7 @@ function apply<Extra extends Record<string, unknown>>(
     view,
     splice,
     cause,
-    removedAtomic: removedAtomic(doc, next, splice),
+    removedAtomic: removedAtomic(doc, next, splice, tail.length),
     selection: native ?? selection(caret),
     restoreSelection: native === null,
     queries:
@@ -260,6 +297,7 @@ export function copy(before: Omit<Frame, 'config'>) {
   const extent = resolveRange(view, range, 'selection')
   return extent
     ? {
+        stored: extent.stored,
         text: view.text.slice(range.start, range.end),
         markup: view.doc.value.slice(extent.stored.start, extent.stored.end),
       }
@@ -270,6 +308,9 @@ export function edit<Extra extends Record<string, unknown>>(
   intent: Intent
 ): EditResult<Extra> {
   try {
+    if (intent.type === 'input' && !validRange(intent.selectionAfter, intent.textAfter)) {
+      return { type: 'rejected', reason: 'invalid-range' }
+    }
     if (intent.type === 'cut' && before.selection.start === before.selection.end) {
       return { type: 'unchanged' }
     }

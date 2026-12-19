@@ -20,10 +20,7 @@ import type {
 } from './types'
 import { getMentionsAndPlainText } from './utils'
 import { toControlText } from './utils/controlText'
-import {
-  buildMentionsClipboardHtml,
-  extractMentionsMarkupFromHtml,
-} from './utils/mentionsClipboard'
+import { clipboardHtml, extractMentionsMarkupFromHtml } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
@@ -201,7 +198,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     event.clipboardData.setData('text/react-mentions', fragment.markup)
     event.clipboardData.setData(
       'text/html',
-      buildMentionsClipboardHtml(fragment.markup, before.config)
+      clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
     )
     return true
   })
@@ -233,7 +230,21 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const handleCopy = useEventCallback((event: ClipboardEvent) => clipboard(event, 'copy'))
   const handleCut = useEventCallback((event: ClipboardEvent) => clipboard(event, 'cut'))
 
+  // Capture the pre-mutation control, not React's last selection event.
+  // A canceled beforeinput cannot carry a range across a target or value change.
+  const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
+  const capture = useEventCallback((event: Event) => {
+    const input = argsRef.current.inputElementRef.current
+    if (input && event.target === input) {
+      const before = frame()
+      captured.current =
+        before && before.view.text === input.value ? { input, before, event } : null
+    }
+  })
+
   const handleChange = useEventCallback((event: ChangeEvent<InputElement>): void => {
+    const snapshot = captured.current
+    captured.current = null
     const before = frame()
     if (!before) {
       return
@@ -241,8 +252,15 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const native = event.nativeEvent as NativeInputEvent
     const input = event.target
     const change = composition.resolveChange(native, input, input.value)
+    const range =
+      snapshot?.input === input &&
+      snapshot.before.view === before.view &&
+      !snapshot.event.defaultPrevented &&
+      !change.isCompositionInput
+        ? snapshot.before.selection
+        : selection(change.selectionStartBefore, change.selectionEndBefore)
     const result = edit(
-      { ...before, selection: selection(change.selectionStartBefore, change.selectionEndBefore) },
+      { ...before, selection: range },
       {
         type: 'input',
         textAfter: input.value,
@@ -394,6 +412,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   useMentionsDocumentEvents({
     inputElementRef: args.inputElementRef,
+    onBeforeInput: capture,
     onCopy: handleCopy,
     onCut: handleCut,
     onPaste: handlePaste,
