@@ -47,7 +47,7 @@ interface Choice {
 interface PickOrigin {
   type: 'pick'
   choice: Choice
-  childIndex: number
+  kind: string
   insertion: MentionInsertion
 }
 export type Cause = { type: Intent['type'] } | { type: 'pick'; choice: Choice; mention: Occurrence }
@@ -252,7 +252,7 @@ function apply<Extra extends Record<string, unknown>>(
     const base = start + Number(guard)
     const found = next.occurrences.find(
       (item) =>
-        item.childIndex === origin.childIndex &&
+        item.kind === origin.kind &&
         item.stored.start === base + mention.start &&
         item.stored.end === base + mention.end &&
         item.id === expectedId
@@ -352,7 +352,7 @@ export function accept<Extra extends Record<string, unknown>>(
   try {
     const insertion = child.serializer.insert(choice)
     const text = child.appendSpaceOnAdd === true ? `${insertion.markup} ` : insertion.markup
-    return apply(before, target, text, { type: 'pick', choice, childIndex, insertion })
+    return apply(before, target, text, { type: 'pick', choice, kind: query.kind, insertion })
   } catch (error) {
     return { type: 'rejected', reason: 'serializer', error }
   }

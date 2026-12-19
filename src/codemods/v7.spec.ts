@@ -41,3 +41,29 @@ it('moves a static format and transform into a reusable definition', () => {
   expect(output).toContain('displayTransform: label')
   expect(output).not.toContain('markup=')
 })
+
+it('reserves shorthand kinds when naming a duplicate pair during migration', () => {
+  const { output } = run(`import { Mention } from 'react-mentions-ts'
+    const input = <Box>
+      <Mention trigger="@" data={people}/>
+      <Mention trigger="@" data={teams}/>
+      <Mention trigger="@-1" data={rooms}/>
+    </Box>`)
+  // Without a definition the third child will be bound with kind "@-1".
+  // Derive each effective kind exactly as binding does for these literal props.
+  const children = Array.from(
+    output!.matchAll(/<Mention ([^>]+)\/>/g),
+    ([, props]) => /kind:\s*"([^"]+)"/.exec(props)?.[1] ?? /trigger="([^"]+)"/.exec(props)?.[1]
+  )
+  expect(children).toHaveLength(3)
+  expect(new Set(children).size).toBe(3)
+})
+
+it('keeps an existing explicit kind and both legacy writer suffixes', () => {
+  const { output } = run(`import { Mention } from 'react-mentions-ts'
+    const input = <Box><Mention /><Mention /><Mention definition={{kind: "@-1", serializer}} /></Box>`)
+  expect(output).toContain('kind: "@-2"')
+  expect(output).toContain('kind: "@-3"')
+  expect(output).toContain('createMarkupSerializer("@[__display__](__id__)|0")')
+  expect(output).toContain('createMarkupSerializer("@[__display__](__id__)|1")')
+})

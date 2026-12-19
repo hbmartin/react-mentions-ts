@@ -34,12 +34,19 @@ module.exports = function migrate(file, api, options = {}) {
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
     const element = path.node
-    if (attr(element, 'definition')) {
-      return
-    }
     const container = path.parent.parent.node
     const group = groups.get(container) ?? []
     groups.set(container, group)
+    const definition = attr(element, 'definition')
+    if (definition) {
+      const kind = literal(
+        expr(definition)?.properties?.find(
+          (property) => (property.key?.name ?? property.key?.value) === 'kind'
+        )?.value
+      )
+      group.push({ existing: true, kind })
+      return
+    }
     const triggerNode = expr(attr(element, 'trigger'))
     const trigger = triggerNode ? literal(triggerNode) : '@'
     const markup = expr(attr(element, 'markup'))
@@ -53,14 +60,19 @@ module.exports = function migrate(file, api, options = {}) {
         !markup)
     group.push({ element, trigger, base, markup, transform, uncertain })
   })
-  for (const group of groups.values()) {
+  for (const siblings of groups.values()) {
+    const group = siblings.filter((item) => !item.existing)
+    if (group.length === 0) continue
+    const reserved = new Set(siblings.map((item) => (item.existing ? item.kind : item.trigger)))
+    const existing = new Set(siblings.filter((item) => item.existing).map((item) => item.kind))
     if (
+      existing.has(undefined) ||
       group.some(
         ({ uncertain, base }) => uncertain || (base === undefined && !options.serializerExpressions)
       )
     ) {
       api.report(
-        'Review dynamic markup, trigger or spread at line ' +
+        'Review dynamic definition, markup, trigger or spread at line ' +
           group[0].element.loc.start.line +
           ' with its siblings'
       )
@@ -69,7 +81,8 @@ module.exports = function migrate(file, api, options = {}) {
     const counts = new Map()
     for (const item of group) {
       const { element, trigger, markup, transform, base } = item
-      const duplicate = group.filter((other) => other.trigger === trigger).length > 1
+      const duplicate =
+        existing.has(trigger) || group.filter((other) => other.trigger === trigger).length > 1
       const shared = base !== undefined && group.filter((other) => other.base === base).length > 1
       if (attr(element, 'onAdd') || attr(element, 'onRemove')) {
         api.report('Move child callbacks to onMentionsChange at line ' + element.loc.start.line)
@@ -84,8 +97,14 @@ module.exports = function migrate(file, api, options = {}) {
       ) {
         api.report('Review identical explicit templates at line ' + element.loc.start.line)
       }
-      const index = group.indexOf(item)
-      const kind = (trigger ?? 'mention') + (duplicate ? '-' + String(index + 1) : '')
+      let kind = trigger
+      if (duplicate || kind === undefined) {
+        let suffix = group.indexOf(item) + 1
+        do {
+          kind = (trigger ?? 'mention') + '-' + String(suffix++)
+        } while (reserved.has(kind))
+      }
+      reserved.add(kind)
       let serializer
       if (base !== undefined) {
         const number = counts.get(base) ?? 0

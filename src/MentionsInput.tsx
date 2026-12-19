@@ -127,8 +127,6 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     state,
     stateRef,
     setState,
-    value,
-    config,
     isInlineAutocomplete,
     hasInlineSuggestion,
     getHasInlineSuggestion: () => suggestionsQuery.getInlineSuggestionDetails() !== null,
@@ -337,17 +335,13 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       mentionChildren={mentionChildren}
       config={config}
       projection={projection}
-      value={props.value}
       singleLine={singleLine}
-      controlDropsLineBreaks={singleLineControl}
       selectionStart={controlRange?.start ?? null}
       selectionEnd={controlRange?.end ?? null}
       recomputeVersion={state.highlighterRecomputeVersion}
       onCaretPositionChange={caretLayout.handleCaretPositionChange}
       mentionSelectionMap={currentMentionSelectionMap}
-    >
-      {props.children}
-    </Highlighter>
+    />
   )
 
   const renderHiddenFormInput = (): ReactNode => {

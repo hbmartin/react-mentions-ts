@@ -29,7 +29,6 @@ import type {
   InputElement,
   MentionsInputProps,
   MentionsInputState,
-  PreparedMentionChildConfig,
 } from './types'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
@@ -53,8 +52,6 @@ interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   state: MentionsInputState<Extra>
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
-  value: string
-  config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
   getHasInlineSuggestion: () => boolean
@@ -96,7 +93,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const syncedInputAttributesRef = useRef<string | null>(null)
   const pendingHighlighterRecomputeRef = useRef(false)
   const queuedHighlighterRecomputeRef = useRef(false)
-  const previousCommitRef = useRef<ViewSyncCommit<Extra> | null>(null)
+  const previousCommitRef = useRef<ViewSyncCommit | null>(null)
 
   const cancelScheduledFrame = useEventCallback(
     (frameRef: React.RefObject<number | null>): void => {
@@ -541,12 +538,10 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   }, [args.state.highlighterRecomputeVersion, scheduleHighlighterRecompute])
 
   useLayoutEffect(() => {
-    const { props, state, value, config, isInlineAutocomplete, hasInlineSuggestion } =
-      argsRef.current
+    const { props, state, frame, isInlineAutocomplete, hasInlineSuggestion } = argsRef.current
     const previousCommit = previousCommitRef.current
-    const currentCommit: ViewSyncCommit<Extra> = {
-      value,
-      config: [...config],
+    const currentCommit: ViewSyncCommit = {
+      view: frame.view,
       autoResize: props.autoResize,
       singleLine: props.singleLine,
       anchorMode: props.anchorMode,
@@ -571,7 +566,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     previousCommitRef.current = currentCommit
   }, [
     argsRef,
-    args.config,
+    args.frame.view,
     args.hasInlineSuggestion,
     args.isInlineAutocomplete,
     args.props.anchorMode,
@@ -583,7 +578,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.state.selectionEnd,
     args.state.selectionStart,
     args.suggestionsLayoutKey,
-    args.value,
     placementContent,
     ensureGeneratedId,
     flushPendingViewSync,

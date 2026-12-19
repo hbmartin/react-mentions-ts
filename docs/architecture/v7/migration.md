@@ -14,7 +14,7 @@ Keep `defaultValue`, `name`, form reset, `inputComponent`, refs including `inser
 
 ### 1. Share one definition between the input and saved text
 
-The shorthand above implies kind `@` and template `@[__display__](__id__)`. Each unique literal trigger can supply its own default. For custom formats, transformed labels, regex triggers or multiple children with the same trigger, pass an explicit `definition` to each affected child. Require one distinct kind per child. A kind identifies a family of mentions, independent of JSX order and provider results.
+The shorthand above implies kind `@` and template `@[__display__](__id__)`. Each unique literal trigger can supply its own default. Use an explicit `definition` for custom formats, transformed labels and regex triggers. Each child needs a distinct kind. Children may share a literal trigger, with at most one using its shorthand kind. Give the others explicit kinds and distinguishable stored formats. A kind identifies a family of mentions, independent of JSX order and provider results.
 
 ```tsx
 const person = {

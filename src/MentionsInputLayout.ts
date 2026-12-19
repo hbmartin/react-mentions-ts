@@ -6,10 +6,8 @@ import type {
   InlineSuggestionPosition,
   InputElement,
   MentionsInputAnchorMode,
-  PreparedMentionChildConfig,
   SuggestionsPosition,
 } from './types'
-import { areMentionConfigsEqual } from './MentionsInputChildren'
 import { getInputStructuralStyle } from './structuralStyles'
 
 export interface MeasurementKey {
@@ -63,9 +61,8 @@ export interface MentionsDomRefs {
   suggestions: HTMLDivElement | null
 }
 
-export interface ViewSyncCommit<Extra extends Record<string, unknown> = Record<string, unknown>> {
-  value: string
-  config: PreparedMentionChildConfig<Extra>[]
+export interface ViewSyncCommit {
+  view: BoundFrame['view']
   autoResize: boolean | undefined
   singleLine: boolean | undefined
   anchorMode: MentionsInputAnchorMode | undefined
@@ -199,9 +196,9 @@ export const mergePendingViewSync = (
   recomputeHighlighter: current.recomputeHighlighter || next.recomputeHighlighter === true,
 })
 
-export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
-  previousCommit: ViewSyncCommit<Extra> | null,
-  currentCommit: ViewSyncCommit<Extra>
+export const getViewSyncDecision = (
+  previousCommit: ViewSyncCommit | null,
+  currentCommit: ViewSyncCommit
 ): ViewSyncDecision => {
   if (previousCommit === null) {
     return {
@@ -218,8 +215,6 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
   const selectionPositionsChanged =
     currentCommit.selectionStart !== previousCommit.selectionStart ||
     currentCommit.selectionEnd !== previousCommit.selectionEnd
-  const configChanged = !areMentionConfigsEqual(previousCommit.config, currentCommit.config)
-  const valueChanged = currentCommit.value !== previousCommit.value || configChanged
   const suggestionLayoutInputsChanged =
     previousCommit.anchorMode !== currentCommit.anchorMode ||
     previousCommit.suggestionsPlacement !== currentCommit.suggestionsPlacement ||
@@ -233,7 +228,7 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
   const flags: Partial<PendingViewSync> = {}
 
   if (
-    valueChanged ||
+    previousCommit.view !== currentCommit.view ||
     previousCommit.autoResize !== currentCommit.autoResize ||
     previousCommit.singleLine !== currentCommit.singleLine
   ) {

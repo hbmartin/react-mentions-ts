@@ -14,6 +14,7 @@ describe('#getMentionsAndPlainText', () => {
       serializer: createMarkupSerializer(userMarkup),
     },
     {
+      trigger: '#',
       markup: emailMarkup,
       displayTransform: defaultDisplayTransform,
       data: [],
@@ -32,14 +33,14 @@ describe('#getMentionsAndPlainText', () => {
       {
         id: 'johndoe',
         display: 'John Doe',
-        childIndex: 0,
+        kind: '@',
         stored: { start: 3 },
         plain: { start: 3 },
       },
       {
         id: 'joe@smoe.com',
         display: 'joe@smoe.com',
-        childIndex: 1,
+        kind: '#',
         stored: { start: 42 },
         plain: { start: 25 },
       },
@@ -61,14 +62,14 @@ describe('#getMentionsAndPlainText', () => {
       {
         id: 'johndoe',
         display: '<--johndoe-->',
-        childIndex: 0,
+        kind: '@',
         stored: { start: 3 },
         plain: { start: 3 },
       },
       {
         id: 'joe@smoe.com',
         display: '<--joe@smoe.com-->',
-        childIndex: 1,
+        kind: '#',
         stored: { start: 42 },
         plain: { start: 30 },
       },

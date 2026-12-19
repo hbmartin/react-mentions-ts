@@ -1,5 +1,5 @@
 import type { MentionChildConfig } from '../types'
-import iterateMentionsMarkup from '../utils/iterateMentionsMarkup'
+import iterateMentionsMarkup, { kindOf } from '../utils/iterateMentionsMarkup'
 
 declare const coordinate: unique symbol
 type Offset<Space extends string> = number & { readonly [coordinate]: Space }
@@ -16,7 +16,6 @@ interface Extent {
 }
 export interface Occurrence extends Extent {
   readonly type: 'mention'
-  readonly childIndex: number
   readonly kind: string
   readonly id: string
   readonly display: string
@@ -55,10 +54,9 @@ export function parse<Extra extends Record<string, unknown>>(
       const occurrence: Occurrence = {
         ...extent(index, markup, display),
         type: 'mention',
-        kind: child.definition?.kind ?? String(child.trigger ?? '@'),
+        kind: kindOf(child),
         id,
         display,
-        childIndex,
         editing,
       }
       spans.push(occurrence)

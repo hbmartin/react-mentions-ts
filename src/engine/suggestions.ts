@@ -1,3 +1,4 @@
+import { kindOf } from '../utils/iterateMentionsMarkup'
 import {
   resolveRange,
   toControl,
@@ -180,7 +181,7 @@ export function readQueries<Extra extends Fields>({
     } catch {
       continue
     }
-    const kind = rule.definition?.kind ?? String(rule.trigger)
+    const kind = kindOf(rule)
     const replace =
       inside?.kind === kind && inside.stored.start === extent.stored.start && end === caret
         ? inside.stored
