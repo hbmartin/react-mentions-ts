@@ -84,8 +84,10 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       }
   const value = props.value ?? ''
   const singleLine = props.singleLine ?? defaultMentionsInputProps.singleLine
-  const { preparedChildren, currentSnapshot, getCurrentConfig, cacheSnapshot } =
-    useMentionValueSnapshot<Extra>(props.children, props.value)
+  const { preparedChildren, currentSnapshot, cacheSnapshot } = useMentionValueSnapshot<Extra>(
+    props.children,
+    props.value
+  )
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
   const inputElementRef = useRef<InputElement | null>(null)
@@ -143,7 +145,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     stateRef,
     setState,
     inputElementRef: caretLayout.inputElementRef,
-    getCurrentConfig,
+    config,
     acceptRow: suggestionsQuery.acceptRow,
     cacheSnapshot,
     updateMentionsQueries: suggestionsQuery.updateMentionsQueries,

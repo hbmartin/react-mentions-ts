@@ -35,13 +35,9 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
   inputElementRef: React.RefObject<InputElement | null>
-  getCurrentConfig: () => ReadonlyArray<PreparedMentionChildConfig<Extra>>
+  config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
   acceptRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => EditResult<Extra>
-  cacheSnapshot: (
-    value: string,
-    config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
-    snapshot: MentionValueSnapshot<Extra>
-  ) => MentionValueSnapshot<Extra>
+  cacheSnapshot: (snapshot: MentionValueSnapshot<Extra>) => void
   updateMentionsQueries: (view: Projection, caret: number, reason: 'edit' | 'move') => void
   clearSuggestions: (extraPatch?: MentionsInputStatePatch<Extra>) => void
   requestHighlighterScrollSync: () => void
@@ -109,7 +105,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const { composition } = args
 
   const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
-    const { inputElementRef, props, projection, getCurrentConfig } = argsRef.current
+    const { inputElementRef, props, projection, config } = argsRef.current
     const input = inputElementRef.current
     if (
       !input ||
@@ -121,7 +117,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const proposed = command ? argsRef.current.nextCommand(input) : null
     return {
       view: proposed?.view ?? projection,
-      config: getCurrentConfig(),
+      config,
       selection:
         proposed?.selection ?? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
     }
@@ -130,7 +126,6 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const commit = useEventCallback(
     (before: Frame<Extra>, result: EditResult<Extra>, nativeEvent?: Event): boolean => {
       const {
-        getCurrentConfig,
         cacheSnapshot,
         inputElementRef,
         setState,
@@ -162,8 +157,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
       release()
       const isCurrent = argsRef.current.propose(result, input)
-      const config = getCurrentConfig()
-      cacheSnapshot(doc.value, config, doc)
+      cacheSnapshot(doc)
       if (cause.type === 'pick' || cause.type === 'insert-text') {
         inputElementRef.current?.focus()
       }
@@ -229,7 +223,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         commit(before, edit(before, { type: 'cut' }), event)
         return
       }
-      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.getCurrentConfig())
+      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.config)
       commit(before, edit(before, { type: 'paste', text }), event)
     }
   )
