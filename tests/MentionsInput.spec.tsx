@@ -125,12 +125,13 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       getMentionChildren,
       getCurrentConfig,
       isInlineAutocomplete,
+      // The harness renders a textarea.
+      isSingleLineControl: () => false,
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const inputElementRef = React.useRef<InputElement | null>(null)
-    // The harness renders a textarea.
     const canApplyInlineSuggestion = (): boolean =>
-      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot().plainText, false)
+      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot())
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
@@ -2161,15 +2162,45 @@ describe('MentionsInput', () => {
       expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\u1E04Z')
     })
 
-    it('leaves an inline hint alone where its query ends before the caret', async () => {
+    it('reads no inline query whose range ends before the caret', async () => {
+      const onMentionsChange = vi.fn()
+      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
+      render(
+        <ControlledInline initialValue="@a!" singleLine={false} onMentionsChange={onMentionsChange}>
+          <Mention trigger={/(@([a-z]+))!$/} data={provider} />
+        </ControlledInline>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, '@a!'.length)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+      expect(provider).not.toHaveBeenCalled()
+      expect(screen.queryByText('da')).toBeNull()
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(onMentionsChange).not.toHaveBeenCalled()
+    })
+
+    it('shows the inline hint of a trigger whose range ends at the caret, past one whose range ends before', async () => {
       const onMentionsChange = vi.fn()
       render(
-        <ControlledInline
-          initialValue="@a!"
-          singleLine={false}
-          trigger={/(@([a-z]+))!$/}
-          onMentionsChange={onMentionsChange}
-        />
+        <ControlledInline initialValue="@a!" singleLine={false} onMentionsChange={onMentionsChange}>
+          {[
+            <Mention
+              key="before"
+              trigger={/(@([a-z]+))!$/}
+              data={[{ id: 'amy', display: 'Amy' }]}
+            />,
+            <Mention
+              key="at"
+              trigger={/(@([a-z]+)!)$/}
+              data={[{ id: 'ada', display: 'Ada' }]}
+              markup="#[__display__](__id__)"
+            />,
+          ]}
+        </ControlledInline>
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
 
@@ -2177,6 +2208,90 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(screen.getByText('da')).toBeInTheDocument()
       })
+      expect(screen.queryByText('my')).toBeNull()
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('#[Ada](ada)')
+    })
+
+    it('shows the inline hint of a suggestion that completes the query, past one the query reads in full', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <ControlledInline initialValue={'@a\n'} onMentionsChange={onMentionsChange}>
+          {[
+            <Mention
+              key="line-break"
+              trigger={/(@([a-z]+))\n$/}
+              data={[{ id: 'a', display: 'a' }]}
+              markup="#[__display__](__id__)"
+            />,
+            <Mention key="plain" trigger="@" data={[{ id: 'ada', display: 'Ada' }]} />,
+          ]}
+        </ControlledInline>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+    })
+
+    it('cycles the inline hint with Escape among the suggestions that complete the query', async () => {
+      render(
+        <ControlledInline initialValue="@a" onMentionsChange={vi.fn()}>
+          <Mention
+            trigger="@"
+            data={[
+              { id: 'a', display: 'a' },
+              { id: 'ada', display: 'Ada' },
+              { id: 'amy', display: 'Amy' },
+            ]}
+          />
+        </ControlledInline>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Escape' })
+      await waitFor(() => {
+        expect(screen.getByText('my')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Escape' })
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+    })
+
+    it('leaves an inline hint alone once a new value puts its line break in a CRLF pair', async () => {
+      const onMentionsChange = vi.fn()
+      const valueRef: { current: ((value: string) => void) | null } = { current: null }
+      render(
+        <ControlledInline
+          initialValue={'@a\r'}
+          singleLine={false}
+          trigger={/(@([a-z]+)\r)$/}
+          valueRef={valueRef}
+          onMentionsChange={onMentionsChange}
+        />
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 3)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      // The textarea shows `@a\n` either way, and its caret is after the whole pair.
+      act(() => {
+        valueRef.current?.('@a\r\n')
+      })
+      expect(control.value).toBe('@a\n')
       fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
@@ -2220,6 +2335,85 @@ describe('MentionsInput', () => {
         fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
 
         expect(getLastMentionsChange(onMentionsChange).value).toBe(expected)
+      }
+    )
+
+    it('reads a query a trigger finds between line breaks an input hides', async () => {
+      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
+      render(
+        <MentionsInput value={'@a\n\nZ'} singleLine onMentionsChange={() => {}}>
+          <Mention trigger={beforeLineBreak} data={provider} />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(provider).toHaveBeenCalledWith('a', expect.anything())
+      })
+    })
+
+    // A trigger whose range takes in the line breaks it reads up to.
+    const throughLineBreaks = /(@([a-z]+)\n+)$/
+    // A trigger that reads up to any line breaks, which its range leaves out.
+    const upToLineBreaks = /(@([a-z]+))\n+$/
+
+    it('accepts a hint an edit read where its range takes in the line breaks an input hides', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <ControlledInline
+          initialValue={'@a\n\nZ'}
+          trigger={throughLineBreaks}
+          onMentionsChange={onMentionsChange}
+        />
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      // Delete before Z: the query reads past both line breaks left, and its range takes them in.
+      selectIn(control, 2)
+      typeAt(control, 2, '@a', 2)
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@a\n\n')
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)')
+    })
+
+    it.each([
+      ['a caret move', false],
+      ['an edit', true],
+    ])(
+      'accepts an inline hint read at %s once a new value drops a line break before it',
+      async (_name, deleteFirst) => {
+        const onMentionsChange = vi.fn()
+        const valueRef: { current: ((value: string) => void) | null } = { current: null }
+        render(
+          <ControlledInline
+            initialValue={'@a\n\nZ'}
+            trigger={upToLineBreaks}
+            valueRef={valueRef}
+            onMentionsChange={onMentionsChange}
+          />
+        )
+        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+        selectIn(control, 2)
+        if (deleteFirst) {
+          // Delete before Z reads the query after both line breaks left.
+          typeAt(control, 2, '@a', 2)
+        }
+        await waitFor(() => {
+          expect(screen.getByText('da')).toBeInTheDocument()
+        })
+        act(() => {
+          valueRef.current?.('@a\nZ')
+        })
+        expect(control.value).toBe('@aZ')
+        fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\nZ')
       }
     )
 

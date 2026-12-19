@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
+import { getQueryCarets } from './MentionsInputDerived'
+import type { MentionValueSnapshot } from './MentionsInputDerived'
 import {
   getDataProvider,
   getFocusedSuggestionEntryForMentionChildren,
   getInlineSuggestionDetailsForMentionChildren,
+  getInlineSuggestionsForMentionChildren,
   getSuggestionData,
   getSuggestionQueryStateEntries,
   getSuggestionsStatusContentForMentionChildren,
@@ -37,7 +40,7 @@ import {
   countSuggestions,
   getEndOfLastMention,
   getSubstringIndex,
-  mapPlainTextIndex,
+  mapPlainTextIndices,
 } from './utils'
 import { toControlOffset } from './utils/controlText'
 import { canSerializerStartAt } from './utils/serializerTraits'
@@ -52,6 +55,69 @@ interface ActiveSuggestionQuery<Extra extends Record<string, unknown>> {
   ignoreAccents: boolean
 }
 
+interface QueryReadOptions<Extra extends Record<string, unknown>> {
+  // The value the plain text reads; the current one by default.
+  value?: string
+  // The only child to read.
+  childIndex?: number
+  // Whether a query read counts; one it doesn't is read on at the next caret.
+  accepts?: (activeQuery: ActiveSuggestionQuery<Extra>) => boolean
+}
+
+// Where a caret in the plain text is in the value, and where the text a trigger reads up to it
+// starts: after the last mention.
+interface QueryReadPlace {
+  caret: number
+  position: number
+  substringStart: number
+}
+
+// A string trigger's pattern can't match text that ends in a line break.
+const readsPastLineBreaks = <Extra extends Record<string, unknown>>(
+  mentionChild: React.ReactElement<MentionComponentProps<Extra>>
+): boolean => mentionChild.props.trigger instanceof RegExp
+
+// The query a child's trigger reads at `place` in `plainTextValue`, or null where it reads
+// none, or where its mention couldn't start.
+const readChildQuery = <Extra extends Record<string, unknown>>(
+  plainTextValue: string,
+  value: string,
+  place: QueryReadPlace,
+  childIndex: number,
+  childConfig: PreparedMentionChildConfig<Extra>,
+  mentionChild: React.ReactElement<MentionComponentProps<Extra>>
+): ActiveSuggestionQuery<Extra> | null => {
+  const { caret, position, substringStart } = place
+  const substring = plainTextValue.slice(substringStart, caret)
+  const { regex, ignoreAccents } = childConfig.query
+  const match = substring.match(regex)
+  const replacementRange = match?.[1]
+  const query = match?.[2]
+  if (typeof replacementRange !== 'string' || typeof query !== 'string') {
+    return null
+  }
+
+  const querySequenceStart = substringStart + substring.indexOf(replacementRange, match?.index ?? 0)
+  // Since the last mention, plain text and value line up one to one. A pick where this
+  // child's mention can't start (`#[Topic](42)@al` for plain text) wouldn't read back.
+  const startInValue = position - (caret - querySequenceStart)
+  if (!canSerializerStartAt(childConfig.serializer, value, startInValue)) {
+    return null
+  }
+  return {
+    childIndex,
+    caret,
+    queryInfo: {
+      childIndex,
+      query,
+      querySequenceStart,
+      querySequenceEnd: querySequenceStart + replacementRange.length,
+    },
+    mentionChild,
+    ignoreAccents,
+  }
+}
+
 interface UseSuggestionsQueryArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
   state: MentionsInputState<Extra>
@@ -61,6 +127,8 @@ interface UseSuggestionsQueryArgs<Extra extends Record<string, unknown>> {
   getMentionChildren: () => React.ReactElement<MentionComponentProps<Extra>>[]
   getCurrentConfig: () => PreparedConfig<Extra>
   isInlineAutocomplete: boolean
+  // Whether the mounted control drops line breaks.
+  isSingleLineControl: () => boolean
 }
 
 type PreparedConfig<Extra extends Record<string, unknown>> = ReadonlyArray<
@@ -141,66 +209,79 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   )
 
+  // Each child's query read at the first of `carets` where it reads one `accepts` takes:
+  // places in the plain text the control shows as one caret, in order, with only line breaks it
+  // doesn't show between them. The value is mapped once for all of them, and where the last
+  // mention ends is read again only past a mention between them. A string trigger reads at the
+  // first only, as it can't read past a line break.
   const getActiveSuggestionQueries = useEventCallback(
     (
       plainTextValue: string,
-      caretPosition: number,
-      value: string = argsRef.current.props.value ?? ''
+      carets: number | readonly number[],
+      {
+        value = argsRef.current.props.value ?? '',
+        childIndex: onlyChild,
+        accepts,
+      }: QueryReadOptions<Extra> = {}
     ): ActiveSuggestionQuery<Extra>[] => {
       const mentionChildren = argsRef.current.getMentionChildren()
       const config = argsRef.current.getCurrentConfig()
-      const positionInValue = mapPlainTextIndex(value, config, caretPosition, 'NULL')
-
-      if (positionInValue === null || positionInValue === undefined) {
-        return []
-      }
-
-      const substringStartIndex = getEndOfLastMention(
-        value.slice(0, Math.max(0, positionInValue)),
-        config
+      const caretList = [carets].flat()
+      const positions = mapPlainTextIndices(
+        value,
+        config,
+        caretList.map((caret) => ({ indexInPlainText: caret, inMarkupCorrection: 'NULL' }))
       )
-      const substring = plainTextValue.slice(substringStartIndex, caretPosition)
+      const found = new Map<number, ActiveSuggestionQuery<Extra>>()
+      let previous: QueryReadPlace | undefined
 
-      const activeQueries: ActiveSuggestionQuery<Extra>[] = []
-
-      for (const [childIndex, childConfig] of config.entries()) {
-        const mentionChild = mentionChildren[childIndex]
-        const { regex, ignoreAccents } = childConfig.query
-        const match = substring.match(regex)
-
-        if (match === null) {
+      for (const [caretIndex, caret] of caretList.entries()) {
+        const position = positions[caretIndex]
+        if (position === null || position === undefined) {
           continue
         }
-        const replacementRange = match[1]
-        const query = match[2]
-
-        if (typeof replacementRange !== 'string' || typeof query !== 'string') {
-          continue
+        const isFirst = previous === undefined
+        const place: QueryReadPlace = {
+          caret,
+          position,
+          substringStart:
+            previous !== undefined && position - previous.position === caret - previous.caret
+              ? previous.substringStart
+              : getEndOfLastMention(value.slice(0, Math.max(0, position)), config),
         }
+        previous = place
 
-        const matchIndex = match.index ?? 0
-        const querySequenceStart =
-          substringStartIndex + substring.indexOf(replacementRange, matchIndex)
-        // Since the last mention, plain text and value line up one to one. A pick where this
-        // child's mention can't start (`#[Topic](42)@al` for plain text) wouldn't read back.
-        const startInValue = positionInValue - (caretPosition - querySequenceStart)
-        if (!canSerializerStartAt(childConfig.serializer, value, startInValue)) {
-          continue
-        }
-        activeQueries.push({
-          childIndex,
-          caret: caretPosition,
-          queryInfo: {
+        let readsOn = false
+        for (const [childIndex, childConfig] of config.entries()) {
+          const mentionChild = mentionChildren[childIndex]
+          if (
+            found.has(childIndex) ||
+            (onlyChild !== undefined && childIndex !== onlyChild) ||
+            (!isFirst && !readsPastLineBreaks(mentionChild))
+          ) {
+            continue
+          }
+          const activeQuery = readChildQuery(
+            plainTextValue,
+            value,
+            place,
             childIndex,
-            query,
-            querySequenceStart,
-            querySequenceEnd: querySequenceStart + replacementRange.length,
-          },
-          mentionChild,
-          ignoreAccents,
-        })
+            childConfig,
+            mentionChild
+          )
+          if (activeQuery !== null && (accepts?.(activeQuery) ?? true)) {
+            found.set(childIndex, activeQuery)
+          } else {
+            readsOn ||= readsPastLineBreaks(mentionChild)
+          }
+        }
+        if (!readsOn) {
+          break
+        }
       }
 
+      const activeQueries = [...found.values()]
+      activeQueries.sort((first, second) => first.childIndex - second.childIndex)
       return activeQueries
     }
   )
@@ -415,29 +496,18 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   )
 
-  // Each child's query read at the first of `carets` where it reads: places in the plain text
-  // the control shows as one caret, which each trigger reads up to its own way.
-  const readActiveQueries = (
-    plainTextValue: string,
-    carets: number | readonly number[],
-    value?: string
-  ): ActiveSuggestionQuery<Extra>[] => {
-    const byChild = new Map<number, ActiveSuggestionQuery<Extra>>()
-    for (const caret of [carets].flat()) {
-      for (const activeQuery of getActiveSuggestionQueries(plainTextValue, caret, value)) {
-        if (!byChild.has(activeQuery.childIndex)) {
-          byChild.set(activeQuery.childIndex, activeQuery)
-        }
-      }
-    }
-    const activeQueries = [...byChild.values()]
-    activeQueries.sort((first, second) => first.childIndex - second.childIndex)
-    return activeQueries
-  }
-
+  // An inline hint completes a query only where its range ends at the caret the control shows.
   const updateMentionsQueries = useEventCallback(
     (plainTextValue: string, carets: number | readonly number[], value?: string): void => {
-      const activeQueries = readActiveQueries(plainTextValue, carets, value)
+      const singleLine = argsRef.current.isSingleLineControl()
+      const activeQueries = getActiveSuggestionQueries(plainTextValue, carets, {
+        value,
+        accepts: argsRef.current.isInlineAutocomplete
+          ? ({ caret, queryInfo }) =>
+              toControlOffset(plainTextValue, queryInfo.querySequenceEnd, singleLine) ===
+              toControlOffset(plainTextValue, caret, singleLine)
+          : undefined,
+      })
       queryCaretsRef.current = new Map(
         activeQueries.map(({ childIndex, caret }) => [childIndex, caret])
       )
@@ -521,8 +591,15 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   })
 
+  // Inline, the focus moves among the hints the suggestions show.
   const shiftFocus = useEventCallback((delta: number): void => {
-    const suggestionsCount = countSuggestions(argsRef.current.stateRef.current.suggestions)
+    const { suggestions } = argsRef.current.stateRef.current
+    const suggestionsCount = argsRef.current.isInlineAutocomplete
+      ? getInlineSuggestionsForMentionChildren<Extra>(
+          argsRef.current.getMentionChildren(),
+          suggestions
+        ).length
+      : countSuggestions(suggestions)
 
     if (suggestionsCount === 0) {
       return
@@ -541,14 +618,6 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     })
   })
 
-  const getFocusedSuggestionEntry = useEventCallback(() =>
-    getFocusedSuggestionEntryForMentionChildren<Extra>(
-      argsRef.current.getMentionChildren(),
-      argsRef.current.stateRef.current.suggestions,
-      argsRef.current.stateRef.current.focusIndex
-    )
-  )
-
   const getInlineSuggestionDetails = useEventCallback((): InlineSuggestionDetails<Extra> | null =>
     argsRef.current.isInlineAutocomplete
       ? getInlineSuggestionDetailsForMentionChildren<Extra>(
@@ -559,12 +628,24 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       : null
   )
 
+  // The suggestion an inline hint shows, or else the focused one in the list.
+  const getFocusedSuggestionEntry = useEventCallback(() => {
+    const inlineSuggestion = getInlineSuggestionDetails()
+    return inlineSuggestion === null
+      ? getFocusedSuggestionEntryForMentionChildren<Extra>(
+          argsRef.current.getMentionChildren(),
+          argsRef.current.stateRef.current.suggestions,
+          argsRef.current.stateRef.current.focusIndex
+        )
+      : { result: inlineSuggestion.suggestion, queryInfo: inlineSuggestion.queryInfo }
+  })
+
   // The hint applies at a collapsed caret where its query ends, as the control shows it, while
-  // the text still reads that query at the place it was read, shown at that caret: the same
-  // range and text. A value changed since, also only in line breaks the control doesn't show,
-  // may read another range there.
+  // the text still reads that query, the same range and text, at a place the caret shows:
+  // where it was read, then any. A value changed since, also only in line breaks the control
+  // doesn't show, may read another range, or none, there.
   const canApplyInlineSuggestion = useEventCallback(
-    (plainTextValue: string, singleLine: boolean): boolean => {
+    (snapshot: MentionValueSnapshot<Extra>): boolean => {
       if (!argsRef.current.isInlineAutocomplete) {
         return false
       }
@@ -576,24 +657,29 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
 
       const { selectionStart, selectionEnd } = argsRef.current.stateRef.current
       const { queryInfo } = inlineSuggestion
-      const caret = queryCaretsRef.current.get(queryInfo.childIndex)
+      const { plainText } = snapshot
+      const singleLine = argsRef.current.isSingleLineControl()
       if (
-        caret === undefined ||
         selectionStart === null ||
         selectionStart !== selectionEnd ||
-        toControlOffset(plainTextValue, caret, singleLine) !== selectionStart ||
-        toControlOffset(plainTextValue, queryInfo.querySequenceEnd, singleLine) !== selectionStart
+        toControlOffset(plainText, queryInfo.querySequenceEnd, singleLine) !== selectionStart
       ) {
         return false
       }
 
-      const current = getActiveSuggestionQueries(plainTextValue, caret).find(
-        (activeQuery) => activeQuery.childIndex === queryInfo.childIndex
-      )?.queryInfo
+      const carets = getQueryCarets(snapshot, selectionStart, singleLine)
+      const readCaret = queryCaretsRef.current.get(queryInfo.childIndex)
+      const readsHintAt = (places: readonly number[]): boolean =>
+        getActiveSuggestionQueries(plainText, places, {
+          childIndex: queryInfo.childIndex,
+          accepts: ({ queryInfo: current }) =>
+            current.querySequenceStart === queryInfo.querySequenceStart &&
+            current.querySequenceEnd === queryInfo.querySequenceEnd &&
+            current.query === queryInfo.query,
+        }).length > 0
       return (
-        current?.querySequenceStart === queryInfo.querySequenceStart &&
-        current.querySequenceEnd === queryInfo.querySequenceEnd &&
-        current.query === queryInfo.query
+        (readCaret !== undefined && carets.includes(readCaret) && readsHintAt([readCaret])) ||
+        readsHintAt(carets)
       )
     }
   )

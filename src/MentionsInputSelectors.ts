@@ -312,21 +312,10 @@ export const getInlineSuggestionRemainder = (
   return displayValue
 }
 
-export const getInlineSuggestionDetailsForMentionChildren = <Extra extends Record<string, unknown>>(
+const toInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
   mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>,
-  focusIndex: number
+  { queryInfo, result }: FlattenedSuggestion<Extra>
 ): InlineSuggestionDetails<Extra> | null => {
-  const entry = getFocusedSuggestionEntryForMentionChildren(
-    mentionChildren,
-    suggestions,
-    focusIndex
-  )
-  if (!entry) {
-    return null
-  }
-
-  const { queryInfo, result } = entry
   const mentionChild = getMentionChildFromArray<Extra>(mentionChildren, queryInfo.childIndex)
   if (!mentionChild) {
     return null
@@ -360,6 +349,26 @@ export const getInlineSuggestionDetailsForMentionChildren = <Extra extends Recor
     suggestion: result,
     announcement: announcement.length > 0 ? announcement : displayValue,
   }
+}
+
+/** The inline hints the suggestions show, in order: those that complete their query. */
+export const getInlineSuggestionsForMentionChildren = <Extra extends Record<string, unknown>>(
+  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
+  suggestions: SuggestionsMap<Extra>
+): InlineSuggestionDetails<Extra>[] =>
+  getFlattenedSuggestionsForMentionChildren(mentionChildren, suggestions).flatMap((entry) => {
+    const details = toInlineSuggestionDetails(mentionChildren, entry)
+    return details === null ? [] : [details]
+  })
+
+/** The inline hint at the focus, which moves among the hints the suggestions show. */
+export const getInlineSuggestionDetailsForMentionChildren = <Extra extends Record<string, unknown>>(
+  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
+  suggestions: SuggestionsMap<Extra>,
+  focusIndex: number
+): InlineSuggestionDetails<Extra> | null => {
+  const hints = getInlineSuggestionsForMentionChildren(mentionChildren, suggestions)
+  return hints.at(focusIndex) ?? hints.at(0) ?? null
 }
 
 export const getInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
