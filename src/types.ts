@@ -336,13 +336,10 @@ export interface MentionsInputProps<
 }
 
 export interface MentionsInputState<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
+  _Extra extends Record<string, unknown> = Record<string, unknown>,
 > {
-  focusIndex: number
   selectionStart: number | null
   selectionEnd: number | null
-  suggestions: SuggestionsMap<Extra>
-  queryStates: SuggestionQueryStateMap<Extra>
   caretPosition: CaretCoordinates | null
   suggestionsPosition: SuggestionsPosition
   inlineSuggestionPosition: InlineSuggestionPosition | null

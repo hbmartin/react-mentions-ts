@@ -32,8 +32,8 @@ function Editor({
   )
 }
 
-// Replays of PBT-016, 019 and 022 from #317. Remove fails as each invariant lands.
-it.fails('never applies a delivered row to an unrelated controlled value', async () => {
+// Replays of PBT-016, 019 and 022 from #317.
+it('never applies a delivered row to an unrelated controlled value', async () => {
   const owner: { set?: (value: string) => void } = {}
   await renderBrowser(<Editor owner={owner} />)
   await userEvent.type(input(), '@Al')
@@ -60,7 +60,7 @@ it('refreshes the active query after a multiline paste', async () => {
   expect(stored()).toBe('@c\nd\n')
 })
 
-it.fails('dismisses the first pending page even if the provider ignores abort', async () => {
+it('dismisses the first pending page even if the provider ignores abort', async () => {
   let resolve!: (data: typeof people) => void
   const promise = new Promise<typeof people>((done) => {
     resolve = done

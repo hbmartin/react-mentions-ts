@@ -67,6 +67,39 @@ const flushMicrotasks = async (): Promise<void> => {
 }
 
 describe('MentionsInput performance', () => {
+  it.each([0, 40])(
+    'reads each ordinary candidate once with %i preceding mentions',
+    async (count) => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)')
+      const reads = vi.spyOn(serializer, 'findAll')
+      const definition = { kind: 'person', serializer }
+      const preceding = '@[Ada](ada) '.repeat(count)
+      function Composer() {
+        const [value, setValue] = useState(preceding + '@')
+        return (
+          <MentionsInput value={value} onMentionsChange={(event) => setValue(event.value)}>
+            <Mention definition={definition} data={mentionData} />
+          </MentionsInput>
+        )
+      }
+      render(<Composer />)
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      focusControlAt(control, control.value.length)
+      await flushMicrotasks()
+      reads.mockClear()
+      fireEvent.change(control, { target: { value: control.value + 'a' } })
+      await flushMicrotasks()
+      expect(screen.getAllByRole('option')[0]).toHaveTextContent('Alice')
+      expect(reads.mock.calls).toEqual([[preceding + '@a']])
+      reads.mockClear()
+      focusControlAt(control, control.value.length - 1)
+      focusControlAt(control, control.value.length)
+      await flushMicrotasks()
+      expect(reads).not.toHaveBeenCalled()
+      fireEvent.keyDown(control, { key: 'Enter' })
+      expect(reads.mock.calls).toEqual([[preceding + '@[Alice](alice)']])
+    }
+  )
   it('reports controlled keystroke work counts', async () => {
     const getPlainTextSpy = vi.spyOn(utils, 'getPlainText')
     const deriveSnapshotSpy = vi.spyOn(mentionsInputDerived, 'deriveMentionValueSnapshot')
@@ -397,14 +430,12 @@ describe('MentionsInput performance', () => {
 
   it('reports long-document caret mapping counts', async () => {
     const deriveSnapshotSpy = vi.spyOn(mentionsInputDerived, 'deriveMentionValueSnapshot')
-    const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
 
     render(<ControlledMentionsInput initialValue={longDocumentMarkupValue} />)
 
     const combobox = screen.getByRole('combobox')
 
     deriveSnapshotSpy.mockClear()
-    mapPlainTextIndexSpy.mockClear()
 
     focusControlAt(combobox, longDocumentPlainTextValue.length)
     fireEvent.change(combobox, {
@@ -418,19 +449,16 @@ describe('MentionsInput performance', () => {
     })
 
     const metrics = {
-      mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length,
       deriveMentionValueSnapshotCalls: deriveSnapshotSpy.mock.calls.length,
     }
     emitPerformanceMetric('long-document-caret-mapping', metrics)
 
-    expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(12)
     expect(metrics.deriveMentionValueSnapshotCalls).toBeLessThanOrEqual(1)
   })
 
   it('reports paste replacement helper counts over mentions', async () => {
     const applyPasteSpy = vi.spyOn(mentionsInputEditing, 'edit')
     const getPlainTextSpy = vi.spyOn(utils, 'getPlainText')
-    const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
     const onMentionsChange = vi.fn()
 
     render(
@@ -443,7 +471,6 @@ describe('MentionsInput performance', () => {
 
     applyPasteSpy.mockClear()
     getPlainTextSpy.mockClear()
-    mapPlainTextIndexSpy.mockClear()
 
     fireEvent.focus(combobox)
     combobox.setSelectionRange(0, 'Alice'.length)
@@ -464,26 +491,22 @@ describe('MentionsInput performance', () => {
 
     const metrics = {
       editCalls: applyPasteSpy.mock.calls.length,
-      mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length,
       getPlainTextCalls: getPlainTextSpy.mock.calls.length,
     }
     emitPerformanceMetric('paste-replace-mention', metrics)
 
     expect(metrics.editCalls).toBe(1)
-    expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(10)
     expect(metrics.getPlainTextCalls).toBeLessThanOrEqual(1)
   })
 
   it('reports delete-path helper counts around mentions', async () => {
     const applyInputChangeSpy = vi.spyOn(mentionsInputEditing, 'edit')
-    const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
 
     render(<ControlledMentionsInput initialValue="@[Alice](alice)!" />)
 
     const combobox = screen.getByRole('combobox')
 
     applyInputChangeSpy.mockClear()
-    mapPlainTextIndexSpy.mockClear()
 
     focusControlAt(combobox, 'Alice'.length)
     fireEvent.change(combobox, {
@@ -500,18 +523,13 @@ describe('MentionsInput performance', () => {
 
     const metrics = {
       editCalls: applyInputChangeSpy.mock.calls.length,
-      mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length,
     }
     emitPerformanceMetric('delete-around-mention', metrics)
 
     expect(metrics.editCalls).toBe(1)
-    expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(12)
   })
 
   it('reports query reads across a run of line breaks an input hides', async () => {
-    const mapPlainTextIndicesSpy = vi.spyOn(utils, 'mapPlainTextIndices')
-    const getEndOfLastMentionSpy = vi.spyOn(utils, 'getEndOfLastMention')
-
     // A caret before `count` line breaks the input hides, after a mention: an ordinary `@`
     // trigger, and one that reads up to a line break, which matches between two of them.
     const readRun = async (count: number) => {
@@ -528,19 +546,14 @@ describe('MentionsInput performance', () => {
       const combobox = screen.getByRole<HTMLInputElement>('combobox')
       fireEvent.focus(combobox)
       findAllSpy.mockClear()
-      mapPlainTextIndicesSpy.mockClear()
-      getEndOfLastMentionSpy.mockClear()
       combobox.setSelectionRange('Bob @a'.length, 'Bob @a'.length)
       fireEvent.select(combobox)
 
       const counts = {
         serializerFindAllCalls: findAllSpy.mock.calls.length,
-        mapPlainTextIndicesCalls: mapPlainTextIndicesSpy.mock.calls.length,
-        getEndOfLastMentionCalls: getEndOfLastMentionSpy.mock.calls.length,
       }
-      await waitFor(() => {
-        expect(provider).toHaveBeenCalledWith('a', expect.anything())
-      })
+      await flushMicrotasks()
+      expect(provider).not.toHaveBeenCalled()
       unmount()
       return counts
     }
@@ -549,9 +562,9 @@ describe('MentionsInput performance', () => {
     const metrics = await readRun(200)
     emitPerformanceMetric('hidden-line-break-run-query', metrics)
 
-    // The value is read once for every place the run shows at the caret.
+    // No additional reads are necessary for caret movement.
     expect(metrics).toEqual(short)
-    expect(metrics.serializerFindAllCalls).toBeLessThanOrEqual(4)
+    expect(metrics.serializerFindAllCalls).toBe(0)
   })
 
   it('reports multiple-trigger query routing counts', async () => {

@@ -1,0 +1,325 @@
+import {
+  resolveRange,
+  toControl,
+  type Control,
+  type Projection,
+  type RangeAt,
+  type Stored,
+} from './document'
+import type {
+  MentionPageCursor,
+  NormalizedMentionDataPage,
+  PreparedMentionChildConfig,
+  QueryInfo,
+  SuggestionDataItem,
+} from '../types'
+
+type Fields = Record<string, unknown>
+type Rule<Extra extends Fields> = PreparedMentionChildConfig<Extra>
+export interface Context<Extra extends Fields> {
+  view: Projection
+  config: readonly Rule<Extra>[]
+  caret: Control
+  inline: boolean
+}
+export interface Query extends QueryInfo {
+  kind: string
+  replace: RangeAt<Stored>
+}
+export type Request =
+  | { type: 'first'; query: Query }
+  | { type: 'page'; query: Query; cursor: MentionPageCursor }
+type Phase =
+  | { status: 'loading'; request: Request & { type: 'first' } }
+  | { status: 'failed'; error: unknown }
+  | { status: 'ready'; next: MentionPageCursor | null }
+  | { status: 'paging'; request: Request & { type: 'page' } }
+  | { status: 'page-failed'; error: unknown; cursor: MentionPageCursor }
+interface Session<Extra extends Fields> {
+  query: Query
+  items: SuggestionDataItem<Extra>[]
+  phase: Phase
+}
+export interface RowKey {
+  kind: string
+  id: string | number
+}
+export type Suggestions<Extra extends Fields> = {
+  context: Context<Extra>
+  sessions: ReadonlyMap<string, Session<Extra>>
+  focus: RowKey | null
+} | null
+export type Action<Extra extends Fields> =
+  | { type: 'observe'; context: Context<Extra>; reason: 'edit' | 'move' | 'external' }
+  | { type: 'close' }
+  | { type: 'focus'; key: RowKey }
+  | { type: 'more'; kind: string }
+  | { type: 'resolved'; request: Request; page: NormalizedMentionDataPage<Extra> }
+  | { type: 'failed'; request: Request; error: unknown }
+interface Effect {
+  type: 'start' | 'cancel'
+  request: Request
+}
+
+export function contextAt<Extra extends Fields>(
+  view: Projection,
+  config: readonly Rule<Extra>[],
+  caret: number,
+  inline: boolean
+): Context<Extra> {
+  const point = caret as Control
+  const location = resolveRange(view, { start: point, end: point }, 'selection')
+  const inside =
+    inline &&
+    location !== null &&
+    view.doc.occurrences.some(
+      (item) =>
+        item.editing === 'text' &&
+        item.plain.start < location.plain.start &&
+        location.plain.end < item.plain.end
+    )
+  return { view, config, caret: point, inline: inline && !inside }
+}
+
+function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
+  return (
+    left.data === right.data &&
+    left.debounceMs === right.debounceMs &&
+    left.maxSuggestions === right.maxSuggestions &&
+    left.appendSpaceOnAdd === right.appendSpaceOnAdd &&
+    left.query.regex.source === right.query.regex.source &&
+    left.query.regex.flags === right.query.regex.flags &&
+    left.definition?.kind === right.definition?.kind &&
+    left.serializer.id === right.serializer.id &&
+    left.displayTransform === right.displayTransform &&
+    left.definition?.serializer === right.definition?.serializer
+  )
+}
+export function matches<Extra extends Fields>(
+  current: Context<Extra>,
+  previous: Context<Extra>
+): boolean {
+  return (
+    current.view.doc === previous.view.doc &&
+    current.view.singleLine === previous.view.singleLine &&
+    current.caret === previous.caret &&
+    current.inline === previous.inline &&
+    (current.config === previous.config ||
+      (current.config.length === previous.config.length &&
+        current.config.every((rule, index) => sameRule(rule, previous.config[index]))))
+  )
+}
+
+export function readQueries<Extra extends Fields>({
+  view,
+  config,
+  caret,
+  inline,
+}: Context<Extra>): Query[] {
+  const { doc } = view
+  const location = resolveRange(view, { start: caret, end: caret }, 'selection')
+  if (!location) {
+    return []
+  }
+  const point = location.plain.start
+  let from = 0
+  let inside
+  for (const item of doc.occurrences) {
+    if (item.plain.start > point) {
+      break
+    }
+    if (item.editing === 'atomic') {
+      if (item.plain.end > point) {
+        if (item.plain.start < point) {
+          return []
+        }
+        break
+      }
+      from = toControl(view, item.plain.end)
+    } else if (item.plain.start < point && point < item.plain.end) {
+      inside = item
+    }
+  }
+  const prefix = view.text.slice(from, caret)
+  const result: Query[] = []
+  for (const [childIndex, rule] of config.entries()) {
+    const match = rule.query.regex.exec(prefix)
+    const indices = match?.indices?.at(1)
+    const query = match?.at(2)
+    if (
+      !match ||
+      !indices ||
+      query === undefined ||
+      match.index + match[0].length !== prefix.length
+    ) {
+      continue
+    }
+    const start = (from + indices[0]) as Control
+    const end = (from + indices[1]) as Control
+    if (start === end || end > caret || (inline && end !== caret)) {
+      continue
+    }
+    const extent = resolveRange(view, { start, end }, 'query')
+    if (!extent || rule.serializer.canStart?.(doc.value, extent.stored.start) === false) {
+      continue
+    }
+    const kind = rule.definition?.kind ?? rule.serializer.id
+    const replace =
+      inside?.kind === kind && inside.stored.start === extent.stored.start && end === caret
+        ? inside.stored
+        : extent.stored
+    result.push({
+      kind,
+      childIndex,
+      query,
+      querySequenceStart: start,
+      querySequenceEnd: end,
+      replace,
+    })
+  }
+  return result
+}
+function pending(phase: Phase) {
+  return 'request' in phase ? phase.request : null
+}
+function unique<Extra extends Fields>(items: SuggestionDataItem<Extra>[]) {
+  const ids = new Set<string | number>()
+  return items.filter((item) => {
+    if (ids.has(item.id)) {
+      return false
+    }
+    ids.add(item.id)
+    return true
+  })
+}
+
+export function transition<Extra extends Fields>(
+  state: Suggestions<Extra>,
+  action: Action<Extra>
+): { next: Suggestions<Extra>; effects: Effect[] } {
+  const effects: Effect[] = []
+  const unchanged = { next: state, effects }
+  if (action.type === 'close' || action.type === 'observe') {
+    if (action.type === 'observe') {
+      if (!state && action.reason === 'external') {
+        return unchanged
+      }
+      if (state && matches(action.context, state.context)) {
+        return unchanged
+      }
+    }
+    const sessions = new Map<string, Session<Extra>>()
+    if (action.type === 'observe') {
+      const { context, reason } = action
+      for (const query of readQueries(context)) {
+        const { kind, childIndex } = query
+        const old = state?.sessions.get(kind)
+        const related =
+          state !== null &&
+          old !== undefined &&
+          sameRule(context.config[childIndex], state.context.config[old.query.childIndex]) &&
+          old.query.querySequenceStart === query.querySequenceStart
+        const identical =
+          related &&
+          old.query.query === query.query &&
+          old.query.querySequenceEnd === query.querySequenceEnd
+        if (identical && old.phase.status === 'ready') {
+          sessions.set(kind, { ...old, query })
+          continue
+        }
+        if (
+          identical &&
+          old.query.childIndex === childIndex &&
+          state.context.view.doc === context.view.doc &&
+          state.context.caret === context.caret &&
+          state.context.inline === context.inline
+        ) {
+          sessions.set(kind, old)
+          continue
+        }
+        const request = { type: 'first' as const, query }
+        sessions.set(kind, {
+          query,
+          items: related && (reason !== 'external' || identical) ? old.items : [],
+          phase: { status: 'loading', request },
+        })
+        effects.push({ type: 'start', request })
+      }
+    }
+    if (state) {
+      for (const [kind, old] of state.sessions) {
+        const request = pending(old.phase)
+        if (request && sessions.get(kind) !== old) {
+          effects.unshift({ type: 'cancel', request })
+        }
+      }
+    }
+    return {
+      next:
+        action.type === 'close' || sessions.size === 0
+          ? null
+          : { context: action.context, sessions, focus: state?.focus ?? null },
+      effects,
+    }
+  }
+  if (!state) {
+    return unchanged
+  }
+  if (action.type === 'focus') {
+    return { next: { ...state, focus: action.key }, effects }
+  }
+  const kind = action.type === 'more' ? action.kind : action.request.query.kind
+  const session = state.sessions.get(kind)
+  if (!session) {
+    return unchanged
+  }
+  const { phase, query } = session
+  let items = session.items
+  let nextPhase: Phase
+  if (action.type === 'more') {
+    const cursor =
+      phase.status === 'ready' ? phase.next : phase.status === 'page-failed' ? phase.cursor : null
+    if (state.context.inline || cursor === null) {
+      return unchanged
+    }
+    const request = { type: 'page' as const, query, cursor }
+    effects.push({ type: 'start', request })
+    nextPhase = { status: 'paging', request }
+  } else {
+    const { request } = action
+    if (pending(phase) !== request) {
+      return unchanged
+    }
+    if (action.type === 'failed') {
+      if (request.type === 'first') {
+        items = []
+        nextPhase = { status: 'failed', error: action.error }
+      } else {
+        nextPhase = { status: 'page-failed', error: action.error, cursor: request.cursor }
+      }
+    } else {
+      const { page } = action
+      items = unique(request.type === 'first' ? page.items : [...items, ...page.items])
+      nextPhase = { status: 'ready', next: page.hasMore ? page.nextCursor : null }
+    }
+  }
+  const sessions = new Map([...state.sessions, [kind, { query, items, phase: nextPhase }] as const])
+  return { next: { ...state, sessions }, effects }
+}
+
+export function currentRow<Extra extends Fields>(
+  context: Context<Extra>,
+  state: Suggestions<Extra>,
+  queryInfo: QueryInfo,
+  item: SuggestionDataItem<Extra>
+): Query | null {
+  if (!state || !matches(context, state.context)) {
+    return null
+  }
+  const child = context.config.at(queryInfo.childIndex)
+  if (!child) {
+    return null
+  }
+  const session = state.sessions.get(child.definition?.kind ?? child.serializer.id)
+  return session?.query === queryInfo && session.items.includes(item) ? session.query : null
+}

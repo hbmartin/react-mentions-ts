@@ -30,7 +30,7 @@ import type {
   MentionsInputHandle,
   MentionsInputProps,
 } from './types'
-import { cn, countSuggestions, isNumber } from './utils'
+import { cn, isNumber } from './utils'
 import { isSingleLineControl } from './utils/controlText'
 import { useEventCallback } from './utils/useEventCallback'
 
@@ -43,8 +43,6 @@ const KEY = {
   UP: 'ArrowUp',
   DOWN: 'ArrowDown',
 } as const
-
-const suggestionHandledKeys = new Set<string>([KEY.ESC, KEY.DOWN, KEY.UP, KEY.RETURN, KEY.TAB])
 
 // Positioning, the transparent input background and the textarea's white space are
 // structural styles (see structuralStyles.ts); the box model and the font stay here.
@@ -97,14 +95,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const singleLine = props.singleLine ?? defaultMentionsInputProps.singleLine
   const suggestionsDisplay =
     props.suggestionsDisplay ?? defaultMentionsInputProps.suggestionsDisplay
-  const {
-    preparedChildren,
-    currentSnapshot,
-    getMentionChildren,
-    getCurrentConfig,
-    getCurrentSnapshot,
-    cacheSnapshot,
-  } = useMentionValueSnapshot<Extra>(props.children, props.value)
+  const { preparedChildren, currentSnapshot, getCurrentConfig, getCurrentSnapshot, cacheSnapshot } =
+    useMentionValueSnapshot<Extra>(props.children, props.value)
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
   const inputElementRef = useRef<InputElement | null>(null)
@@ -143,20 +135,17 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const suggestionsQuery = useSuggestionsQuery<Extra>({
     props,
     state,
-    stateRef,
     setState,
     mentionChildren,
-    getMentionChildren,
-    getCurrentConfig,
-    isInlineAutocomplete,
-    isSingleLineControl: () => isSingleLineControl(inputElementRef.current),
+    projection,
+    config,
   })
   const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
   const suggestionsLayoutKey = isInlineAutocomplete
     ? null
     : getSuggestionsLayoutKey({
-        suggestions: state.suggestions,
-        queryStates: state.queryStates,
+        suggestions: suggestionsQuery.suggestions,
+        queryStates: suggestionsQuery.queryStates,
         isLoading: suggestionsQuery.isLoading,
         statusType: suggestionsQuery.suggestionsStatusContent.statusType,
         hasInlineSuggestion,
@@ -183,7 +172,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     setState,
     inputElementRef: caretLayout.inputElementRef,
     getCurrentConfig,
-    getCurrentSnapshot,
+    validateRow: suggestionsQuery.validateRow,
     cacheSnapshot,
     updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
     clearSuggestions: suggestionsQuery.clearSuggestions,
@@ -227,90 +216,45 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     }
   })
 
-  const selectFocused = useEventCallback((): void => {
-    const entry = suggestionsQuery.getFocusedSuggestionEntry()
-    if (!entry) {
-      return
-    }
-
-    editing.addMention(entry.result, entry.queryInfo)
-    setState({ focusIndex: 0 })
-  })
-
   const handleKeyDown = useEventCallback((event: KeyboardEvent<InputElement>): void => {
-    if (isInlineAutocomplete) {
-      const inlineSuggestion = suggestionsQuery.getInlineSuggestionDetails()
-      if (!inlineSuggestion) {
-        props.onKeyDown?.(event)
-        return
-      }
-
-      switch (event.key) {
-        case KEY.ESC: {
-          const suggestionsCount = countSuggestions(stateRef.current.suggestions)
-          if (suggestionsCount > 0) {
-            event.preventDefault()
-            event.stopPropagation()
-            suggestionsQuery.shiftFocus(1)
-            return
-          }
-          break
-        }
-        case KEY.RETURN:
-        case KEY.TAB:
-        case KEY.RIGHT: {
-          if (
-            (event.key === KEY.TAB && event.shiftKey) ||
-            !suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot())
-          ) {
-            break
-          }
-          event.preventDefault()
-          event.stopPropagation()
-          selectFocused()
-          return
-        }
-        default:
-      }
-
-      props.onKeyDown?.(event)
+    const { key } = event
+    const pass = () => props.onKeyDown?.(event)
+    if (
+      !suggestionsQuery.active ||
+      editing.isComposingRef.current ||
+      event.nativeEvent.isComposing
+    ) {
+      pass()
       return
     }
-
-    const suggestionsCount = countSuggestions(stateRef.current.suggestions)
-
-    if (suggestionsCount === 0 || !caretLayout.suggestionsElementRef.current) {
-      props.onKeyDown?.(event)
-      return
-    }
-
-    if (suggestionHandledKeys.has(event.key)) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-
-    switch (event.key) {
-      case KEY.ESC: {
-        suggestionsQuery.clearSuggestions()
-        return
-      }
-      case KEY.DOWN: {
+    const inline = isInlineAutocomplete
+    const entry = suggestionsQuery.getFocusedSuggestionEntry()
+    if (key === KEY.ESC) {
+      if (inline && entry) {
         suggestionsQuery.shiftFocus(1)
+      } else {
+        suggestionsQuery.clearSuggestions()
+      }
+    } else if (!entry || (!inline && !caretLayout.suggestionsElementRef.current)) {
+      pass()
+      return
+    } else if (!inline && (key === KEY.UP || key === KEY.DOWN)) {
+      suggestionsQuery.shiftFocus(key === KEY.DOWN ? 1 : -1)
+    } else if (
+      key === KEY.RETURN ||
+      (key === KEY.TAB && !event.shiftKey) ||
+      (inline && key === KEY.RIGHT)
+    ) {
+      if (!editing.addMention(entry.result, entry.queryInfo)) {
+        pass()
         return
       }
-      case KEY.UP: {
-        suggestionsQuery.shiftFocus(-1)
-        return
-      }
-      case KEY.RETURN:
-      case KEY.TAB: {
-        selectFocused()
-        return
-      }
-      default:
+    } else {
+      pass()
+      return
     }
-
-    props.onKeyDown?.(event)
+    event.preventDefault()
+    event.stopPropagation()
   })
 
   useImperativeHandle(
@@ -332,7 +276,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       isSuggestionsOpened: suggestionsQuery.isOpened,
       suggestionsOverlayId: caretLayout.suggestionsOverlayId,
       inlineAutocompleteLiveRegionId: caretLayout.inlineAutocompleteLiveRegionId,
-      focusIndex: state.focusIndex,
+      focusIndex: suggestionsQuery.visible.length === 0 ? -1 : suggestionsQuery.focusIndex,
       onScroll: caretLayout.handleInputScroll,
       onChange: editing.handleChange,
       onSelect: editing.handleSelect,
@@ -393,10 +337,10 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         top={top}
         right={right}
         width={width}
-        focusIndex={state.focusIndex}
+        focusIndex={suggestionsQuery.focusIndex}
         scrollFocusedIntoView={state.scrollFocusedIntoView}
         containerRef={caretLayout.setSuggestionsElement}
-        suggestions={state.suggestions}
+        suggestions={suggestionsQuery.suggestions}
         customSuggestionsContainer={props.customSuggestionsContainer}
         onSelect={editing.addMention}
         onMouseDown={editing.handleSuggestionsMouseDown}
