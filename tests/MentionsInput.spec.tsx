@@ -2417,6 +2417,126 @@ describe('MentionsInput', () => {
       }
     )
 
+    const settleQueries = async (): Promise<void> => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+    }
+
+    it('reads past a line break a string trigger ends in', async () => {
+      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
+      render(
+        <MentionsInput value={'x @\n'} singleLine onMentionsChange={() => {}}>
+          <Mention trigger={'@\n'} data={provider} />
+        </MentionsInput>
+      )
+
+      selectIn(screen.getByRole<HTMLTextAreaElement>('combobox'), 'x @'.length)
+      await waitFor(() => {
+        expect(provider).toHaveBeenCalledWith('', expect.anything())
+      })
+    })
+
+    it('reads no query across a mention whose hidden display is as long as its markup', async () => {
+      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
+      render(
+        <MentionsInput value={'@a#[x](y)'} singleLine onMentionsChange={() => {}}>
+          <Mention
+            trigger="#"
+            data={[]}
+            markup="#[__display__](__id__)"
+            displayTransform={() => '\n'.repeat('#[x](y)'.length)}
+          />
+          <Mention trigger={upToLineBreaks} data={provider} markup="%[__display__](__id__)" />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(control.value).toBe('@a')
+
+      // The mention's display is all the line breaks the input hides after `@a`.
+      selectIn(control, 2)
+      await settleQueries()
+      expect(provider).not.toHaveBeenCalled()
+    })
+
+    // Reads one letter past the range it replaces.
+    const pastRange = /(@([a-z]+))[a-z]$/
+
+    it('reads a query whose range ends before the caret when the caret moves inside a mention stored as shown, where the list opens', async () => {
+      const provider = vi.fn(() => [{ id: 'alice', display: 'alice' }])
+      render(
+        <MentionsInput value="hi @alice" suggestionsDisplay="inline" onMentionsChange={() => {}}>
+          <Mention trigger={pastRange} markup={createPlainTextSerializer('@')} data={provider} />
+        </MentionsInput>
+      )
+
+      selectIn(screen.getByRole<HTMLTextAreaElement>('combobox'), 'hi @al'.length)
+      await waitFor(() => {
+        expect(provider).toHaveBeenCalledWith('a', expect.anything())
+      })
+    })
+
+    it('reads no inline query whose range ends before the caret when the caret leaves a mention stored as shown', async () => {
+      const provider = vi.fn(() => [{ id: 'alice', display: 'alice' }])
+      render(
+        <MentionsInput
+          value="hi @alice @bo"
+          suggestionsDisplay="inline"
+          onMentionsChange={() => {}}
+        >
+          <Mention trigger={pastRange} markup={createPlainTextSerializer('@')} data={provider} />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 'hi @al'.length)
+      await waitFor(() => {
+        expect(provider).toHaveBeenCalledWith('a', expect.anything())
+      })
+      provider.mockClear()
+      selectIn(control, 'hi @alice @bo'.length)
+      await settleQueries()
+      expect(provider).not.toHaveBeenCalled()
+    })
+
+    it('moves the inline hint with Escape from the one it shows after the display changes', async () => {
+      const data = [
+        { id: 'a', display: 'a' },
+        { id: 'ada', display: 'Ada' },
+        { id: 'amy', display: 'Amy' },
+        { id: 'a2', display: 'A' },
+      ]
+      const Fixture = ({ inline }: { inline: boolean }) => (
+        <MentionsInput
+          value="@a"
+          suggestionsDisplay={inline ? 'inline' : 'overlay'}
+          onMentionsChange={() => {}}
+        >
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const { rerender } = render(<Fixture inline={false} />)
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      // The list's focus on its last suggestion is past the two hints.
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getAllByRole('option')).toHaveLength(4)
+      })
+      for (let step = 0; step < 3; step += 1) {
+        fireEvent.keyDown(control, { key: 'ArrowDown' })
+      }
+      rerender(<Fixture inline />)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Escape' })
+
+      await waitFor(() => {
+        expect(screen.getByText('my')).toBeInTheDocument()
+      })
+    })
+
     it('reads each trigger up to the caret in its own way where an input hides line breaks', async () => {
       const onMentionsChange = vi.fn()
       render(

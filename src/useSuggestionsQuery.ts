@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import { getQueryCarets } from './MentionsInputDerived'
+import {
+  deriveMentionValueSnapshot,
+  findStoredAsShownMentionAround,
+  getQueryCarets,
+} from './MentionsInputDerived'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import {
   getDataProvider,
@@ -72,10 +76,14 @@ interface QueryReadPlace {
   substringStart: number
 }
 
-// A string trigger's pattern can't match text that ends in a line break.
+// A string trigger's pattern matches text that ends in a line break only through a line break
+// of its own.
 const readsPastLineBreaks = <Extra extends Record<string, unknown>>(
   mentionChild: React.ReactElement<MentionComponentProps<Extra>>
-): boolean => mentionChild.props.trigger instanceof RegExp
+): boolean => {
+  const { trigger } = mentionChild.props
+  return typeof trigger === 'string' ? /[\n\r]/.test(trigger) : trigger !== undefined
+}
 
 // The query a child's trigger reads at `place` in `plainTextValue`, or null where it reads
 // none, or where its mention couldn't start.
@@ -212,8 +220,9 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   // Each child's query read at the first of `carets` where it reads one `accepts` takes:
   // places in the plain text the control shows as one caret, in order, with only line breaks it
   // doesn't show between them. The value is mapped once for all of them, and where the last
-  // mention ends is read again only past a mention between them. A string trigger reads at the
-  // first only, as it can't read past a line break.
+  // mention ends is read again only where the value between two of them isn't the text shown,
+  // as a mention there. A string trigger without a line break reads at the first only, as it
+  // can't read past one.
   const getActiveSuggestionQueries = useEventCallback(
     (
       plainTextValue: string,
@@ -245,7 +254,8 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
           caret,
           position,
           substringStart:
-            previous !== undefined && position - previous.position === caret - previous.caret
+            previous !== undefined &&
+            value.slice(previous.position, position) === plainTextValue.slice(previous.caret, caret)
               ? previous.substringStart
               : getEndOfLastMention(value.slice(0, Math.max(0, position)), config),
         }
@@ -497,16 +507,26 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   )
 
   // An inline hint completes a query only where its range ends at the caret the control shows.
+  // Inside a mention stored as shown the list opens instead, which takes any: that is read at
+  // the caret read, as the render the caret moved from may not show it there yet.
   const updateMentionsQueries = useEventCallback(
     (plainTextValue: string, carets: number | readonly number[], value?: string): void => {
       const singleLine = argsRef.current.isSingleLineControl()
+      let snapshot: MentionValueSnapshot<Extra> | undefined
+      const isListedOrAtCaret = ({ caret, queryInfo }: ActiveSuggestionQuery<Extra>): boolean =>
+        toControlOffset(plainTextValue, queryInfo.querySequenceEnd, singleLine) ===
+          toControlOffset(plainTextValue, caret, singleLine) ||
+        findStoredAsShownMentionAround(
+          (snapshot ??= deriveMentionValueSnapshot(
+            value ?? argsRef.current.props.value ?? '',
+            argsRef.current.getCurrentConfig()
+          )),
+          caret
+        ) !== undefined
       const activeQueries = getActiveSuggestionQueries(plainTextValue, carets, {
         value,
-        accepts: argsRef.current.isInlineAutocomplete
-          ? ({ caret, queryInfo }) =>
-              toControlOffset(plainTextValue, queryInfo.querySequenceEnd, singleLine) ===
-              toControlOffset(plainTextValue, caret, singleLine)
-          : undefined,
+        accepts:
+          argsRef.current.props.suggestionsDisplay === 'inline' ? isListedOrAtCaret : undefined,
       })
       queryCaretsRef.current = new Map(
         activeQueries.map(({ childIndex, caret }) => [childIndex, caret])
@@ -591,7 +611,8 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   })
 
-  // Inline, the focus moves among the hints the suggestions show.
+  // Inline, the focus moves among the hints the suggestions show. It moves from the one shown,
+  // the first where the focus is past them, as after the display changed.
   const shiftFocus = useEventCallback((delta: number): void => {
     const { suggestions } = argsRef.current.stateRef.current
     const suggestionsCount = argsRef.current.isInlineAutocomplete
@@ -606,7 +627,11 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
 
     argsRef.current.setState((prevState) => ({
-      focusIndex: (suggestionsCount + prevState.focusIndex + delta) % suggestionsCount,
+      focusIndex:
+        (suggestionsCount +
+          (prevState.focusIndex < suggestionsCount ? prevState.focusIndex : 0) +
+          delta) %
+        suggestionsCount,
       scrollFocusedIntoView: true,
     }))
   })
