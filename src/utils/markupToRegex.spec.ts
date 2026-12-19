@@ -4,7 +4,7 @@ describe('#markupToRegex', () => {
   it('should generate a regex that matches the markup for the given pattern', () => {
     const regex = markupToRegex('@[__display__](foo:__id__)')
 
-    const [mention, display, id] = regex.exec('Hi @[Foo](foo:1), how are you?')
+    const [mention, display, id] = regex.exec('Hi @[Foo](foo:1), how are you?') ?? []
 
     expect(mention).toEqual('@[Foo](foo:1)')
     expect(display).toEqual('Foo')
@@ -14,7 +14,7 @@ describe('#markupToRegex', () => {
   it('should match lazily', () => {
     const regex = markupToRegex('@[__display__](foo:__id__)')
 
-    const [mention, display, id] = regex.exec('Hi @[Foo](foo:1)](bar:2), how are you?')
+    const [mention, display, id] = regex.exec('Hi @[Foo](foo:1)](bar:2), how are you?') ?? []
 
     expect(mention).toEqual('@[Foo](foo:1)')
     expect(display).toEqual('Foo')
@@ -28,7 +28,7 @@ describe('#markupToRegex', () => {
 
   it('should parse regex that doesn\'t use "display"', () => {
     const regex = markupToRegex('[tag id=__id__ /]')
-    expect(regex.exec('[tag id=italy /]')[1]).toEqual('italy')
+    expect(regex.exec('[tag id=italy /]')?.[1]).toEqual('italy')
   })
 
   it('should insert custom id patterns literally', () => {

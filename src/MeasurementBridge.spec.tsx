@@ -1,4 +1,3 @@
-import React from 'react'
 import { act, render, waitFor } from '@testing-library/react'
 import type { Mock } from 'vitest'
 import MeasurementBridge from './MeasurementBridge'
@@ -11,8 +10,7 @@ describe('MeasurementBridge', () => {
     const input = document.createElement('textarea')
     const suggestions = document.createElement('div')
 
-    const originalResizeObserver = (globalThis as typeof globalThis & { ResizeObserver?: unknown })
-      .ResizeObserver
+    const originalResizeObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
     const observers: Array<{
       callback: () => void
       observe: Mock
@@ -32,8 +30,7 @@ describe('MeasurementBridge', () => {
       }
     }
 
-    ;(globalThis as typeof globalThis & { ResizeObserver?: unknown }).ResizeObserver =
-      MockResizeObserver
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = MockResizeObserver
 
     const originalAdd = globalThis.addEventListener
     const originalRemove = globalThis.removeEventListener
@@ -120,17 +117,15 @@ describe('MeasurementBridge', () => {
     } finally {
       addListener.mockRestore()
       removeListener.mockRestore()
-      ;(globalThis as typeof globalThis & { ResizeObserver?: unknown }).ResizeObserver =
-        originalResizeObserver
+      ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver
     }
   })
 
   it('skips optional element observers when ResizeObserver is unavailable', () => {
     const requestViewSync = vi.fn()
-    const originalResizeObserver = (globalThis as typeof globalThis & { ResizeObserver?: unknown })
-      .ResizeObserver
+    const originalResizeObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
 
-    ;(globalThis as typeof globalThis & { ResizeObserver?: unknown }).ResizeObserver = undefined
+    ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = undefined
 
     try {
       render(
@@ -150,8 +145,7 @@ describe('MeasurementBridge', () => {
         measureInline: true,
       })
     } finally {
-      ;(globalThis as typeof globalThis & { ResizeObserver?: unknown }).ResizeObserver =
-        originalResizeObserver
+      ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver
     }
   })
 

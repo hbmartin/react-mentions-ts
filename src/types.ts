@@ -266,7 +266,7 @@ export interface MentionsInputProps<
   disabled?: boolean
   inputComponent?: InputComponent
   inputRef?:
-    | RefObject<HTMLInputElement | HTMLTextAreaElement>
+    | RefObject<InputElement | null>
     | ((el: HTMLInputElement | HTMLTextAreaElement | null) => void)
     | null
   spellCheck?: boolean

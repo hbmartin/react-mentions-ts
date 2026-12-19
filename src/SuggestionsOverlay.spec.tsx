@@ -111,41 +111,14 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
         if (this.dataset.focused === 'true') {
-          return {
-            top: 150,
-            bottom: 170,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 20,
-            x: 0,
-            y: 150,
-          }
+          return new DOMRect(0, 150, 0, 20)
         }
 
-        return {
-          top: 0,
-          bottom: 20,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 0,
-        }
+        return new DOMRect(0, 0, 0, 20)
       })
 
     try {
@@ -198,41 +171,14 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
         if (this.dataset.focused === 'true') {
-          return {
-            top: 150,
-            bottom: 170,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 20,
-            x: 0,
-            y: 150,
-          }
+          return new DOMRect(0, 150, 0, 20)
         }
 
-        return {
-          top: 0,
-          bottom: 20,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 0,
-        }
+        return new DOMRect(0, 0, 0, 20)
       })
 
     try {
@@ -294,41 +240,14 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
         if (this.dataset.focused === 'true') {
-          return {
-            top: -20,
-            bottom: 0,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 20,
-            x: 0,
-            y: -20,
-          }
+          return new DOMRect(0, -20, 0, 20)
         }
 
-        return {
-          top: 0,
-          bottom: 20,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 0,
-        }
+        return new DOMRect(0, 0, 0, 20)
       })
 
     try {
@@ -411,28 +330,10 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
-        return {
-          top: 20,
-          bottom: 40,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 20,
-        }
+        return new DOMRect(0, 20, 0, 20)
       })
 
     try {
@@ -482,28 +383,10 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
-        return {
-          top: 20,
-          bottom: 40,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 20,
-        }
+        return new DOMRect(0, 20, 0, 20)
       })
 
     try {
@@ -876,41 +759,14 @@ describe('SuggestionsOverlay', () => {
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function getBoundingRect(this: HTMLElement) {
         if (this.dataset.slot === 'suggestions-list') {
-          return {
-            top: 0,
-            bottom: 100,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 100,
-            x: 0,
-            y: 0,
-          }
+          return new DOMRect(0, 0, 0, 100)
         }
 
         if (this.dataset.focused === 'true') {
-          return {
-            top: 150,
-            bottom: 170,
-            left: 0,
-            right: 0,
-            width: 0,
-            height: 20,
-            x: 0,
-            y: 150,
-          }
+          return new DOMRect(0, 150, 0, 20)
         }
 
-        return {
-          top: 0,
-          bottom: 20,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 20,
-          x: 0,
-          y: 0,
-        }
+        return new DOMRect(0, 0, 0, 20)
       })
 
     try {

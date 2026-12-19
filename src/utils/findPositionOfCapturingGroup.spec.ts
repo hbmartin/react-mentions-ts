@@ -8,10 +8,7 @@ describe('#findPositionOfCapturingGroup', () => {
     '{{__display__}}': { display: 0, id: 0 },
   }
 
-  for (const key of Object.keys(testData)) {
-    const markup = key
-    const positions = testData[key]
-
+  for (const [markup, positions] of Object.entries(testData)) {
     it(`should return ${positions.display} for the 'display' position in markup '${markup}'`, () => {
       expect(findPositionOfCapturingGroup(markup, 'display')).toEqual(positions.display)
     })

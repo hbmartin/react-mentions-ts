@@ -1,5 +1,4 @@
 import { parse } from './engine/document'
-import React from 'react'
 import { Mention } from './index'
 import { computeMentionSelectionDetails, getMentionSelectionKey } from './MentionsInputSelection'
 import readConfigFromChildren from './utils/readConfigFromChildren'

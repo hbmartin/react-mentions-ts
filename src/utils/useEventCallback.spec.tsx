@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { act, render } from '@testing-library/react'
 import { useEventCallback } from './useEventCallback'
 

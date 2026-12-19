@@ -1,4 +1,3 @@
-import React from 'react'
 import type { SuggestionDataItem, SuggestionsMap } from '../types'
 import flattenSuggestions from './flattenSuggestions'
 

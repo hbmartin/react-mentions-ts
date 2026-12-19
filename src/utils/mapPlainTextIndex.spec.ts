@@ -21,16 +21,19 @@ function mapPlainTextIndex(
 describe('#mapPlainTextIndex', () => {
   const userMarkup = '@[__display__](user:__id__)'
   const emailMarkup = '@[__display__](email:__id__)'
-  const defaultDisplayTransform = (id, display) => display
+  const defaultDisplayTransform = (id: string | number, display?: string | null) =>
+    display ?? String(id)
   const config = [
     {
       markup: userMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(userMarkup),
     },
     {
       markup: emailMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(emailMarkup),
     },
   ]
@@ -145,6 +148,7 @@ describe('#mapPlainTextIndex', () => {
       {
         markup: plainTextSerializer,
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: plainTextSerializer,
       },
     ]

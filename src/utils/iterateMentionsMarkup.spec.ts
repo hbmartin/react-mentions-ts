@@ -13,16 +13,19 @@ const makeStubSerializer = (
 describe('#iterateMentionsMarkup', () => {
   const userMarkup = '@[__display__](user:__id__)'
   const emailMarkup = '@[__display__](email:__id__)'
-  const defaultDisplayTransform = (id, display) => display
+  const defaultDisplayTransform = (id: string | number, display?: string | null) =>
+    display ?? String(id)
   const config = [
     {
       markup: userMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(userMarkup),
     },
     {
       markup: emailMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(emailMarkup),
     },
   ]
@@ -31,7 +34,7 @@ describe('#iterateMentionsMarkup', () => {
     "Hi @[John Doe](user:johndoe), \n\nlet's add @[joe@smoe.com](email:joe@smoe.com) to this conversation..."
   const plainText = "Hi John Doe, \n\nlet's add joe@smoe.com to this conversation..."
 
-  const displayTransform = (id) => `<--${id}-->`
+  const displayTransform = (id: string | number) => `<--${id}-->`
   const plainTextDisplayTransform =
     "Hi <--johndoe-->, \n\nlet's add <--joe@smoe.com--> to this conversation..."
 
@@ -40,11 +43,13 @@ describe('#iterateMentionsMarkup', () => {
       {
         markup: '@[__display__]',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: createMarkupSerializer('@[__display__]'),
       },
       {
         markup: '@[__display__](__id__)',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: createMarkupSerializer('@[__display__](__id__)'),
       },
     ]
@@ -70,11 +75,13 @@ describe('#iterateMentionsMarkup', () => {
       {
         markup: '@[__display__](user:__id__)',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: createMarkupSerializer('@[__display__](user:__id__)'),
       },
       {
         markup: '@[__display__]',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: createMarkupSerializer('@[__display__]'),
       },
     ]
@@ -95,6 +102,7 @@ describe('#iterateMentionsMarkup', () => {
       {
         markup: 'not-used-0',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: makeStubSerializer([
           { markup: 'mention', index: 0, id: 'first', display: 'first' },
         ]),
@@ -102,6 +110,7 @@ describe('#iterateMentionsMarkup', () => {
       {
         markup: 'not-used-1',
         displayTransform: defaultDisplayTransform,
+        data: [],
         serializer: makeStubSerializer([
           { markup: 'mention', index: 0, id: 'second', display: 'second' },
         ]),
@@ -142,7 +151,7 @@ describe('#iterateMentionsMarkup', () => {
 
   it('should call the `markupIteratee` with the correct plain text indices when a display transform is used', () => {
     const markupIteratee = vi.fn()
-    const displayTransform = (id, display) => `[${display}]`
+    const displayTransform = (_id: string | number, display?: string | null) => `[${display}]`
     iterateMentionsMarkup(
       value,
       config.map((c) => ({ ...c, displayTransform })),

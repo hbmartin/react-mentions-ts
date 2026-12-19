@@ -22,6 +22,7 @@ describe('Highlighter', () => {
 
     render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
@@ -48,6 +49,7 @@ describe('Highlighter', () => {
 
     const { rerender } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
@@ -64,6 +66,7 @@ describe('Highlighter', () => {
     // Change selection position to a different location that will change the caret element
     rerender(
       <Highlighter
+        singleLine={false}
         selectionStart={15}
         selectionEnd={15}
         value="Hello @[John](user1) more text"
@@ -97,6 +100,7 @@ describe('Highlighter', () => {
     try {
       const { container } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="Hello @[John](user1) and more"
@@ -148,13 +152,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -174,6 +178,7 @@ describe('Highlighter', () => {
     try {
       const { container } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="Hello world"
@@ -223,13 +228,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -237,6 +242,7 @@ describe('Highlighter', () => {
   it('should render the current matched mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1) and @[Jane](user2)!"
@@ -256,6 +262,7 @@ describe('Highlighter', () => {
   it('should only show the matched mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Text @[John](user1) more text"
@@ -279,6 +286,7 @@ describe('Highlighter', () => {
   it('should be possible to style the mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
@@ -324,12 +332,12 @@ describe('Highlighter', () => {
         return this instanceof HTMLSpanElement && this.dataset.mentionsCaret !== undefined ? 9 : 0
       },
     })
-    delete (globalThis as typeof globalThis & { requestAnimationFrame?: unknown })
-      .requestAnimationFrame
+    delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
 
     try {
       render(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
@@ -368,6 +376,7 @@ describe('Highlighter', () => {
   it('renders repeated mentions without collapsing duplicate keys', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="@[John](user1) and @[John](user1)"
@@ -387,6 +396,7 @@ describe('Highlighter', () => {
     const onCaretPositionChange = vi.fn()
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={5}
         selectionEnd={5}
         value="@[Alice](alice)"
@@ -420,6 +430,7 @@ describe('Highlighter', () => {
     try {
       const { container, rerender } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="@[Alice](alice)"
@@ -459,6 +470,7 @@ describe('Highlighter', () => {
 
       rerender(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="@[Margo](margo)"
@@ -486,13 +498,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -506,6 +518,7 @@ describe('Highlighter', () => {
 
     const { container, rerender } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={1}
         selectionEnd={1}
         value={value}
@@ -520,6 +533,7 @@ describe('Highlighter', () => {
 
     rerender(
       <Highlighter
+        singleLine={false}
         selectionStart={3}
         selectionEnd={3}
         value={value}
@@ -547,6 +561,7 @@ describe('Highlighter', () => {
     try {
       const { container, rerender } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
@@ -573,6 +588,7 @@ describe('Highlighter', () => {
 
       rerender(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
@@ -596,13 +612,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -611,6 +627,7 @@ describe('Highlighter', () => {
     const plainText = createPlainTextSerializer('@')
     const renderAt = (caret: number) => (
       <Highlighter
+        singleLine={false}
         selectionStart={caret}
         selectionEnd={caret}
         value="hi @alice ok"

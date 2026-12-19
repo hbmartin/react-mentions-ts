@@ -1,4 +1,3 @@
-import React from 'react'
 import { Mention } from './index'
 import {
   DEFAULT_EMPTY_SUGGESTIONS_MESSAGE,
@@ -204,6 +203,7 @@ describe('MentionsInputSelectors', () => {
   })
 
   it('normalizes suggestion data and falls back to the first focused suggestion', () => {
+    // @ts-expect-error Legacy JavaScript providers can still return bare strings.
     expect(getSuggestionData('alice')).toEqual({
       id: 'alice',
       display: 'alice',

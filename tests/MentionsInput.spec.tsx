@@ -134,7 +134,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const inputElementRef = React.useRef<InputElement | null>(null)
-    const canApplyInlineSuggestion = () => suggestionsQuery.inlineSuggestionDetails !== null
+    const canApplyInlineSuggestion = () => suggestionsQuery.getInlineSuggestionDetails() !== null
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
@@ -417,7 +417,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    expect(screen.getByRole('combobox')).toHaveValue('')
+    expect(screen.getByRole<InputElement>('combobox')).toHaveValue('')
   })
 
   it('should disable spell checking on the textarea by default.', () => {
@@ -438,7 +438,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     const highlighter = container.querySelector('[data-slot="highlighter"]')
     expect(highlighter).not.toBeNull()
     expect(textarea).toHaveStyle({ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' })
@@ -476,7 +476,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const readOnlyInput = screen.getByRole('combobox')
+    const readOnlyInput = screen.getByRole<InputElement>('combobox')
     fireEvent.change(readOnlyInput, { target: { value: 'changed' } })
 
     expect(readOnlyInput).toHaveAttribute('readonly')
@@ -489,7 +489,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const disabledInput = screen.getByRole('combobox')
+    const disabledInput = screen.getByRole<InputElement>('combobox')
     fireEvent.change(disabledInput, { target: { value: 'changed' } })
 
     expect(disabledInput).toBeDisabled()
@@ -589,6 +589,7 @@ describe('MentionsInput', () => {
     })
 
     it('should throw when children include non-element content.', () => {
+      // @ts-expect-error A JavaScript caller can still supply invalid children.
       expect(() => render(<MentionsInput value="">text child</MentionsInput>)).toThrow(
         'MentionsInput only accepts Mention components as children. Found: unknown component'
       )
@@ -610,7 +611,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(combobox)
       combobox.setSelectionRange(2, 2)
       fireEvent.select(combobox)
@@ -651,7 +652,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
 
     // Set selection after the trigger character
@@ -711,7 +712,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -749,7 +750,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -772,7 +773,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
 
     expect(onKeyDown).toHaveBeenCalledTimes(1)
@@ -785,7 +786,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(1, 1)
     fireEvent.select(combobox)
@@ -818,7 +819,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(1, 1)
     fireEvent.select(combobox)
@@ -860,7 +861,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -1198,7 +1199,7 @@ describe('MentionsInput', () => {
       onMentionsChange: (change: MentionsInputChangeEvent) => void
       singleLine?: boolean
       inputRef?: React.Ref<MentionsInputHandle>
-      children: React.ReactNode
+      children: MentionsInputProps['children']
     }) => {
       const [value, setValue] = React.useState(initialValue)
       return (
@@ -1428,8 +1429,9 @@ describe('MentionsInput', () => {
 
     const pasteText = (control: HTMLTextAreaElement, text: string): void => {
       const event = new Event('paste', { bubbles: true })
-      // @ts-expect-error -- jsdom events carry no clipboardData
-      event.clipboardData = { getData: (type: string) => (type === 'text/plain' ? text : '') }
+      Object.assign(event, {
+        clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') },
+      })
       fireEvent(control, event)
     }
 
@@ -1641,7 +1643,7 @@ describe('MentionsInput', () => {
     })
 
     // Selects `[start, end)` in the control, as a person would.
-    const selectIn = (control: HTMLTextAreaElement, start: number, end = start): void => {
+    const selectIn = (control: InputElement, start: number, end = start): void => {
       fireEvent.focus(control)
       control.setSelectionRange(start, end)
       fireEvent.select(control)
@@ -1649,8 +1651,7 @@ describe('MentionsInput', () => {
 
     const pasteData = (control: HTMLTextAreaElement, data: Record<string, string>): void => {
       const event = new Event('paste', { bubbles: true })
-      // @ts-expect-error -- jsdom events carry no clipboardData
-      event.clipboardData = { getData: (type: string) => data[type] ?? '' }
+      Object.assign(event, { clipboardData: { getData: (type: string) => data[type] ?? '' } })
       fireEvent(control, event)
     }
 
@@ -1805,8 +1806,9 @@ describe('MentionsInput', () => {
       expect(source.value).toBe('AdaBob')
       selectIn(source, 0, 'AdaBob'.length)
       const copy = new Event('copy', { bubbles: true })
-      // @ts-expect-error -- jsdom events carry no clipboardData
-      copy.clipboardData = { setData: (type: string, text: string) => copied.set(type, text) }
+      Object.assign(copy, {
+        clipboardData: { setData: (type: string, text: string) => copied.set(type, text) },
+      })
       fireEvent(source, copy)
       expect(copied.get('text/plain')).toBe('AdaBob')
       unmount()
@@ -1960,7 +1962,7 @@ describe('MentionsInput', () => {
       onMentionsChange: (change: MentionsInputChangeEvent) => void
       valueRef?: { current: ((value: string) => void) | null }
       singleLine?: boolean
-      children?: React.ReactNode
+      children?: MentionsInputProps['children']
     }) {
       const [value, setValue] = React.useState(initialValue)
       if (valueRef !== undefined) {
@@ -2746,7 +2748,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -2777,7 +2779,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -2812,7 +2814,7 @@ describe('MentionsInput', () => {
     )
 
     const focusAndSelect = () => {
-      const activeTextarea = screen.getByRole('combobox')
+      const activeTextarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(activeTextarea)
       activeTextarea.setSelectionRange(1, 1)
       fireEvent.select(activeTextarea)
@@ -2858,7 +2860,7 @@ describe('MentionsInput', () => {
   })
 
   it('should load suggestions from async data providers.', async () => {
-    const asyncData = vi.fn(async (query: string) => {
+    const asyncData = vi.fn(async (_query: string) => {
       await Promise.resolve()
       return [
         { id: 'async-one', display: 'Async One' },
@@ -2872,7 +2874,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -2909,7 +2911,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -2972,7 +2974,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3040,7 +3042,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3106,7 +3108,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3165,7 +3167,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3237,7 +3239,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3290,7 +3292,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3353,7 +3355,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3428,7 +3430,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3491,7 +3493,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3547,7 +3549,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3576,7 +3578,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3616,7 +3618,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3659,7 +3661,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3699,7 +3701,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3739,7 +3741,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -3819,7 +3821,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
@@ -3854,7 +3856,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     const highlighter = container.querySelector('[data-slot="highlighter"]')
     expect(highlighter).not.toBeNull()
 
@@ -3872,7 +3874,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const input = screen.getByRole('combobox')
+    const input = screen.getByRole<InputElement>('combobox')
     const highlighter = container.querySelector('[data-slot="highlighter"]') as HTMLElement
     expect(highlighter).not.toBeNull()
 
@@ -3894,7 +3896,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
 
     // Set selection to position 1 (after @)
@@ -3918,7 +3920,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -3937,7 +3939,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -3969,7 +3971,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
@@ -4001,7 +4003,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(2, 2)
     fireEvent.select(textarea)
@@ -4019,7 +4021,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -4086,7 +4088,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
 
     expect(textarea.value).toEqual('@A and @B and [invalidId]')
@@ -4115,7 +4117,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
 
     expect(textarea.value).toEqual('@A and @B and :invalidId')
@@ -4142,7 +4144,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     expect(textarea).toHaveValue('@User')
 
@@ -4164,7 +4166,7 @@ describe('MentionsInput', () => {
   })
 
   it('should forward the `inputRef` prop to become the `ref` of the input', () => {
-    const inputRef = React.createRef()
+    const inputRef = React.createRef<InputElement>()
 
     render(
       <MentionsInput value="test" inputRef={inputRef}>
@@ -4172,7 +4174,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     expect(inputRef.current).toBeTruthy()
     expect(inputRef.current).toEqual(textarea)
   })
@@ -4186,7 +4188,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     expect(inputRef).toHaveBeenCalledWith(textarea)
   })
 
@@ -4197,11 +4199,11 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    expect(screen.getByRole('combobox')).toBeInTheDocument()
+    expect(screen.getByRole<InputElement>('combobox')).toBeInTheDocument()
   })
 
   it('should render a custom input when supplied.', () => {
-    const CustomInput = React.forwardRef((props, ref) => {
+    const CustomInput = React.forwardRef<HTMLInputElement, InputComponentProps>((props, ref) => {
       return <input data-testid="testInput" ref={ref} {...props} />
     })
 
@@ -4258,7 +4260,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -4283,7 +4285,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(5, 5)
     fireEvent.select(textarea)
@@ -4305,7 +4307,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       const scrollHeight = 64
       Object.defineProperty(combobox, 'scrollHeight', {
         configurable: true,
@@ -4339,7 +4341,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       const scrollHeight = 88
       Object.defineProperty(combobox, 'scrollHeight', {
         configurable: true,
@@ -4377,7 +4379,7 @@ describe('MentionsInput', () => {
 
       render(<ControlledInput />)
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       const scrollHeight = 150
       Object.defineProperty(combobox, 'scrollHeight', {
         configurable: true,
@@ -4416,7 +4418,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const input = screen.getByRole('combobox')
+      const input = screen.getByRole<InputElement>('combobox')
       expect(input.tagName).toBe('INPUT')
       expect(input.style.height).toBe('')
       expect(input.style.overflowY).toBe('')
@@ -4435,7 +4437,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       const scrollHeight = 90
       Object.defineProperty(textarea, 'scrollHeight', {
         configurable: true,
@@ -4466,7 +4468,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       const scrollHeight = 72
       Object.defineProperty(textarea, 'scrollHeight', {
         configurable: true,
@@ -4534,7 +4536,7 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
 
-        const textarea = screen.getByRole('combobox')
+        const textarea = screen.getByRole<InputElement>('combobox')
 
         const selectionStart = plainTextValue.indexOf('First') + 2
         const selectionEnd = plainTextValue.length
@@ -4547,7 +4549,7 @@ describe('MentionsInput', () => {
         const setData = vi.fn()
 
         const event = new Event(eventType, { bubbles: true })
-        event.clipboardData = { setData }
+        Object.assign(event, { clipboardData: { setData } })
 
         fireEvent(textarea, event)
 
@@ -4580,7 +4582,7 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
 
-        const textarea = screen.getByRole('combobox')
+        const textarea = screen.getByRole<InputElement>('combobox')
 
         const selectionStart = 0
         const selectionEnd = plainTextValue.indexOf('Second') + 2
@@ -4593,7 +4595,7 @@ describe('MentionsInput', () => {
         const setData = vi.fn()
 
         const event = new Event(eventType, { bubbles: true })
-        event.clipboardData = { setData }
+        Object.assign(event, { clipboardData: { setData } })
 
         fireEvent(textarea, event)
 
@@ -4628,7 +4630,7 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
 
-        const textarea = screen.getByRole('combobox')
+        const textarea = screen.getByRole<InputElement>('combobox')
 
         const selectionStart = plainTextValue.indexOf('First') + 2
         const selectionEnd = plainTextValue.length
@@ -4657,7 +4659,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const selectionStart = plainTextValue.indexOf('First') + 2
       const selectionEnd = plainTextValue.indexOf('First') + 'First'.length + 5
@@ -4668,7 +4670,7 @@ describe('MentionsInput', () => {
       })
 
       const event = new Event('cut', { bubbles: true })
-      event.clipboardData = { setData: vi.fn() }
+      Object.assign(event, { clipboardData: { setData: vi.fn() } })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
 
@@ -4699,7 +4701,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const selectionStart = plainTextValue.indexOf('First') + 'First'.length
       const selectionEnd = plainTextValue.indexOf('Second') + 2
@@ -4710,7 +4712,7 @@ describe('MentionsInput', () => {
       })
 
       const event = new Event('cut', { bubbles: true })
-      event.clipboardData = { setData: vi.fn() }
+      Object.assign(event, { clipboardData: { setData: vi.fn() } })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
 
@@ -4741,7 +4743,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const selectionStart = plainTextValue.indexOf('First') + 2
       const selectionEnd = plainTextValue.indexOf('First') + 'First'.length + 5
@@ -4755,7 +4757,7 @@ describe('MentionsInput', () => {
       })
 
       const event = new Event('cut', { bubbles: true })
-      event.clipboardData = { setData: vi.fn() }
+      Object.assign(event, { clipboardData: { setData: vi.fn() } })
 
       fireEvent(textarea, event)
 
@@ -4778,14 +4780,16 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const pastedText = 'Not forget about @[Third](third)!'
 
       const event = new Event('paste', { bubbles: true })
-      event.clipboardData = {
-        getData: vi.fn((type) => (type === 'text/react-mentions' ? pastedText : '')),
-      }
+      Object.assign(event, {
+        clipboardData: {
+          getData: vi.fn((type) => (type === 'text/react-mentions' ? pastedText : '')),
+        },
+      })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
 
@@ -4815,14 +4819,16 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const pastedText = 'Not forget about @[Third](third)!'
 
       const event = new Event('paste', { bubbles: true })
-      event.clipboardData = {
-        getData: vi.fn((type) => (type === 'text/plain' ? pastedText : '')),
-      }
+      Object.assign(event, {
+        clipboardData: {
+          getData: vi.fn((type) => (type === 'text/plain' ? pastedText : '')),
+        },
+      })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
 
@@ -4852,7 +4858,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       const selectionStart = plainTextValue.indexOf('First')
       const selectionEnd = selectionStart + 'First'.length
 
@@ -4862,9 +4868,11 @@ describe('MentionsInput', () => {
       })
 
       const event = new Event('paste', { bubbles: true })
-      event.clipboardData = {
-        getData: vi.fn((type) => (type === 'text/plain' ? 'Replacement' : '')),
-      }
+      Object.assign(event, {
+        clipboardData: {
+          getData: vi.fn((type) => (type === 'text/plain' ? 'Replacement' : '')),
+        },
+      })
 
       fireEvent(textarea, event)
 
@@ -4882,26 +4890,28 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       textarea.setSelectionRange(0, 1)
       fireEvent.select(textarea, {
         target: { selectionStart: 0, selectionEnd: 1 },
       })
 
       const event = new Event('paste', { bubbles: true })
-      event.clipboardData = {
-        getData: vi.fn((type) => {
-          if (type === 'text/react-mentions') {
-            return '@[b:c](a)'
-          }
+      Object.assign(event, {
+        clipboardData: {
+          getData: vi.fn((type) => {
+            if (type === 'text/react-mentions') {
+              return '@[b:c](a)'
+            }
 
-          if (type === 'text/plain') {
-            return 'b:c'
-          }
+            if (type === 'text/plain') {
+              return 'b:c'
+            }
 
-          return ''
-        }),
-      }
+            return ''
+          }),
+        },
+      })
 
       fireEvent(textarea, event)
 
@@ -4916,9 +4926,11 @@ describe('MentionsInput', () => {
 
       const event = new Event('paste', { bubbles: true })
 
-      event.clipboardData = {
-        getData: vi.fn((type) => (type === 'text/plain' ? pastedText : '')),
-      }
+      Object.assign(event, {
+        clipboardData: {
+          getData: vi.fn((type) => (type === 'text/plain' ? pastedText : '')),
+        },
+      })
 
       const onMentionsChange = vi.fn()
 
@@ -4930,7 +4942,7 @@ describe('MentionsInput', () => {
 
       expect(onMentionsChange).not.toHaveBeenCalled()
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       fireEvent(textarea, event)
 
@@ -4957,7 +4969,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
 
       const selectionStart = plainTextValue.indexOf('First') + 2
       const selectionEnd = plainTextValue.length
@@ -5135,7 +5147,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       return { textarea, ...utils }
     }
@@ -5287,7 +5299,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
 
       const moveCaretInside = async (label: string) => {
@@ -5327,7 +5339,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
 
       const initialIndex = textarea.value.indexOf('First') + 1
@@ -5390,7 +5402,7 @@ describe('MentionsInput', () => {
 
         render(<MentionsInput value="@a">{stableChildren}</MentionsInput>)
 
-        const textarea = screen.getByRole('combobox')
+        const textarea = screen.getByRole<InputElement>('combobox')
         fireEvent.focus(textarea)
 
         await waitFor(() => {
@@ -5419,7 +5431,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
@@ -5450,7 +5462,7 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
 
-        const textarea = screen.getByRole('combobox')
+        const textarea = screen.getByRole<InputElement>('combobox')
         fireEvent.focus(textarea)
         textarea.setSelectionRange(2, 2)
         fireEvent.select(textarea)
@@ -5511,7 +5523,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
@@ -5575,7 +5587,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textarea)
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
@@ -5653,7 +5665,7 @@ describe('MentionsInput', () => {
       }
 
       render(<Wrapper />)
-      const textbox = screen.getByRole('combobox')
+      const textbox = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(textbox)
       textbox.setSelectionRange(initialValue.length, initialValue.length)
       fireEvent.select(textbox)
@@ -5739,7 +5751,7 @@ describe('MentionsInput', () => {
         </MentionsInput>
       )
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(combobox)
       combobox.setSelectionRange(2, 2)
       fireEvent.select(combobox)
@@ -5898,7 +5910,7 @@ describe('MentionsInput', () => {
     it('keeps suggestions available while value updates inside startTransition', async () => {
       render(<OverlayTransitionWrapper />)
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(combobox)
       combobox.setSelectionRange(1, 1)
       fireEvent.select(combobox)
@@ -5943,7 +5955,7 @@ describe('MentionsInput', () => {
     it('updates inline completion through transitions', async () => {
       render(<InlineTransitionWrapper />)
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<InputElement>('combobox')
       fireEvent.focus(combobox)
       combobox.setSelectionRange(4, 4)
       fireEvent.select(combobox)
@@ -5973,7 +5985,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.change(textarea, { target: { value: 'hello world' } })
 
     expect(onChange).toHaveBeenCalled()
@@ -5991,7 +6003,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     fireEvent.blur(textarea)
 
@@ -6010,7 +6022,7 @@ describe('MentionsInput', () => {
       </MentionsInput>
     )
 
-    const textarea = screen.getByRole('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     fireEvent.focus(textarea)
     textarea.setSelectionRange(1, 1)
     fireEvent.select(textarea)
@@ -6166,8 +6178,7 @@ describe('MentionsInput', () => {
       const updateSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
       const originalRAF = globalThis.requestAnimationFrame
 
-      delete (globalThis as typeof globalThis & { requestAnimationFrame?: unknown })
-        .requestAnimationFrame
+      delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
 
       try {
         act(() => {
@@ -6177,8 +6188,7 @@ describe('MentionsInput', () => {
         expect(updateSpy).toHaveBeenCalled()
       } finally {
         if (originalRAF === undefined) {
-          delete (globalThis as typeof globalThis & { requestAnimationFrame?: unknown })
-            .requestAnimationFrame
+          delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
         } else {
           ;(
             globalThis as typeof globalThis & {
@@ -6295,7 +6305,7 @@ describe('MentionsInput', () => {
         })
 
         const instance = ref.current as unknown as any
-        const combobox = screen.getByRole('combobox')
+        const combobox = screen.getByRole<InputElement>('combobox')
         if (!(combobox instanceof HTMLTextAreaElement)) {
           throw new TypeError('Expected MentionsInput combobox to render a textarea')
         }
@@ -6315,7 +6325,7 @@ describe('MentionsInput', () => {
               isComposing: true,
               data: '\u0301',
             },
-          } as React.ChangeEvent<HTMLTextAreaElement>)
+          })
         })
 
         await waitFor(() => {
@@ -6360,7 +6370,7 @@ describe('MentionsInput', () => {
               isComposing: true,
               data: 'x',
             },
-          } as React.ChangeEvent<HTMLTextAreaElement>)
+          })
         })
 
         expect(instance.state.selectionEnd).toBe(2)
@@ -6613,7 +6623,7 @@ describe('MentionsInput', () => {
         </PublicMentionsInput>
       )
 
-      const input = screen.getByRole('combobox')
+      const input = screen.getByRole<InputElement>('combobox')
       const highlighter = container.querySelector('[data-slot="highlighter"]') as HTMLDivElement
 
       expect(getComputedStyleSpy).toHaveBeenCalledWith(input)
@@ -6692,7 +6702,7 @@ describe('MentionsInput', () => {
       )
 
       const instance = ref.current as unknown as any
-      const input = screen.getByRole('combobox')
+      const input = screen.getByRole<InputElement>('combobox')
 
       act(() => {
         instance.setState({ selectionStart: 1, selectionEnd: 1 })
@@ -6708,11 +6718,11 @@ describe('MentionsInput', () => {
       unmount()
     })
 
-    it('measures inline suggestions from current state during a view-sync flush', () => {
+    it('measures inline suggestions from current state during a view-sync flush', async () => {
       const ref = React.createRef<MentionsInputHandle>()
       const { unmount } = render(
         <MentionsInput ref={ref} value="@a" suggestionsDisplay="inline">
-          <Mention trigger="@" data={data} />
+          <Mention trigger="@" data={[{ id: 'alice', display: 'Alice' }]} />
         </MentionsInput>
       )
 
@@ -6734,20 +6744,12 @@ describe('MentionsInput', () => {
         value: () => ({ left: 12, top: 18, right: 0, bottom: 0, width: 0, height: 4 }),
       })
 
+      const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+      act(() => input.focus())
+      input.setSelectionRange(2, 2)
+      fireEvent(document, new Event('selectionchange'))
+      await waitFor(() => expect(instance.canApplyInlineSuggestion()).toBe(true))
       instance.highlighterElement = highlighter
-      instance.state.selectionStart = 2
-      instance.state.selectionEnd = 2
-      instance.state.suggestions = {
-        0: {
-          queryInfo: {
-            childIndex: 0,
-            query: 'a',
-            querySequenceStart: 0,
-            querySequenceEnd: 2,
-          },
-          results: [{ id: 'alice', display: 'Alice' }],
-        },
-      }
 
       act(() => {
         instance.requestViewSync({ measureInline: true }, { flushNow: true })
@@ -6772,7 +6774,7 @@ describe('MentionsInput', () => {
       )
 
       const instance = ref.current as unknown as any
-      const textarea = screen.getByRole('combobox')
+      const textarea = screen.getByRole<InputElement>('combobox')
       const foreignTarget = document.createElement('div')
       const preventDefault = vi.fn()
       const setData = vi.fn()

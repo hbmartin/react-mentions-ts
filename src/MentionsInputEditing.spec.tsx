@@ -1,4 +1,3 @@
-import React from 'react'
 import { Mention, createMarkupSerializer } from './index'
 import { parse, project, resolveRange } from './engine/document'
 import { edit, selection, type Intent } from './engine/edits'

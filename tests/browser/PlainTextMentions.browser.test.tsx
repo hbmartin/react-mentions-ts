@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput, createPlainTextSerializer } from '../../src'
 import type { MentionSerializer, MentionsInputChangeEvent } from '../../src'
