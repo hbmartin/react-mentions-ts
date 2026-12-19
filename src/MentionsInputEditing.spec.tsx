@@ -61,6 +61,21 @@ describe('MentionsInputEditing', () => {
     expect(result.nextSelectionStart).toBe('Hello\nthere'.length)
   })
 
+  it.each([
+    ['a template', '@[__display__]\r\n(__id__)', { id: 'ada', display: 'Ada' }],
+    ['an id', '@[__display__](__id__)', { id: 'team\r\n1', display: 'Team' }],
+  ])('keeps the line breaks %s holds in pasted markup', (_name, markup, mention) => {
+    const crlfConfig = readConfigFromChildren([
+      <Mention key="mention" trigger="@" data={[]} markup={markup} />,
+    ])
+    const mentionMarkup = crlfConfig[0].serializer.insert(mention)
+    const result = applyPasteToMentionsValue('', crlfConfig, 0, 0, `\r\n${mentionMarkup}\r\n`)
+
+    expect(result.value).toBe(`\n${mentionMarkup}\n`)
+    expect(result.snapshot.mentions).toMatchObject([mention])
+    expect(result.nextSelectionStart).toBe(`\n${mention.display}\n`.length)
+  })
+
   it('cuts mention markup while restoring the caret to the selection start', () => {
     const result = applyCutToMentionsValue('Hello @[Walter White](user:walter)', config, 6, 18)
 
