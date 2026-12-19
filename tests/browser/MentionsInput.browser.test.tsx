@@ -472,6 +472,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     suggestionsDisplay,
     displayTransform,
     inputRef,
+    trigger = '@',
   }: {
     readonly initialValue: string
     readonly onValue: (value: string) => void
@@ -479,6 +480,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     readonly suggestionsDisplay?: 'inline'
     readonly displayTransform?: (id: string, display: string) => string
     readonly inputRef?: React.Ref<MentionsInputHandle>
+    readonly trigger?: string | RegExp
   }) {
     const [value, setValue] = useState(initialValue)
     return (
@@ -494,7 +496,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
         }}
       >
         <Mention
-          trigger="@"
+          trigger={trigger}
           data={[{ id: 'ada', display: 'Ada' }]}
           displayTransform={displayTransform}
         />
@@ -573,4 +575,71 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
       await expect.poll(() => control.selectionStart).toBe(1)
     }
   )
+
+  it('adds no line break for a \\r inside a mention a line break typed in it removes', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'Hi @[Ada\rBob](ada) end'}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    const control = await focusControlAt('Hi Ada\n'.length)
+    expect(control.value).toBe('Hi Ada\nBob end')
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('Hi \n end')
+    await expect.poll(() => control.value).toBe('Hi \n end')
+  })
+
+  // Reads a query only before a line break or at the end, as an input drops both.
+  const beforeLineBreak = /(@([a-z]+))(?=\n|$)/
+
+  it('accepts an inline hint at the caret an input shows before a line break it dropped', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'@a\n'}
+        singleLine
+        suggestionsDisplay="inline"
+        trigger={beforeLineBreak}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    const control = await focusControlAt(2)
+    expect(control.value).toBe('@a')
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\n')
+  })
+
+  it('draws an inline hint where an input shows the caret, also before a dropped line break', async () => {
+    const hintLeft = async (initialValue: string): Promise<number> => {
+      const { unmount } = await renderBrowser(
+        <ValueFixture
+          initialValue={initialValue}
+          singleLine
+          suggestionsDisplay="inline"
+          trigger={beforeLineBreak}
+          onValue={() => {}}
+        />
+      )
+      const control = await focusControlAt(2)
+      await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+      const left = () =>
+        (document.querySelector('[data-slot="inline-suggestion"]')?.getBoundingClientRect().left ??
+          0) - control.getBoundingClientRect().left
+      // Once it is measured, the hint is past the `@a` the input shows.
+      await expect.poll(left).toBeGreaterThan(10)
+      const measured = left()
+      await unmount()
+      return measured
+    }
+
+    const atEnd = await hintLeft('@a')
+    expect(Math.abs((await hintLeft('@a\n')) - atEnd)).toBeLessThan(1)
+  })
 })

@@ -8,7 +8,9 @@ import { areMentionSelectionsEqual } from './utils/areMentionSelectionsEqual'
 
 interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
-  /** The selection in the plain text's offsets, as the mentions are. */
+  /** The selection as the control holds it, which tells whether it moved. */
+  controlSelection: readonly [start: number | null, end: number | null]
+  /** The same selection in the plain text's offsets, as the mentions are. */
   selectionStart: number | null
   selectionEnd: number | null
   config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
@@ -22,12 +24,14 @@ interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
 interface PreviousSelectionCommit<Extra extends Record<string, unknown>> {
   value: string
   config: PreparedMentionChildConfig<Extra>[]
+  controlSelection: readonly [start: number | null, end: number | null]
   selectionStart: number | null
   selectionEnd: number | null
 }
 
 export const useMentionSelectionChange = <Extra extends Record<string, unknown>>({
   props,
+  controlSelection,
   selectionStart,
   selectionEnd,
   config,
@@ -37,6 +41,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
   const previousCommitRef = useRef<PreviousSelectionCommit<Extra>>({
     value: props.value ?? '',
     config: [...config],
+    controlSelection,
     selectionStart,
     selectionEnd,
   })
@@ -48,9 +53,11 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
 
   useEffect(() => {
     const previousCommit = previousCommitRef.current
+    // Where the value's line endings change alone, the plain text's offsets move and the
+    // control's selection does not.
     const selectionPositionsChanged =
-      selectionStart !== previousCommit.selectionStart ||
-      selectionEnd !== previousCommit.selectionEnd
+      controlSelection[0] !== previousCommit.controlSelection[0] ||
+      controlSelection[1] !== previousCommit.controlSelection[1]
     const currentValue = props.value ?? ''
     const configChanged = !areMentionConfigsEqual(previousCommit.config, config)
     const valueChanged = currentValue !== previousCommit.value || configChanged
@@ -96,6 +103,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
     previousCommitRef.current = {
       value: currentValue,
       config: [...config],
+      controlSelection,
       selectionStart,
       selectionEnd,
     }

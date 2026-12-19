@@ -529,9 +529,10 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       : null
   )
 
-  // The selection is in the plain text's offsets, as the query is.
+  // The caret is the control's, as the state holds it; `toControlOffset` puts the query's end,
+  // in the plain text's offsets, in the control, where both name one place.
   const canApplyInlineSuggestion = useEventCallback(
-    (selectionStart: number | null, selectionEnd: number | null): boolean => {
+    (toControlOffset: (plainTextOffset: number) => number): boolean => {
       if (!argsRef.current.isInlineAutocomplete) {
         return false
       }
@@ -541,11 +542,12 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
         return false
       }
 
+      const { selectionStart, selectionEnd } = argsRef.current.stateRef.current
       if (selectionStart === null || selectionEnd === null || selectionStart !== selectionEnd) {
         return false
       }
 
-      return selectionEnd === inlineSuggestion.queryInfo.querySequenceEnd
+      return selectionEnd === toControlOffset(inlineSuggestion.queryInfo.querySequenceEnd)
     }
   )
 

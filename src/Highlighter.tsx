@@ -6,6 +6,7 @@ import {
   highlighterSubstringStructuralStyle,
 } from './structuralStyles'
 import { iterateMentionsMarkup, isNumber, cn } from './utils'
+import { toControlParts } from './utils/controlText'
 import isStoredAsShown from './utils/isStoredAsShown'
 import readConfigFromChildren, { collectMentionElements } from './utils/readConfigFromChildren'
 import { useEventCallback } from './utils/useEventCallback'
@@ -26,6 +27,7 @@ const generateComponentKey = (usedKeys: Record<string, number>, id: string) => {
 }
 
 interface HighlighterProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
+  /** The selection as the control holds it, whose line breaks the highlighter draws alike. */
   readonly selectionStart: number | null
   readonly selectionEnd: number | null
   readonly value?: string
@@ -42,11 +44,13 @@ interface HighlighterProps<Extra extends Record<string, unknown> = Record<string
   readonly mentionSelectionMap?: Record<string, MentionSelectionState>
 }
 
+// `value` and `display` are drawn as the control holds them, from `shownIndex` in its text;
+// `index` is where the segment's markup starts in the value.
 interface TextHighlighterSegment {
   readonly type: 'text'
   readonly key: string
   readonly index: number
-  readonly plainTextIndex: number
+  readonly shownIndex: number
   readonly value: string
 }
 
@@ -55,6 +59,7 @@ interface MentionHighlighterSegment {
   readonly key: string
   readonly id: string
   readonly index: number
+  readonly shownIndex: number
   readonly display: string
   readonly mentionChildIndex: number
   readonly plainTextIndex: number
@@ -62,6 +67,9 @@ interface MentionHighlighterSegment {
 }
 
 type HighlighterSegment = TextHighlighterSegment | MentionHighlighterSegment
+type ParsedHighlighterSegment =
+  | Omit<TextHighlighterSegment, 'shownIndex'>
+  | Omit<MentionHighlighterSegment, 'shownIndex'>
 
 // Alignment, clipping, colour and white space are structural styles; the layout pass
 // gives the highlighter the input's border box, typography, padding and border widths.
@@ -231,17 +239,17 @@ const HighlighterMentionSegment = React.memo(function HighlighterMentionSegment(
 
 const buildHighlighterSegments = <Extra extends Record<string, unknown>>(
   value: string,
-  config: ReadonlyArray<MentionChildConfig<Extra>>
+  config: ReadonlyArray<MentionChildConfig<Extra>>,
+  singleLine: boolean
 ): HighlighterSegment[] => {
-  const segments: HighlighterSegment[] = []
+  const parsed: ParsedHighlighterSegment[] = []
   const componentKeys: Record<string, number> = {}
 
-  const textIteratee = (substr: string, index: number, plainTextIndex: number) => {
-    segments.push({
+  const textIteratee = (substr: string, index: number) => {
+    parsed.push({
       type: 'text',
       key: `text:${index.toString()}:${substr.length.toString()}`,
       index,
-      plainTextIndex,
       value: substr,
     })
   }
@@ -254,7 +262,7 @@ const buildHighlighterSegments = <Extra extends Record<string, unknown>>(
     display: string,
     mentionChildIndex: number
   ) => {
-    segments.push({
+    parsed.push({
       type: 'mention',
       key: `mention:${generateComponentKey(componentKeys, id)}`,
       id,
@@ -268,44 +276,64 @@ const buildHighlighterSegments = <Extra extends Record<string, unknown>>(
 
   iterateMentionsMarkup(value, config, mentionIteratee, textIteratee)
 
-  return segments
+  // Drawn with the line breaks the control holds, those of transformed displays included.
+  const shown = toControlParts(
+    parsed.map((segment) => (segment.type === 'text' ? segment.value : segment.display)),
+    singleLine
+  )
+  let shownIndex = 0
+  return parsed.map((segment, at) => {
+    const part = shown[at]
+    const placed: HighlighterSegment =
+      segment.type === 'text'
+        ? { ...segment, shownIndex, value: part }
+        : { ...segment, shownIndex, display: part }
+    shownIndex += part.length
+    return placed
+  })
 }
 
 const toTextSegment = (segment: MentionHighlighterSegment): TextHighlighterSegment => ({
   type: 'text',
   key: segment.key,
   index: segment.index,
-  plainTextIndex: segment.plainTextIndex,
+  shownIndex: segment.shownIndex,
   value: segment.display,
 })
 
-const getCaretPositionInMarkup = (
+/**
+ * Where the caret is drawn, at `offset` in what segment `at` shows: in the first text segment
+ * that shows it, or inside a mention stored as shown, which is then drawn as text; at the end
+ * of the text before any other mention it is inside; after the segments, past a mention
+ * ending them.
+ */
+const findCaret = (
   segments: ReadonlyArray<HighlighterSegment>,
-  valueLength: number,
   selectionStart: number | null,
   selectionEnd: number | null
-): number | null => {
+): { readonly at: number; readonly offset: number } | null => {
   if (selectionStart !== selectionEnd || !isNumber(selectionStart)) {
     return null
   }
 
-  for (const segment of segments) {
+  for (const [at, segment] of segments.entries()) {
+    const offset = selectionStart - segment.shownIndex
     if (segment.type === 'text') {
-      if (segment.plainTextIndex + segment.value.length >= selectionStart) {
-        return segment.index + selectionStart - segment.plainTextIndex
+      if (offset <= segment.value.length) {
+        return { at, offset }
       }
-      continue
-    }
-
-    if (segment.plainTextIndex + segment.display.length > selectionStart) {
-      // A mention stored as shown maps one to one, so the caret can sit inside it.
+    } else if (offset < segment.display.length) {
+      // Every mention comes after a text segment, empty or not, which ends where it starts.
       return segment.storedAsShown
-        ? segment.index + Math.max(0, selectionStart - segment.plainTextIndex)
-        : segment.index
+        ? { at, offset }
+        : { at: at - 1, offset: segment.shownIndex - segments[at - 1].shownIndex }
     }
   }
 
-  return valueLength
+  const last = segments.at(-1)
+  return last?.type === 'text'
+    ? { at: segments.length - 1, offset: last.value.length }
+    : { at: segments.length, offset: 0 }
 }
 
 function Highlighter<Extra extends Record<string, unknown> = Record<string, unknown>>({
@@ -332,28 +360,23 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     () => configProp ?? readConfigFromChildren<Extra>(mentionChildren),
     [configProp, mentionChildren]
   )
-  const segments = useMemo(() => buildHighlighterSegments(value, config), [config, value])
+  const segments = useMemo(
+    () => buildHighlighterSegments(value, config, singleLine),
+    [config, singleLine, value]
+  )
 
   const rootClassName = cn(className)
   const substringClass = cn(substringClassName)
   const caretClass = cn(caretClassName)
   const selectionMap = mentionSelectionMap ?? {}
-  const caretPositionInMarkup = getCaretPositionInMarkup(
-    segments,
-    value.length,
-    selectionStart,
-    selectionEnd
-  )
+  const caret = findCaret(segments, selectionStart, selectionEnd)
 
-  const resultComponents: React.ReactNode[] = segments.map((parsedSegment) => {
+  const resultComponents: React.ReactNode[] = segments.map((parsedSegment, at) => {
+    const caretOffset = caret?.at === at ? caret.offset : null
     // While the caret is inside a mention stored as shown, it is drawn as the text it is,
     // so the caret marker can measure where in it the caret is.
     const segment =
-      parsedSegment.type === 'mention' &&
-      parsedSegment.storedAsShown &&
-      isNumber(caretPositionInMarkup) &&
-      caretPositionInMarkup > parsedSegment.index &&
-      caretPositionInMarkup < parsedSegment.index + parsedSegment.display.length
+      parsedSegment.type === 'mention' && caretOffset !== null
         ? toTextSegment(parsedSegment)
         : parsedSegment
 
@@ -374,13 +397,6 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
       )
     }
 
-    const caretOffset =
-      isNumber(caretPositionInMarkup) &&
-      caretPositionInMarkup >= segment.index &&
-      caretPositionInMarkup <= segment.index + segment.value.length
-        ? caretPositionInMarkup - segment.index
-        : null
-
     return (
       <HighlighterTextSegment
         caretClassName={caretClass}
@@ -395,11 +411,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     )
   })
 
-  if (
-    isNumber(caretPositionInMarkup) &&
-    caretPositionInMarkup === value.length &&
-    segments.at(-1)?.type === 'mention'
-  ) {
+  if (caret?.at === segments.length && segments.at(-1)?.type === 'mention') {
     resultComponents.push(
       <HighlighterCaret
         className={caretClass}
