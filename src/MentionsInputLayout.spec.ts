@@ -1321,8 +1321,9 @@ describe('MentionsInputLayout', () => {
     })
 
     // The probe's box lands where the browser would put the list: in a containing block
-    // whose padding edge is at (20, 10) on screen, scaled by `scale`.
-    const placeInProbedHost = (scale: number) => {
+    // whose padding edge is at (20, 10) on screen, scaled by `scale`. The browser may round
+    // the box's offset size.
+    const placeInProbedHost = (scale: number, offsetSize = 100) => {
       const host = document.createElement('div')
       const highlighter = document.createElement('div')
       document.body.append(host)
@@ -1334,7 +1335,7 @@ describe('MentionsInputLayout', () => {
             lay(
               box,
               { left: 20, top: 10, width: 100 * scale, height: 100 * scale },
-              { offsetWidth: 100, offsetHeight: 100 }
+              { offsetWidth: offsetSize, offsetHeight: offsetSize }
             )
           }
         }
@@ -1374,6 +1375,14 @@ describe('MentionsInputLayout', () => {
       const position = placeInProbedHost(0.994)
       expect(position?.left).toBeCloseTo((40 + 30 * 0.994 - 20) / 0.994, 6)
       expect(position?.top).toBeCloseTo((20 + 20 * 0.994 - 10) / 0.994, 6)
+    })
+
+    it("reads the probe's scale against its own size, not its rounded offset size", () => {
+      // WebKit reports an offset size of 101 for the 100px box at a fractional zoom.
+      const position = placeInProbedHost(0.6065, 101)
+      expect(position?.left).toBeCloseTo((40 + 30 * 0.6065 - 20) / 0.6065, 6)
+      expect(position?.top).toBeCloseTo((20 + 20 * 0.6065 - 10) / 0.6065, 6)
+      expect(position?.width).toBeCloseTo(400, 6)
     })
 
     it("measures a portaled list's position with the list's own zoom", () => {

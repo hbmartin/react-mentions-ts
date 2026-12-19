@@ -718,6 +718,16 @@ describe('highlighter box follows the input box', () => {
       'a scaled ancestor whose CSS zooms the list',
       { pageCss: '.scaled-host > [data-slot="suggestions"] { zoom: 0.8; }' },
     ],
+    // WebKit rounds the probe's offset size at a fractional zoom (101 for its 100px box): a
+    // 1% error, 4px this far from the origin.
+    [
+      'a fractionally zoomed ancestor whose list is zoomed too',
+      {
+        scale: 1,
+        hostStyle: { zoom: 0.6071, padding: '700px 0 0 500px', marginTop: 0 },
+        pageCss: '.scaled-host > [data-slot="suggestions"] { zoom: 0.999; }',
+      },
+    ],
     // A 100px box would overflow this host and show its scrollbar, on the left.
     [
       'a short right-to-left scrolling ancestor',
