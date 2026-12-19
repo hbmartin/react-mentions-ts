@@ -59,7 +59,7 @@ describe('useMentionValueSnapshot', () => {
     const { getApi, rerender, onApi } = renderSnapshotHarness({ value: 'seed' })
 
     act(() => {
-      getApi().cacheSnapshot('', getApi().getCurrentConfig(), cachedSnapshot)
+      getApi().cacheSnapshot(cachedSnapshot)
     })
 
     rerender(
@@ -79,7 +79,7 @@ describe('useMentionValueSnapshot', () => {
     )
     const proposal = getApi().currentSnapshot
     expect(proposal).toMatchObject({ plainText: 'Grace', idValue: '2' })
-    getApi().cacheSnapshot(proposal.value, getApi().getCurrentConfig(), proposal)
+    getApi().cacheSnapshot(proposal)
     rerender(
       <SnapshotHarness value={proposal.value} onApi={onApi}>
         {tagMention}
