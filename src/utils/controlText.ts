@@ -43,6 +43,30 @@ const isHiddenAt = (text: string, index: number, singleLine: boolean): boolean =
 }
 
 /**
+ * Consecutive parts of one text, each as the control holds it: a `\r\n` split between two
+ * parts is one line break, held in the first.
+ */
+export const toControlParts = (
+  parts: readonly string[],
+  singleLine: boolean
+): readonly string[] => {
+  const text = parts.join('')
+  if (!holdsHiddenLineBreaks(text, singleLine)) {
+    return parts
+  }
+  let index = 0
+  return parts.map((part) => {
+    let held = ''
+    for (const end = index + part.length; index < end; index += 1) {
+      if (!isHiddenAt(text, index, singleLine)) {
+        held += text[index] === '\r' ? '\n' : text[index]
+      }
+    }
+    return held
+  })
+}
+
+/**
  * Where an offset in the control is in the text. In a textarea that is one place, never
  * between `\r` and `\n`. In an input, line breaks the control dropped there come before it
  * (`'after'`) or after it (`'before'`), unless that puts it inside an atomic range one of
@@ -157,11 +181,14 @@ export const toTextChange = (
       ? Math.max(start, toTextOffset(text, removedEnd, singleLine, 'before', atomic))
       : start
   // A lone `\r` right before the change would join a `\n` the change puts after it into one
-  // line break, where the control shows two: it gets a `\n` of its own first.
+  // line break, where the control shows two: it gets a `\n` of its own first. An end of the
+  // change inside an atomic range takes in the whole range, and what is next to that counts.
+  const spliceStart = atomic.find(([from, to]) => from < start && start < to)?.[0] ?? start
+  const spliceEnd = atomic.find(([from, to]) => from < end && end < to)?.[1] ?? end
   const joinsLineBreaks =
     (typed.length > 0 || end > start) &&
-    text[start - 1] === '\r' &&
-    (typed.length > 0 ? typed[0] : text[end]) === '\n'
+    text[spliceStart - 1] === '\r' &&
+    (typed.length > 0 ? typed[0] : text[spliceEnd]) === '\n'
   const inserted = joinsLineBreaks ? `\n${typed}` : typed
 
   return {

@@ -119,13 +119,10 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const inputElementRef = React.useRef<InputElement | null>(null)
-    // The harness holds no line breaks the control holds otherwise, so its selection is the
-    // plain text's as it is.
+    // The harness holds no line breaks the control holds otherwise, so the plain text's
+    // offsets are the control's as they are.
     const canApplyInlineSuggestion = (): boolean =>
-      suggestionsQuery.canApplyInlineSuggestion(
-        stateRef.current.selectionStart,
-        stateRef.current.selectionEnd
-      )
+      suggestionsQuery.canApplyInlineSuggestion((offset) => offset)
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
@@ -1826,8 +1823,179 @@ describe('MentionsInput', () => {
 
       await waitFor(() => {
         const caret = container.querySelector('[data-mentions-caret]')
-        expect(caret?.previousElementSibling?.textContent).toBe('\r\nxy')
+        expect(caret?.previousElementSibling?.textContent).toBe('\nxy')
       })
+    })
+
+    it('adds no line break for a \\r inside a mention a line break typed in it removes', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={'Hi @[Ada\rBob](ada) end'} onMentionsChange={onMentionsChange}>
+          <Mention trigger="@" data={[]} />
+        </PickInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(control.value).toBe('Hi Ada\nBob end')
+
+      selectIn(control, 'Hi Ada\n'.length)
+      typeAt(control, 'Hi Ada\n'.length, 'Hi Ada\n\nBob end', 'Hi Ada\n\n'.length)
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('Hi \n end')
+      await waitFor(() => {
+        expect(control.value).toBe('Hi \n end')
+      })
+    })
+
+    // An inline input whose value the test can change as a parent would.
+    function ControlledInline({
+      initialValue,
+      trigger = '@',
+      onMentionsChange,
+      valueRef,
+    }: {
+      initialValue: string
+      trigger?: string | RegExp
+      onMentionsChange: (change: MentionsInputChangeEvent) => void
+      valueRef?: { current: ((value: string) => void) | null }
+    }) {
+      const [value, setValue] = React.useState(initialValue)
+      if (valueRef !== undefined) {
+        valueRef.current = setValue
+      }
+      return (
+        <MentionsInput
+          value={value}
+          singleLine
+          suggestionsDisplay="inline"
+          onMentionsChange={(change) => {
+            onMentionsChange(change)
+            setValue(change.value)
+          }}
+        >
+          <Mention trigger={trigger} data={[{ id: 'ada', display: 'Ada' }]} />
+        </MentionsInput>
+      )
+    }
+
+    it('accepts an inline hint at the caret an input shows before a line break it dropped', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <ControlledInline
+          initialValue={'@a\n'}
+          trigger={/(@([a-z]+))(?=\n|$)/}
+          onMentionsChange={onMentionsChange}
+        />
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(control.value).toBe('@a')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+    })
+
+    it('accepts an inline hint after the value gains a line break the input drops', async () => {
+      const onMentionsChange = vi.fn()
+      const valueRef: { current: ((value: string) => void) | null } = { current: null }
+      render(
+        <ControlledInline
+          initialValue="@a"
+          onMentionsChange={onMentionsChange}
+          valueRef={valueRef}
+        />
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      act(() => {
+        valueRef.current?.('@a\n')
+      })
+      expect(control.value).toBe('@a')
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+    })
+
+    it('queries before the line breaks an input dropped at the caret', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={'@a\n'} onMentionsChange={onMentionsChange} singleLine>
+          <Mention trigger="@" data={[{ id: 'ada', display: 'Ada' }]} />
+        </PickInput>
+      )
+
+      const control = await pickFirstAt(2)
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+      })
+      expect(control.selectionStart).toBe('Ada'.length)
+    })
+
+    it('puts the caret after inserted text the new value reads otherwise than alone', async () => {
+      // Reads a mention only at the start of a value: the inserted text alone is one, and
+      // between X and Y it is text.
+      const atStart: MentionSerializer = {
+        id: 'at-start',
+        insert: ({ id, display }) => `@[${display}]\r\n(${String(id)})`,
+        findAll: (value) => {
+          const match = /^@\[([^\]]+)\]\r\n\(([^)]+)\)/.exec(value)
+          return match === null
+            ? []
+            : [{ markup: match[0], index: 0, id: match[2], display: match[1] }]
+        },
+      }
+      const onMentionsChange = vi.fn()
+      const ref = React.createRef<MentionsInputHandle>()
+      render(
+        <PickInput initialValue="XY" onMentionsChange={onMentionsChange} inputRef={ref}>
+          <Mention trigger="@" data={[]} markup={atStart} />
+        </PickInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 1)
+      act(() => {
+        ref.current?.insertText('@[Ada]\r\n(ada)')
+      })
+
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('X@[Ada]\r\n(ada)Y')
+      await waitFor(() => {
+        expect(control.value).toBe('X@[Ada]\n(ada)Y')
+        expect(control.selectionStart).toBe('X@[Ada]\n(ada)'.length)
+      })
+    })
+
+    it('reports no selection change when only the line endings of the value change', async () => {
+      const onMentionSelectionChange = vi.fn()
+      const { rerender } = render(
+        <MentionsInput value={'A\r\nB'} onMentionSelectionChange={onMentionSelectionChange}>
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 'A\nB'.length)
+      await waitFor(() => {
+        expect(onMentionSelectionChange).toHaveBeenCalled()
+      })
+      onMentionSelectionChange.mockClear()
+
+      rerender(
+        <MentionsInput value={'A\nB'} onMentionSelectionChange={onMentionSelectionChange}>
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+
+      expect(control.selectionStart).toBe('A\nB'.length)
+      expect(onMentionSelectionChange).not.toHaveBeenCalled()
     })
 
     it('parses the inserted text alone only when the new value reads another id', async () => {

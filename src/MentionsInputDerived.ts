@@ -7,7 +7,7 @@ import type {
 } from './types'
 import { getMentionsAndPlainText, iterateMentionsMarkup } from './utils'
 import type { AtomicRanges } from './utils/controlText'
-import { holdsHiddenLineBreaks, toTextRange } from './utils/controlText'
+import { holdsHiddenLineBreaks, toTextOffset, toTextRange } from './utils/controlText'
 import isStoredAsShown from './utils/isStoredAsShown'
 
 export interface MentionValueSnapshot<
@@ -72,6 +72,50 @@ export const toPlainTextSelection = <Extra extends Record<string, unknown>>(
     : [selectionStart, selectionEnd]
 
 /**
+ * A caret in the control, in the plain text's own offsets: in an input, before the line breaks
+ * it dropped there (`'before'`), as a query reads the text up to it, or after them. One that
+ * shows at a mention's edge is at that edge.
+ */
+export const toPlainTextOffset = <Extra extends Record<string, unknown>>(
+  snapshot: MentionValueSnapshot<Extra>,
+  offset: number,
+  singleLine: boolean,
+  bias: 'before' | 'after'
+): number =>
+  holdsHiddenLineBreaks(snapshot.plainText, singleLine)
+    ? toTextOffset(snapshot.plainText, offset, singleLine, bias, getAtomicRanges(snapshot))
+    : offset
+
+/**
+ * The plain-text index at `markupIndex` of `value`: inside a mention stored as shown, which
+ * maps one to one, the same place in it; inside any other mention, its end.
+ */
+export const getPlainTextIndexAt = <Extra extends Record<string, unknown>>(
+  value: string,
+  config: ReadonlyArray<MentionChildConfig<Extra>>,
+  markupIndex: number
+): number => {
+  let found: number | undefined
+  iterateMentionsMarkup(
+    value,
+    config,
+    (markup, index, plainTextIndex, _id, display) => {
+      if (found === undefined && index < markupIndex && markupIndex <= index + markup.length) {
+        found =
+          plainTextIndex + (isStoredAsShown(markup, display) ? markupIndex - index : display.length)
+      }
+    },
+    (text, index, plainTextIndex) => {
+      if (found === undefined && index <= markupIndex && markupIndex <= index + text.length) {
+        found = plainTextIndex + markupIndex - index
+      }
+    }
+  )
+  // Only an empty value has no part to find it in.
+  return found ?? 0
+}
+
+/**
  * The mention stored as shown that a pick for `queryInfo` replaces whole: the child's own
  * mention, its query starting where the mention starts and ending inside it (`@al|ice`).
  */
@@ -89,9 +133,7 @@ export const findReplacedMention = <Extra extends Record<string, unknown>>(
  * What a pick inserted at `start` of `value` reads as: the id of the mention of `childIndex`
  * whose stored text lies entirely inside `[start, mentionEnd)`, if any rather than one running
  * into the text after it, and where the caret goes after everything inserted up to
- * `insertEnd` (a serializer's suffix, the appended space). That is the plain-text index at
- * `insertEnd`; inside a mention stored as shown, which maps one to one, the same; inside any
- * other mention, its end.
+ * `insertEnd` (a serializer's suffix, the appended space).
  */
 export const readInsertedMention = <Extra extends Record<string, unknown>>(
   value: string,
@@ -102,11 +144,10 @@ export const readInsertedMention = <Extra extends Record<string, unknown>>(
   insertEnd: number
 ): { id: string; caret: number } | undefined => {
   let id: string | undefined
-  let caret: number | undefined
   iterateMentionsMarkup(
     value,
     config,
-    (markup, index, plainTextIndex, mentionId, display, mentionChildIndex) => {
+    (markup, index, _plainTextIndex, mentionId, _display, mentionChildIndex) => {
       if (
         id === undefined &&
         mentionChildIndex === childIndex &&
@@ -115,18 +156,9 @@ export const readInsertedMention = <Extra extends Record<string, unknown>>(
       ) {
         id = mentionId
       }
-      if (caret === undefined && index < insertEnd && insertEnd <= index + markup.length) {
-        caret =
-          plainTextIndex + (isStoredAsShown(markup, display) ? insertEnd - index : display.length)
-      }
-    },
-    (text, index, plainTextIndex) => {
-      if (caret === undefined && index <= insertEnd && insertEnd <= index + text.length) {
-        caret = plainTextIndex + insertEnd - index
-      }
     }
   )
-  return id === undefined || caret === undefined ? undefined : { id, caret }
+  return id === undefined ? undefined : { id, caret: getPlainTextIndexAt(value, config, insertEnd) }
 }
 
 export const createMentionSelectionContext = <Extra extends Record<string, unknown>>(

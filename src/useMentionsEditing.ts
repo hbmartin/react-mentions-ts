@@ -18,6 +18,7 @@ import {
   findReplacedMention,
   getAtomicRanges,
   readInsertedMention,
+  toPlainTextOffset,
   toPlainTextSelection,
 } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
@@ -586,13 +587,16 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const isAtLastPick =
           !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
         if (!isAtLastPick) {
-          // Read in the text's own offsets when the control shows the text; the control's
-          // text is read as it is while the value lags behind.
+          // Read in the text's own offsets when the control shows the text, up to the line
+          // breaks an input dropped at the caret, as the text before it ends there; the
+          // control's text is read as it is while the value lags behind.
           const snapshot = getCurrentSnapshot()
           const singleLine = isSingleLineControl(input)
           if (toControlText(snapshot.plainText, singleLine) === input.value) {
-            const [caret] = toPlainTextSelection(snapshot, selectionStart, null, singleLine)
-            updateMentionsQueries(snapshot.plainText, caret ?? selectionStart)
+            updateMentionsQueries(
+              snapshot.plainText,
+              toPlainTextOffset(snapshot, selectionStart, singleLine, 'before')
+            )
           } else {
             updateMentionsQueries(input.value, selectionStart)
           }

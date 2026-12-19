@@ -7,6 +7,7 @@ import {
   applyPasteToMentionsValue,
   getMarkupSelectionRange,
 } from './MentionsInputEditing'
+import type { MentionSerializer } from './types'
 import readConfigFromChildren from './utils/readConfigFromChildren'
 
 const config = readConfigFromChildren([<Mention key="mention" trigger="@" data={[]} />])
@@ -42,6 +43,32 @@ describe('MentionsInputEditing', () => {
     expect(result.value).toBe('Hello @[Walter White](user:walter)')
     expect(result.snapshot.plainText).toBe('Hello Walter White')
     expect(result.nextSelectionStart).toBe('Hello Walter White'.length)
+  })
+
+  it('puts the caret after inserted text as the new value reads it', () => {
+    // Reads a mention only at the start of a value: the inserted text alone is one, and
+    // between X and Y it is text.
+    const atStart: MentionSerializer = {
+      id: 'at-start',
+      insert: ({ id, display }) => `@[${display}]\r\n(${String(id)})`,
+      findAll: (value) => {
+        const match = /^@\[([^\]]+)\]\r\n\(([^)]+)\)/.exec(value)
+        return match === null
+          ? []
+          : [{ markup: match[0], index: 0, id: match[2], display: match[1] }]
+      },
+    }
+    const startConfig = readConfigFromChildren([
+      <Mention key="mention" trigger="@" data={[]} markup={atStart} />,
+    ])
+
+    const result = applyInsertTextToMentionsValue('XY', startConfig, 1, 1, '@[Ada]\r\n(ada)')
+
+    expect(result.value).toBe('X@[Ada]\r\n(ada)Y')
+    expect(result.snapshot.plainText).toBe('X@[Ada]\r\n(ada)Y')
+    expect(result.nextSelectionStart).toBe('X@[Ada]\r\n(ada)'.length)
+    // An empty value has no text to find the caret in: it is at the start.
+    expect(applyInsertTextToMentionsValue('', config, 0, 0, '').nextSelectionStart).toBe(0)
   })
 
   it('normalizes only the pasted payload when converting CRLF to LF', () => {
