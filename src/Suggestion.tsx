@@ -6,6 +6,7 @@ import { useEventCallback } from './utils/useEventCallback'
 interface SuggestionProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly id: string
   readonly focused?: boolean
+  readonly focusedRef?: React.RefCallback<HTMLLIElement>
   readonly index: number
   readonly onSelect: (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => void
   readonly onMouseEnter: (index: number, event: React.MouseEvent<HTMLLIElement>) => void
@@ -27,6 +28,7 @@ const suggestionHighlightStyles = 'font-semibold text-primary'
 function SuggestionComponent<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
   focused,
+  focusedRef,
   index,
   onMouseEnter,
   onSelect,
@@ -121,6 +123,7 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
 
   return (
     <li
+      ref={isFocused ? focusedRef : undefined}
       id={id}
       role="option"
       aria-selected={isFocused}

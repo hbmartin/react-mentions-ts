@@ -20,7 +20,13 @@ export const makeTriggerRegex = (
   const triggerClassChars = escapeRegexClass(trigger)
 
   // A character class must exclude the whole trigger scalar, never one surrogate.
-  const unicode = ignoreAccents === true || /[\u{10000}-\u{10FFFF}]/u.test(trigger)
+  let unicode = ignoreAccents === true
+  for (const character of trigger) {
+    if (character.length > 1) {
+      unicode = true
+      break
+    }
+  }
   return createInternalRegExp(
     `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`,
     unicode ? 'u' : ''

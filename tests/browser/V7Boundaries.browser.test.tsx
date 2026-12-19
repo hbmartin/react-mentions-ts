@@ -1,4 +1,4 @@
-import { createRef, forwardRef, useState } from 'react'
+import { cloneElement, createRef, forwardRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -348,4 +348,28 @@ it('previews the remaining plain-text handle that ArrowRight will actually inser
   await paint()
   expect(input.value).toBe('@ada')
   expect(suffix).toBe('da')
+})
+
+it('publishes the focused option only while the custom list renders its children', async () => {
+  const field = (ready: boolean) => (
+    <MentionsInput
+      defaultValue="@a"
+      customSuggestionsContainer={(list) => (ready ? list : cloneElement(list, {}, null))}
+    >
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const view = await renderBrowser(field(false))
+  const input = await select(2)
+  expect(document.querySelector('[role=listbox]')).not.toBeNull()
+  expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  expect(input.hasAttribute('aria-controls')).toBe(false)
+  await view.rerender(field(true))
+  await paint()
+  expect(input.getAttribute('aria-controls')).toBe(document.querySelector('[role=listbox]')!.id)
+  expect(input.getAttribute('aria-activedescendant')).toBe(
+    document.querySelector('[role=option]')!.id
+  )
+  await userEvent.keyboard('{Enter}')
+  expect(input.value).toBe('Ada')
 })

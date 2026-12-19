@@ -91,6 +91,10 @@ Only the React adapter handles native events and clipboard formats. It captures 
 
 ### Applying a replacement
 
+Capture the DOM selection on `beforeinput` for the current element and projection. Validate the observed ranges, insertion data and resulting string before accepting that history. Rich copy walks the original spans, preserving the context that allowed the serializer to recognize them.
+
+A folded CRLF can enclose empty atomic mentions. One contiguous public replacement still describes the edit. Carry the protected stored slices into the replacement and use their new offsets when accounting for removals. For example, deleting the displayed newline in `x\r@[Hidden](7)\nZ` preserves `x@[Hidden](7)Z` when that mention displays as empty. Use a stored start within one document to distinguish occurrences with the same plain start. Resolve their renderers by kind in the current child order.
+
 1. Validate the target against the before frame. For native text infer the change **before** widening to whole atoms. Allow a no-op. Never reconstruct the entire markup by diffing display labels.
 2. Splice the exact stored target. Preserve IDs, templates and transformed displays. At a textarea seam where a surviving free-text CR would consume a newly adjacent LF intended as a second break, insert a guard LF before the second break. Count it in the splice. Never add one for a CR in a removed atom or alter a serializer's payload.
 3. Parse the complete candidate once. For a pick, require an occurrence of the requested kind at precisely the insertion-relative bounds with the expected decoded ID. A nonmatching or refused pick has no document effects. A serializer exception reaches the adapter as a rejection.
@@ -116,6 +120,10 @@ Each active input has one ordered map of sessions keyed by mention kind. Each se
 4. Bind the resulting queries to this context. Reuse the frame until its document, control kind or selection changes. Normalize rules by kind, trigger source and flags, data-source identity and options. Renderer props do not affect them. A changed source gets a fresh session. A new wrapper object around equivalent rules does not.
 
 ### Transition and acceptance
+
+An effect may reenter the editor through a synchronous provider or an abort listener. Check the live request for its kind immediately before starting each effect as well as on completion. Detaching the control ends the active interaction even when the new element has the same tag. Bind reset to the current form, and release a pending press on pointer cancellation or release.
+
+Render the ordered rows directly. A custom container can withhold the list. Only a mounted list can own the combobox's option IDs and receive a keyboard pick. For static search, fold the search keys and map both match edges into the original display for highlighting. Literal Unicode triggers can require Unicode regex matching independently of accent folding.
 
 `transition(state, action)` returns the next state and a list of request starts or cancellations. Install the state before executing effects, outside render and React state updaters. The adapter owns a map from request objects to timers and abort controllers. Normalize arrays, synchronous results, promises and thrown errors at this boundary. Only provider execution is debounced. Abort on cancellation or unmount.
 

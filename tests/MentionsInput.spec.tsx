@@ -965,7 +965,7 @@ describe('MentionsInput', () => {
       const onMentionsChange = vi.fn()
       render(
         <PlainTextInput
-          initialValue="hi @alice"
+          initialValue="hi @alic"
           onMentionsChange={onMentionsChange}
           suggestionsDisplay="inline"
         />
@@ -973,15 +973,17 @@ describe('MentionsInput', () => {
 
       const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
       fireEvent.focus(textarea)
-      textarea.setSelectionRange(9, 9)
+      textarea.setSelectionRange(8, 8)
       fireEvent.select(textarea)
       await waitFor(() => {
-        expect(document.querySelector('[data-slot="inline-suggestion"]')).not.toBeNull()
+        expect(document.querySelector('[data-slot="inline-suggestion-suffix"]')).toHaveTextContent(
+          'e'
+        )
       })
       expect(screen.queryByRole('listbox', { hidden: true })).toBeNull()
       expect(textarea).toHaveAttribute('aria-autocomplete', 'inline')
 
-      // A hint at `@al|ice` would cover `ice`, so the list opens there instead.
+      // A hint at `@al|ic` would cover `ic`, so the list opens there instead.
       textarea.setSelectionRange(6, 6)
       fireEvent.select(textarea)
       await waitFor(() => {

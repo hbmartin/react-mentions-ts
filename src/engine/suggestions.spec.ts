@@ -52,6 +52,34 @@ const resolve = (request: Request, more = true) => ({
   },
 })
 describe('query sessions', () => {
+  it.each([
+    ['@ali', 'alice', 'ce'],
+    ['@alice', 'alice', null],
+    ['@ali', 'ada', null],
+  ] as const)('offers only a real suffix for %s and handle %s', (typed, id, suffix) => {
+    const serializer = createPlainTextSerializer('@')
+    const write = vi.spyOn(serializer, 'insert')
+    const launched = transition<Fields>(
+      null,
+      observe(typed, [rule('handle', '@', serializer)], true)
+    )
+    const action = resolve(launched.effects[0].request)
+    const ready = transition(launched.next, {
+      ...action,
+      page: { ...action.page, items: [{ id, display: 'Alice Liddell' }] },
+    }).next
+    expect(ready?.visible.map((row) => row.hint?.visibleText)).toEqual(
+      suffix === null ? [] : [suffix]
+    )
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('keeps an astral literal distinct from the accent policy', () => {
+    const emoji = rule('emoji', '🐀')
+    expect(emoji.query.ignoreAccents).toBe(false)
+    expect(readQueries(observe('🐀😀', [emoji]).context)).toMatchObject([{ query: '😀' }])
+  })
+
   it('uses actual capture indices, requires an anchored match and applies mode constraints', () => {
     const repeated = rule('repeat', /@a(@(a))!$/giy)
     const query = observe('@a@a!', [repeated])

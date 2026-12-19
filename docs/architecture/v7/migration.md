@@ -49,6 +49,8 @@ Both providers answer `@`. A team pick writes the team template. The shared defi
 
 ### 2. Make a pick verifiable
 
+An optional pure `preview({ id, display })` returns the display a serializer would read back before applying `displayTransform`. Supply it if an inline pick writes different text from the provider label. The built-in plain-text serializer shares the handle formatter between preview and insertion. For a result labeled Alice Liddell with ID `alice`, typing `@ali` offers `ce`. A complete handle has no remaining suffix.
+
 The serializer keeps `findAll` and may declare `canStart(value, storedOffset)`. The latter is a cheap eligibility check, especially useful for plain-text names. Replace the implicit template metadata and serializer ID with the explicit definition and insertion contract. In this example the writer adds a leading space, and the display determines the decoded ID.
 
 ```ts

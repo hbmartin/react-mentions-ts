@@ -122,9 +122,9 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   const lastMousePosition = useRef<MousePosition | null>(null)
   const suppressedMouseEnterPosition = useRef<MousePosition | null>(null)
   const pendingLoadMoreRef = useRef(false)
-  const mountList = useEventCallback((element: HTMLUListElement | null) => {
-    setUlElement(element)
-    listRef?.(element)
+  // Custom containers can withhold either the list or its children.
+  const mountFocused = useEventCallback((option: HTMLLIElement | null) => {
+    listRef?.(option?.closest<HTMLUListElement>('ul[role="listbox"]') ?? null)
   })
 
   useEffect(() => {
@@ -255,7 +255,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   const renderSuggestions = (): React.ReactElement => {
     const suggestionsToRender = (
       <ul
-        ref={mountList}
+        ref={setUlElement}
         id={id}
         role="listbox"
         aria-label={a11ySuggestionsListLabel}
@@ -292,6 +292,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
               renderSuggestion={renderSuggestionFromChild}
               suggestion={suggestionItem}
               focused={index === focusIndex}
+              focusedRef={mountFocused}
               onSelect={selectSuggestion}
               onMouseEnter={handleMouseEnter}
             />

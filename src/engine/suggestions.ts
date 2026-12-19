@@ -1,3 +1,4 @@
+import { findSubstring } from '../utils/getSubstringIndex'
 import { kindOf } from '../utils/iterateMentionsMarkup'
 import {
   resolveRange,
@@ -415,20 +416,15 @@ export interface InlineSuggestionDetails<
 export const getInlineSuggestionRemainder = (
   displayValue: string,
   queryInfo: QueryInfo,
-  query = queryInfo.query
+  typed?: string
 ): string => {
-  if (query.length === 0) {
-    return displayValue
+  const prefix = findSubstring(displayValue, typed ?? queryInfo.query)
+  if (prefix?.start === 0) {
+    return displayValue.slice(prefix.end)
   }
-
-  const normalizedDisplay = displayValue.toLocaleLowerCase()
-  const normalizedQuery = query.toLocaleLowerCase()
-
-  if (normalizedDisplay.startsWith(normalizedQuery)) {
-    return displayValue.slice(query.length)
-  }
-
-  return displayValue
+  // An explicit preview represents the entire replacement. A suffix
+  // cannot express a replacement that would also change the prefix.
+  return typed === undefined ? displayValue : ''
 }
 
 export function inlineDetails<Extra extends Fields>(
