@@ -26,6 +26,7 @@ import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
+  ownerDocument: Document | undefined
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
   nextCommand: (target: InputElement) => Proposal | null
@@ -97,7 +98,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 ) => {
   const argsRef = useCommittedRef(args)
 
-  const suggestionsMouseDownRef = useRef(false)
+  // A press can release outside the list (including a portalled list).
+  const press = useRef<AbortController | null>(null)
+  const release = useEventCallback(() => {
+    press.current?.abort()
+    press.current = null
+  })
   // Suppress the native select echo until the text or caret changes.
   const dismissedRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
   const { composition } = args
@@ -154,6 +160,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (!input) {
         return false
       }
+      release()
       const isCurrent = argsRef.current.propose(result, input)
       const config = getCurrentConfig()
       cacheSnapshot(doc.value, config, doc)
@@ -347,8 +354,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const handleBlur = useEventCallback((event: ReactFocusEvent<InputElement>): void => {
-    const clickedSuggestion = suggestionsMouseDownRef.current
-    suggestionsMouseDownRef.current = false
+    const clickedSuggestion = press.current !== null
+    release()
 
     if (!clickedSuggestion) {
       argsRef.current.clearSuggestions({
@@ -362,8 +369,13 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     argsRef.current.props.onBlur?.(event)
   })
 
-  const handleSuggestionsMouseDown = useEventCallback((_event: ReactMouseEvent): void => {
-    suggestionsMouseDownRef.current = true
+  const handleSuggestionsMouseDown = useEventCallback((event: ReactMouseEvent): void => {
+    release()
+    const doc = event.currentTarget.ownerDocument
+    press.current = new AbortController()
+    for (const name of ['pointercancel', 'pointerup', 'mouseup']) {
+      doc.addEventListener(name, release, { capture: true, signal: press.current.signal })
+    }
   })
 
   const clearSuggestions = useEventCallback((): void => {
@@ -410,8 +422,16 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     syncSelectionFromInput('selectionchange')
   })
 
+  const endInteraction = useEventCallback(() => {
+    release()
+    captured.current = null
+    dismissedRef.current = null
+    composition.handleCompositionEnd()
+    argsRef.current.clearSuggestions({ selectionStart: null, selectionEnd: null })
+  })
+
   useMentionsDocumentEvents({
-    inputElementRef: args.inputElementRef,
+    ownerDocument: args.ownerDocument,
     onBeforeInput: capture,
     onCopy: handleCopy,
     onCut: handleCut,
@@ -420,6 +440,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   return {
+    endInteraction,
     isComposingRef: composition.isComposingRef,
     insertText,
     handlePaste,

@@ -1,11 +1,9 @@
-import React from 'react'
 import { act } from '@testing-library/react'
 import { createRoot } from 'react-dom/client'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
-import type { InputElement } from './types'
 
 interface DocumentEventsHarnessProps {
-  inputElementRef: React.RefObject<InputElement | null>
+  ownerDocument: Document | undefined
   onBeforeInput: (event: Event) => void
   onCopy: (event: ClipboardEvent) => void
   onCut: (event: ClipboardEvent) => void
@@ -21,7 +19,6 @@ const DocumentEventsHarness = (props: DocumentEventsHarnessProps) => {
 describe('useMentionsDocumentEvents', () => {
   it('subscribes on the input owner document and cleans up listeners', () => {
     const input = document.createElement('textarea')
-    const inputElementRef = { current: input }
     const onBeforeInput = vi.fn()
     const onCopy = vi.fn()
     const onCut = vi.fn()
@@ -35,7 +32,7 @@ describe('useMentionsDocumentEvents', () => {
     act(() => {
       root.render(
         <DocumentEventsHarness
-          inputElementRef={inputElementRef}
+          ownerDocument={input.ownerDocument}
           onBeforeInput={onBeforeInput}
           onCopy={onCopy}
           onCut={onCut}
@@ -65,9 +62,8 @@ describe('useMentionsDocumentEvents', () => {
     removeEventListenerSpy.mockRestore()
   })
 
-  it('skips subscription when neither input nor global document is available', () => {
+  it('skips subscription until the input is mounted', () => {
     const originalDocument = globalThis.document
-    const inputElementRef = { current: null }
     const container = originalDocument.createElement('div')
     const root = createRoot(container)
     const onBeforeInput = vi.fn()
@@ -82,7 +78,7 @@ describe('useMentionsDocumentEvents', () => {
       act(() => {
         root.render(
           <DocumentEventsHarness
-            inputElementRef={inputElementRef}
+            ownerDocument={undefined}
             onBeforeInput={onBeforeInput}
             onCopy={onCopy}
             onCut={onCut}
