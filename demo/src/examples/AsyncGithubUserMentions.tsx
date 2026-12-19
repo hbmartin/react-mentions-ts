@@ -1,7 +1,12 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { MentionsInput, Mention } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -11,6 +16,8 @@ import {
 } from './mentionsClassNames'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
 import { useRenderTrace } from './profiling/useRenderTrace'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 async function fetchUsers(
   query: string,
@@ -34,6 +41,12 @@ const githubSuggestions = mergeClassNames(multilineMentionsClassNames, {
   suggestionItemFocused: 'bg-indigo-500/20 text-indigo-900',
 })
 
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (login) => `@${login}`,
+}
+
 export default function AsyncGithubUserMentions() {
   const [value, setValue] = useState('')
   const renderCount = useRenderTrace('AsyncGithubUserMentions')
@@ -54,7 +67,7 @@ export default function AsyncGithubUserMentions() {
         a11ySuggestionsListLabel={'Suggested GitHub users for mention'}
       >
         <Mention
-          displayTransform={(login) => `@${login}`}
+          definition={personDefinition}
           trigger="@"
           data={fetchUsers}
           debounceMs={200}

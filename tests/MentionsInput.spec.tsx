@@ -1,3 +1,4 @@
+import * as documentEngine from '../src/engine/document'
 import { project } from '../src/engine/document'
 import React from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
@@ -32,6 +33,12 @@ import type {
   MentionSerializer,
   QueryInfo,
 } from '../src/types'
+const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)|0')
+const mentionSerializer2 = createMarkupSerializer('@[__display__](__id__)|1')
+const mentionSerializer3 = createMarkupSerializer('#[__display__](__id__)')
+const mentionSerializer4 = createMarkupSerializer('@[__display__](__id__)')
+const mentionSerializer5 = createMarkupSerializer('%[__display__](__id__)')
+const mentionSerializer6 = createMarkupSerializer('[__id__]')
 
 const data = [
   { id: 'first', value: 'First entry' },
@@ -138,9 +145,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       config,
       isInlineAutocomplete,
       hasInlineSuggestion,
-      getHasInlineSuggestion: () =>
-        suggestionsQuery.getInlineSuggestionDetails() !== null ||
-        Boolean(stateRef.current.suggestions?.[0]),
+      getHasInlineSuggestion: () => suggestionsQuery.getInlineSuggestionDetails() !== null,
       suggestionsLayoutKey: isInlineAutocomplete
         ? null
         : getSuggestionsLayoutKey({
@@ -152,6 +157,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           }),
     })
     const editing = useMentionsEditing({
+      propose: () => {},
       projection: project(currentSnapshot, false),
       props,
       stateRef,
@@ -176,8 +182,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       }
 
       editing.addMention(entry.result, entry.queryInfo)
-      setState({ focusIndex: 0 })
-    }, [editing, mentionChildren, setState, stateRef, suggestionsQuery])
+    }, [editing, mentionChildren, suggestionsQuery])
 
     const handleKeyDown = React.useCallback(
       (event: React.KeyboardEvent<InputElement>): void => {
@@ -282,7 +287,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           requestHighlighterScrollSync: caretLayout.requestHighlighterScrollSync,
           requestViewSync: caretLayout.requestViewSync,
           flushPendingViewSync: caretLayout.flushPendingViewSync,
-          setSelection: caretLayout.setSelection,
           scheduleHighlighterRecompute: caretLayout.scheduleHighlighterRecompute,
           ensureGeneratedIdIfNeeded: caretLayout.ensureGeneratedIdIfNeeded,
           updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
@@ -593,8 +597,16 @@ describe('MentionsInput', () => {
     it('should allow multiple Mention children to share the same trigger.', async () => {
       render(
         <MentionsInput value="@a">
-          <Mention trigger="@" data={[{ id: 'alice', display: 'Alice' }]} />
-          <Mention trigger="@" data={[{ id: 'acme', display: 'Acme Team' }]} />
+          <Mention
+            definition={{ kind: '@-1', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[{ id: 'alice', display: 'Alice' }]}
+          />
+          <Mention
+            definition={{ kind: '@-2', serializer: mentionSerializer2 }}
+            trigger="@"
+            data={[{ id: 'acme', display: 'Acme Team' }]}
+          />
         </MentionsInput>
       )
 
@@ -867,11 +879,14 @@ describe('MentionsInput', () => {
       expect(onMentionsChange).toHaveBeenCalled()
       const payload = getLastMentionsChange(onMentionsChange)
       expect(payload.value).toContain(data[0].id)
-      expect(payload.mentionId).toBe(data[0].id)
-      expect(payload.trigger.type).toBe('mention-add')
+      expect(payload.cause).toMatchObject({ type: 'pick', choice: { id: data[0].id } })
+      expect(payload.cause.type).toBe('pick')
     })
   })
 
+  const handlePattern = /[A-Za-z0-9_]{1,25}/
+  const handles = createPlainTextSerializer('@', { idPattern: handlePattern })
+  const defaultHandles = createPlainTextSerializer('@')
   it('shows a plain-text mention as stored and puts the caret after it', async () => {
     const onMentionsChange = vi.fn()
     const PlainTextInput = () => {
@@ -886,9 +901,12 @@ describe('MentionsInput', () => {
           }}
         >
           <Mention
+            definition={{
+              kind: '@',
+              serializer: handles,
+            }}
             trigger="@"
             data={[{ id: 'alice', display: 'Alice Liddell' }]}
-            markup={createPlainTextSerializer('@', { idPattern: /[A-Za-z0-9_]{1,25}/ })}
           />
         </MentionsInput>
       )
@@ -915,7 +933,11 @@ describe('MentionsInput', () => {
     expect(payload.value).toBe('hi @alice and more')
     expect(payload.plainTextValue).toBe('hi @alice and more')
     expect(payload.mentions).toEqual([
-      expect.objectContaining({ id: 'alice', display: '@alice', plainTextIndex: 3 }),
+      expect.objectContaining({
+        id: 'alice',
+        display: '@alice',
+        plain: expect.objectContaining({ start: 3 }),
+      }),
     ])
   })
 
@@ -928,13 +950,11 @@ describe('MentionsInput', () => {
     const PlainTextInput = ({
       initialValue,
       onMentionsChange,
-      onRemove,
-      idPattern = /[A-Za-z0-9_]{1,25}/,
+      idPattern = handlePattern,
       suggestionsDisplay,
     }: {
       initialValue: string
       onMentionsChange: (change: MentionsInputChangeEvent) => void
-      onRemove?: (id: string | number) => void
       idPattern?: RegExp
       suggestionsDisplay?: 'inline'
     }) => {
@@ -953,7 +973,11 @@ describe('MentionsInput', () => {
             setValue(change.value)
           }}
         >
-          <Mention trigger="@" data={plainTextData} markup={serializer} onRemove={onRemove} />
+          <Mention
+            definition={{ kind: '@', serializer: serializer }}
+            trigger="@"
+            data={plainTextData}
+          />
         </MentionsInput>
       )
     }
@@ -979,8 +1003,8 @@ describe('MentionsInput', () => {
         expect(textarea.selectionStart).toBe('hi @alan'.length)
       })
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-add')
-      expect(payload.mentionId).toBe('alan')
+      expect(payload.cause.type).toBe('pick')
+      expect(payload.cause).toMatchObject({ type: 'pick', choice: { id: 'alan' } })
       expect(payload.mentions).toEqual([expect.objectContaining({ id: 'alan', display: '@alan' })])
     })
 
@@ -988,11 +1012,15 @@ describe('MentionsInput', () => {
       render(
         <MentionsInput value="#[Topic](42)@al hi @al">
           <Mention
+            definition={{ kind: '#', serializer: mentionSerializer3 }}
             trigger="#"
             data={[{ id: 42, display: 'Topic' }]}
-            markup="#[__display__](__id__)"
           />
-          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+          <Mention
+            definition={{ kind: '@', serializer: defaultHandles }}
+            trigger="@"
+            data={plainTextData}
+          />
         </MentionsInput>
       )
 
@@ -1011,16 +1039,9 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('reports typing in a mention as input, without onRemove', () => {
+    it('reports typing in a mention as input, without atomic removals', () => {
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
-      render(
-        <PlainTextInput
-          initialValue="hi @a"
-          onMentionsChange={onMentionsChange}
-          onRemove={onRemove}
-        />
-      )
+      render(<PlainTextInput initialValue="hi @a" onMentionsChange={onMentionsChange} />)
 
       const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
       fireEvent.focus(textarea)
@@ -1030,15 +1051,16 @@ describe('MentionsInput', () => {
       })
 
       const typed = getLastMentionsChange(onMentionsChange)
-      expect(typed.trigger.type).toBe('input')
+      expect(typed.cause.type).toBe('input')
       expect(typed.mentions).toEqual([expect.objectContaining({ id: 'al' })])
 
       fireEvent.change(textarea, { target: { value: 'hi ', selectionStart: 3, selectionEnd: 3 } })
 
       const deleted = getLastMentionsChange(onMentionsChange)
-      expect(deleted.trigger.type).toBe('input')
+      expect(deleted.cause.type).toBe('input')
       expect(deleted.mentions).toEqual([])
-      expect(onRemove).not.toHaveBeenCalled()
+      expect(deleted.removedAtomic).toEqual([])
+      expect(typed.removedAtomic).toEqual([])
     })
 
     it('shows the list instead of an inline hint while the caret is inside a mention', async () => {
@@ -1074,7 +1096,7 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(textarea.value).toBe('hi @alan')
       })
-      expect(getLastMentionsChange(onMentionsChange).trigger.type).toBe('mention-add')
+      expect(getLastMentionsChange(onMentionsChange).cause.type).toBe('pick')
     })
 
     it("keeps the rest of a handle when another trigger's pick ends inside it", async () => {
@@ -1090,11 +1112,15 @@ describe('MentionsInput', () => {
             }}
           >
             <Mention
+              definition={{ kind: 'mention', serializer: mentionSerializer3 }}
               trigger={/(#([^#]*))$/}
               data={() => [{ id: 't', display: 'Topic' }]}
-              markup="#[__display__](__id__)"
             />
-            <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+            <Mention
+              definition={{ kind: '@', serializer: defaultHandles }}
+              trigger="@"
+              data={plainTextData}
+            />
           </MentionsInput>
         )
       }
@@ -1118,7 +1144,6 @@ describe('MentionsInput', () => {
 
     it('reports nothing for a pick that would not read back as a mention', () => {
       const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
       const ref = React.createRef<MentionsInputHandle>()
       render(
         <MentionsInputInternalsHarness
@@ -1126,12 +1151,18 @@ describe('MentionsInput', () => {
           value="#[Topic](42)@al hi @alice@bob"
           onMentionsChange={onMentionsChange}
         >
-          <Mention trigger="#" data={[]} markup="#[__display__](__id__)" />
           <Mention
+            definition={{ kind: '#', serializer: mentionSerializer3 }}
+            trigger="#"
+            data={[]}
+          />
+          <Mention
+            definition={{
+              kind: 'mention',
+              serializer: createPlainTextSerializer('@', { idPattern: /[a-z@]+/ }),
+            }}
             trigger={/(@([a-z]*))$/}
             data={plainTextData}
-            markup={createPlainTextSerializer('@', { idPattern: /[a-z@]+/ })}
-            onAdd={onAdd}
           />
         </MentionsInputInternalsHarness>
       )
@@ -1153,7 +1184,6 @@ describe('MentionsInput', () => {
       })
 
       expect(onMentionsChange).not.toHaveBeenCalled()
-      expect(onAdd).not.toHaveBeenCalled()
       expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Topic@al hi @alice@bob')
     })
 
@@ -1203,16 +1233,18 @@ describe('MentionsInput', () => {
 
     it('changes nothing for a pick that would run into the next word', async () => {
       const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
       render(
         <PickInput initialValue="#topic @alice" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{ kind: 'mention', serializer: createPlainTextSerializer('#') }}
             trigger={/(#([^#]*))$/}
             data={() => [{ id: 'news', display: 'News' }]}
-            markup={createPlainTextSerializer('#')}
-            onAdd={onAdd}
           />
-          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+          <Mention
+            definition={{ kind: '@', serializer: defaultHandles }}
+            trigger="@"
+            data={plainTextData}
+          />
         </PickInput>
       )
 
@@ -1223,7 +1255,6 @@ describe('MentionsInput', () => {
       })
       expect(textarea.value).toBe('#topic @alice')
       expect(onMentionsChange).not.toHaveBeenCalled()
-      expect(onAdd).not.toHaveBeenCalled()
     })
 
     it('reports an id the serializer refuses instead of throwing', async () => {
@@ -1234,9 +1265,12 @@ describe('MentionsInput', () => {
         render(
           <PickInput initialValue="hi @a" onMentionsChange={onMentionsChange}>
             <Mention
+              definition={{
+                kind: '@',
+                serializer: createPlainTextSerializer('@', { idPattern: /a|a-b/ }),
+              }}
               trigger="@"
               data={() => [{ id: 'a-b', display: 'A-B' }]}
-              markup={createPlainTextSerializer('@', { idPattern: /a|a-b/ })}
             />
           </PickInput>
         )
@@ -1258,12 +1292,15 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="hi @" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: {
+                ...base,
+                insert: (mention) => insertion(base.insert(mention).markup, mention.id, ' '),
+              },
+            }}
             trigger="@"
             data={[{ id: 'a', display: 'A' }]}
-            markup={{
-              ...base,
-              insert: (mention) => insertion(base.insert(mention).markup, mention.id, ' '),
-            }}
           />
         </PickInput>
       )
@@ -1277,15 +1314,16 @@ describe('MentionsInput', () => {
 
     it('accepts a pick its serializer reads with the text after it', async () => {
       const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
       render(
         <PickInput initialValue="hi @!" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: createMarkupSerializer('@__id__', { idPattern: /ada(?=!)|a/ }),
+            }}
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
             // `@ada` alone reads as `a`; followed by `!` it reads as `ada`.
-            markup={createMarkupSerializer('@__id__', { idPattern: /ada(?=!)|a/ })}
-            onAdd={onAdd}
           />
         </PickInput>
       )
@@ -1294,20 +1332,24 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(getLastMentionsChange(onMentionsChange).value).toBe('hi @ada!')
       })
-      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'ada' }))
+      expect(getLastMentionsChange(onMentionsChange).cause).toMatchObject({
+        type: 'pick',
+        choice: { id: 'ada' },
+      })
     })
 
     it('accepts a pick its display-only serializer reads only with the text after it', async () => {
       const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
       render(
         <PickInput initialValue="hi @!" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: createMarkupSerializer('@__display__', { displayPattern: /Ada(?=!)/ }),
+            }}
             trigger="@"
             data={[{ id: 'user-42', display: 'Ada' }]}
             // `@Ada` alone reads as no mention; followed by `!` it reads as `Ada`.
-            markup={createMarkupSerializer('@__display__', { displayPattern: /Ada(?=!)/ })}
-            onAdd={onAdd}
           />
         </PickInput>
       )
@@ -1316,7 +1358,10 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(getLastMentionsChange(onMentionsChange).value).toBe('hi @Ada!')
       })
-      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-42' }))
+      expect(getLastMentionsChange(onMentionsChange).cause).toMatchObject({
+        type: 'pick',
+        choice: { id: 'user-42' },
+      })
     })
 
     it('puts the caret inside a mention stored as shown that a custom insert opens', async () => {
@@ -1325,14 +1370,21 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="@bob" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: {
+                ...base,
+                insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', ' #'),
+              },
+            }}
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{
-              ...base,
-              insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', ' #'),
-            }}
           />
-          <Mention trigger="#" data={[]} markup={createPlainTextSerializer('#')} />
+          <Mention
+            definition={{ kind: '#', serializer: createPlainTextSerializer('#') }}
+            trigger="#"
+            data={[]}
+          />
         </PickInput>
       )
 
@@ -1349,12 +1401,15 @@ describe('MentionsInput', () => {
       const base = createMarkupSerializer('@[__display__](__id__)')
       return (
         <Mention
+          definition={{
+            kind: '@',
+            serializer: {
+              ...base,
+              insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', suffix),
+            },
+          }}
           trigger="@"
           data={[{ id: 'ada', display: 'Ada' }]}
-          markup={{
-            ...base,
-            insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', suffix),
-          }}
         />
       )
     }
@@ -1445,10 +1500,9 @@ describe('MentionsInput', () => {
 
     it('stores an id with a line break as it is in a single-line input', async () => {
       const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
       render(
         <PickInput initialValue="@" onMentionsChange={onMentionsChange} singleLine>
-          <Mention trigger="@" data={[{ id: 'team\n1', display: 'Ada' }]} onAdd={onAdd} />
+          <Mention trigger="@" data={[{ id: 'team\n1', display: 'Ada' }]} />
         </PickInput>
       )
 
@@ -1459,8 +1513,11 @@ describe('MentionsInput', () => {
       const change = getLastMentionsChange(onMentionsChange)
       expect(change.mentions.map((mention) => mention.id)).toEqual(['team\n1'])
       expect(change.idValue).toContain('team\n1')
-      expect(change.mentionId).toBe('team\n1')
-      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ id: 'team\n1' }))
+      expect(change.cause).toMatchObject({ type: 'pick', choice: { id: 'team\n1' } })
+      expect(getLastMentionsChange(onMentionsChange).cause).toMatchObject({
+        type: 'pick',
+        choice: { id: 'team\n1' },
+      })
       expect(control.value).toBe('Ada')
     })
 
@@ -1469,9 +1526,12 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="@" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: createMarkupSerializer('@[__display__]\r\n(__id__)'),
+            }}
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={createMarkupSerializer('@[__display__]\r\n(__id__)')}
           />
         </PickInput>
       )
@@ -1514,9 +1574,13 @@ describe('MentionsInput', () => {
             singleLine={singleLine}
           >
             <Mention
+              definition={{
+                kind: '@',
+                serializer: mentionSerializer4,
+                displayTransform: (_id, display) => `${display}\r\n`,
+              }}
               trigger="@"
               data={[{ id: 'ada', display: 'Ada' }]}
-              displayTransform={(_id, display) => `${display}\r\n`}
             />
           </PickInput>
         )
@@ -1617,7 +1681,15 @@ describe('MentionsInput', () => {
             singleLine
             inputRef={ref}
           >
-            <Mention trigger="@" data={[]} displayTransform={(_id, display) => `\n${display}`} />
+            <Mention
+              definition={{
+                kind: '@',
+                serializer: mentionSerializer4,
+                displayTransform: (_id, display) => `\n${display}`,
+              }}
+              trigger="@"
+              data={[]}
+            />
           </PickInput>
         )
         const control = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -1696,9 +1768,12 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: createMarkupSerializer('@[__display__]\r\n(__id__)'),
+            }}
             trigger="@"
             data={[]}
-            markup={createMarkupSerializer('@[__display__]\r\n(__id__)')}
           />
         </PickInput>
       )
@@ -1901,7 +1976,13 @@ describe('MentionsInput', () => {
             setValue(change.value)
           }}
         >
-          {children ?? <Mention trigger={trigger} data={inlineData} />}
+          {children ?? (
+            <Mention
+              definition={{ kind: 'mention', serializer: mentionSerializer4 }}
+              trigger={trigger}
+              data={inlineData}
+            />
+          )}
         </MentionsInput>
       )
     }
@@ -1972,7 +2053,6 @@ describe('MentionsInput', () => {
       // Reads a mention only at the start of a value: the inserted text alone is one, and
       // between X and Y it is text.
       const atStart: MentionSerializer = {
-        id: 'at-start',
         insert: ({ id, display }) => insertion(`@[${display}]\r\n(${String(id)})`, id),
         findAll: (value) => {
           const match = /^@\[([^\]]+)\]\r\n\(([^)]+)\)/.exec(value)
@@ -1985,7 +2065,7 @@ describe('MentionsInput', () => {
       const ref = React.createRef<MentionsInputHandle>()
       render(
         <PickInput initialValue="XY" onMentionsChange={onMentionsChange} inputRef={ref}>
-          <Mention trigger="@" data={[]} markup={atStart} />
+          <Mention definition={{ kind: '@', serializer: atStart }} trigger="@" data={[]} />
         </PickInput>
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -2144,7 +2224,11 @@ describe('MentionsInput', () => {
       const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
       render(
         <ControlledInline initialValue="@a!" singleLine={false} onMentionsChange={onMentionsChange}>
-          <Mention trigger={/(@([a-z]+))!$/} data={provider} />
+          <Mention
+            definition={{ kind: 'mention', serializer: mentionSerializer4 }}
+            trigger={/(@([a-z]+))!$/}
+            data={provider}
+          />
         </ControlledInline>
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -2166,15 +2250,16 @@ describe('MentionsInput', () => {
         <ControlledInline initialValue="@a!" singleLine={false} onMentionsChange={onMentionsChange}>
           {[
             <Mention
+              definition={{ kind: 'mention-1', serializer: mentionSerializer4 }}
               key="before"
               trigger={/(@([a-z]+))!$/}
               data={[{ id: 'amy', display: 'Amy' }]}
             />,
             <Mention
+              definition={{ kind: 'mention-2', serializer: mentionSerializer3 }}
               key="at"
               trigger={/(@([a-z]+)!)$/}
               data={[{ id: 'ada', display: 'Ada' }]}
-              markup="#[__display__](__id__)"
             />,
           ]}
         </ControlledInline>
@@ -2197,10 +2282,10 @@ describe('MentionsInput', () => {
         <ControlledInline initialValue={'@a\n'} onMentionsChange={onMentionsChange}>
           {[
             <Mention
+              definition={{ kind: 'mention', serializer: mentionSerializer3 }}
               key="line-break"
               trigger={/(@([a-z]+))\n$/}
               data={[{ id: 'a', display: 'a' }]}
-              markup="#[__display__](__id__)"
             />,
             <Mention key="plain" trigger="@" data={[{ id: 'ada', display: 'Ada' }]} />,
           ]}
@@ -2265,7 +2350,11 @@ describe('MentionsInput', () => {
             singleLine={singleLine}
             onMentionsChange={onMentionsChange}
           >
-            <Mention trigger={trigger} data={provider} />
+            <Mention
+              definition={{ kind: 'mention', serializer: mentionSerializer4 }}
+              trigger={trigger}
+              data={provider}
+            />
           </ControlledInline>
         )
         const control = screen.getByRole<HTMLInputElement>('combobox')
@@ -2293,12 +2382,19 @@ describe('MentionsInput', () => {
       render(
         <MentionsInput value={'@a#[x](y)'} singleLine onMentionsChange={() => {}}>
           <Mention
+            definition={{
+              kind: '#',
+              serializer: mentionSerializer3,
+              displayTransform: () => '\n'.repeat('#[x](y)'.length),
+            }}
             trigger="#"
             data={[]}
-            markup="#[__display__](__id__)"
-            displayTransform={() => '\n'.repeat('#[x](y)'.length)}
           />
-          <Mention trigger={upToLineBreaks} data={provider} markup="%[__display__](__id__)" />
+          <Mention
+            definition={{ kind: 'mention', serializer: mentionSerializer5 }}
+            trigger={upToLineBreaks}
+            data={provider}
+          />
         </MentionsInput>
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -2319,7 +2415,11 @@ describe('MentionsInput', () => {
       const provider = vi.fn(() => [{ id: 'alice', display: 'alice' }])
       render(
         <MentionsInput value="hi @alice" suggestionsDisplay="inline" onMentionsChange={() => {}}>
-          <Mention trigger={pastRange} markup={createPlainTextSerializer('@')} data={provider} />
+          <Mention
+            definition={{ kind: 'mention', serializer: defaultHandles }}
+            trigger={pastRange}
+            data={provider}
+          />
         </MentionsInput>
       )
 
@@ -2337,7 +2437,11 @@ describe('MentionsInput', () => {
           suggestionsDisplay="inline"
           onMentionsChange={() => {}}
         >
-          <Mention trigger={pastRange} markup={createPlainTextSerializer('@')} data={provider} />
+          <Mention
+            definition={{ kind: 'mention', serializer: defaultHandles }}
+            trigger={pastRange}
+            data={provider}
+          />
         </MentionsInput>
       )
       const control = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -2396,11 +2500,15 @@ describe('MentionsInput', () => {
       const onMentionsChange = vi.fn()
       render(
         <ControlledInline initialValue={'@a\n'} onMentionsChange={onMentionsChange}>
-          <Mention trigger="@" data={inlineData} markup="@[__display__](__id__)" />
           <Mention
+            definition={{ kind: '@', serializer: mentionSerializer4 }}
+            trigger="@"
+            data={inlineData}
+          />
+          <Mention
+            definition={{ kind: 'mention', serializer: mentionSerializer3 }}
             trigger={beforeLineBreak}
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup="#[__display__](__id__)"
           />
         </ControlledInline>
       )
@@ -2419,7 +2527,6 @@ describe('MentionsInput', () => {
       // Stores `\n@alice` as shown: the input drops the line break, and the caret before
       // `@alice` reads after it, inside the mention.
       const withLineBreak: MentionSerializer = {
-        id: 'line-break-handle',
         insert: ({ id }) => insertion(`\n@${String(id)}`, id),
         findAll: (value) =>
           [...value.matchAll(/\n@(\w+)/g)].map((match) => ({
@@ -2437,10 +2544,13 @@ describe('MentionsInput', () => {
           onMentionSelectionChange={onMentionSelectionChange}
         >
           <Mention
+            definition={{
+              kind: '@',
+              serializer: withLineBreak,
+              displayTransform: (id) => `\n@${id}`,
+            }}
             trigger="@"
             data={[]}
-            markup={withLineBreak}
-            displayTransform={(id) => `\n@${id}`}
           />
         </MentionsInput>
       )
@@ -2467,9 +2577,9 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="hi @" onMentionsChange={vi.fn()}>
           <Mention
+            definition={{ kind: '@', serializer: { ...base, findAll } }}
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{ ...base, findAll }}
           />
         </PickInput>
       )
@@ -2487,12 +2597,16 @@ describe('MentionsInput', () => {
       render(
         <PickInput initialValue="hi @" onMentionsChange={onMentionsChange}>
           <Mention
+            definition={{
+              kind: '@',
+              serializer: {
+                ...base,
+                insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', '!!'),
+              },
+            }}
             trigger="@"
             data={[{ id: 'ada', display: 'Ada' }]}
-            markup={{
-              ...base,
-              insert: (mention) => insertion(base.insert(mention).markup, mention.id, '', '!!'),
-            }}
+
             appendSpaceOnAdd
           />
         </PickInput>
@@ -2521,20 +2635,24 @@ describe('MentionsInput', () => {
         render(
           <PickInput initialValue={initialValue} onMentionsChange={onMentionsChange}>
             <Mention
+              definition={{ kind: '@-1', serializer: mentionSerializer4 }}
               trigger="@"
               data={[{ id: 'ada', display: 'Ada' }]}
               appendSpaceOnAdd={initialValue.startsWith('@')}
             />
             <Mention
+              definition={{ kind: 'mention', serializer: mentionSerializer3 }}
               trigger={/(#([^#]*))$/}
               data={() => [{ id: 'topic', display: 'Topic' }]}
-              markup="#[__display__](__id__)"
             />
             <Mention
+              definition={{
+                kind: '@-3',
+                serializer: createPlainTextSerializer(initialValue.startsWith('@') ? '#' : '@'),
+                displayTransform: (id) => (id === 'bob' ? 'B' : String(id)),
+              }}
               trigger="@"
               data={[]}
-              markup={createPlainTextSerializer(initialValue.startsWith('@') ? '#' : '@')}
-              displayTransform={(id) => (id === 'bob' ? 'B' : String(id))}
             />
           </PickInput>
         )
@@ -2551,7 +2669,11 @@ describe('MentionsInput', () => {
       const onMentionSelectionChange = vi.fn()
       render(
         <MentionsInput value="hi @alice" onMentionSelectionChange={onMentionSelectionChange}>
-          <Mention trigger="@" data={plainTextData} markup={createPlainTextSerializer('@')} />
+          <Mention
+            definition={{ kind: '@', serializer: defaultHandles }}
+            trigger="@"
+            data={plainTextData}
+          />
         </MentionsInput>
       )
 
@@ -2584,9 +2706,12 @@ describe('MentionsInput', () => {
         return (
           <MentionsInput value={value} onMentionsChange={(change) => setValue(change.value)}>
             <Mention
+              definition={{
+                kind: '@',
+                serializer: wrap(createMarkupSerializer('@[__display__](__id__)', { idPattern })),
+              }}
               trigger="@"
               data={plainTextData}
-              markup={wrap(createMarkupSerializer('@[__display__](__id__)', { idPattern }))}
             />
           </MentionsInput>
         )
@@ -2636,8 +2761,8 @@ describe('MentionsInput', () => {
     await waitFor(() => {
       expect(onMentionsChange).toHaveBeenCalled()
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-add')
-      expect(payload.mentionId).toBe(data[0].id)
+      expect(payload.cause.type).toBe('pick')
+      expect(payload.cause).toMatchObject({ type: 'pick', choice: { id: data[0].id } })
       expect(payload.value.endsWith(' ')).toBe(true)
       expect(payload.plainTextValue.endsWith(' ')).toBe(true)
       expect(payload.idValue.endsWith(' ')).toBe(true)
@@ -2841,8 +2966,8 @@ describe('MentionsInput', () => {
         })
     )
 
-    const { rerender } = render(
-      <MentionsInput value="@a">
+    render(
+      <MentionsInput defaultValue="@a">
         <Mention trigger="@" data={asyncData} />
       </MentionsInput>
     )
@@ -2869,12 +2994,7 @@ describe('MentionsInput', () => {
     expect(initialOverlay).not.toBeNull()
     expect(initialOverlay).toHaveAttribute('aria-busy', 'false')
 
-    rerender(
-      <MentionsInput value="@ab">
-        <Mention trigger="@" data={asyncData} />
-      </MentionsInput>
-    )
-
+    fireEvent.change(textarea, { target: { value: '@ab', selectionStart: 3, selectionEnd: 3 } })
     textarea.setSelectionRange(3, 3)
     fireEvent.select(textarea)
 
@@ -3220,8 +3340,16 @@ describe('MentionsInput', () => {
 
     render(
       <MentionsInput value="@a">
-        <Mention trigger={/(@([a-z]*))$/} data={firstAsyncData} />
-        <Mention trigger={/(@([a-z]*))$/} data={secondAsyncData} />
+        <Mention
+          definition={{ kind: 'mention-1', serializer: mentionSerializer1 }}
+          trigger={/(@([a-z]*))$/}
+          data={firstAsyncData}
+        />
+        <Mention
+          definition={{ kind: 'mention-2', serializer: mentionSerializer2 }}
+          trigger={/(@([a-z]*))$/}
+          data={secondAsyncData}
+        />
       </MentionsInput>
     )
 
@@ -3287,8 +3415,16 @@ describe('MentionsInput', () => {
 
     render(
       <MentionsInput value="@a">
-        <Mention trigger={/(@([a-z]*))$/} data={firstAsyncData} />
-        <Mention trigger={/(@([a-z]*))$/} data={secondAsyncData} />
+        <Mention
+          definition={{ kind: 'mention-1', serializer: mentionSerializer1 }}
+          trigger={/(@([a-z]*))$/}
+          data={firstAsyncData}
+        />
+        <Mention
+          definition={{ kind: 'mention-2', serializer: mentionSerializer2 }}
+          trigger={/(@([a-z]*))$/}
+          data={secondAsyncData}
+        />
       </MentionsInput>
     )
 
@@ -3349,8 +3485,8 @@ describe('MentionsInput', () => {
     )
     const onMentionsChange = vi.fn()
 
-    const { rerender } = render(
-      <MentionsInput value="@a" onMentionsChange={onMentionsChange}>
+    render(
+      <MentionsInput defaultValue="@a" onMentionsChange={onMentionsChange}>
         <Mention trigger="@" data={asyncData} />
       </MentionsInput>
     )
@@ -3373,12 +3509,7 @@ describe('MentionsInput', () => {
       expect(screen.getByText('Alpha')).toBeInTheDocument()
     })
 
-    rerender(
-      <MentionsInput value="@ab" onMentionsChange={onMentionsChange}>
-        <Mention trigger="@" data={asyncData} />
-      </MentionsInput>
-    )
-
+    fireEvent.change(textarea, { target: { value: '@ab', selectionStart: 3, selectionEnd: 3 } })
     textarea.setSelectionRange(3, 3)
     fireEvent.select(textarea)
 
@@ -3401,8 +3532,8 @@ describe('MentionsInput', () => {
     expect(payload.value).toBe('@[Alpha](alpha)')
     expect(payload.plainTextValue).toBe('Alpha')
     expect(payload.idValue).toBe('alpha')
-    expect(payload.mentionId).toBe('alpha')
-    expect(payload.trigger.type).toBe('mention-add')
+    expect(payload.cause).toMatchObject({ type: 'pick', choice: { id: 'alpha' } })
+    expect(payload.cause.type).toBe('pick')
   })
 
   it('renders an error state when an async provider rejects.', async () => {
@@ -3941,13 +4072,16 @@ describe('MentionsInput', () => {
     render(
       <MentionsInput value="[aaaa] and [bbbb] and [invalidId]">
         <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer6,
+            displayTransform: (id) => {
+              const mention = data.find((item) => item.id === id)
+              return mention ? mention.display : `[${id}]`
+            },
+          }}
           trigger="@"
           data={data}
-          markup="[__id__]"
-          displayTransform={(id) => {
-            const mention = data.find((item) => item.id === id)
-            return mention ? mention.display : `[${id}]`
-          }}
         />
       </MentionsInput>
     )
@@ -3967,13 +4101,16 @@ describe('MentionsInput', () => {
     render(
       <MentionsInput value=":aaaa and :bbbb and :invalidId">
         <Mention
+          definition={{
+            kind: '@',
+            serializer: createColonSerializer(),
+            displayTransform: (id) => {
+              const mention = data.find((item) => item.id === id)
+              return mention ? mention.display : `:${id}`
+            },
+          }}
           trigger="@"
           data={data}
-          markup={createColonSerializer()}
-          displayTransform={(id) => {
-            const mention = data.find((item) => item.id === id)
-            return mention ? mention.display : `:${id}`
-          }}
         />
       </MentionsInput>
     )
@@ -3993,7 +4130,15 @@ describe('MentionsInput', () => {
 
     const { rerender } = render(
       <MentionsInput value={value}>
-        <Mention trigger="@" data={mentionData} displayTransform={atDisplayTransform} />
+        <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer4,
+            displayTransform: atDisplayTransform,
+          }}
+          trigger="@"
+          data={mentionData}
+        />
       </MentionsInput>
     )
 
@@ -4003,7 +4148,15 @@ describe('MentionsInput', () => {
 
     rerender(
       <MentionsInput value={value}>
-        <Mention trigger="@" data={mentionData} displayTransform={hashDisplayTransform} />
+        <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer4,
+            displayTransform: hashDisplayTransform,
+          }}
+          trigger="@"
+          data={mentionData}
+        />
       </MentionsInput>
     )
 
@@ -4097,7 +4250,11 @@ describe('MentionsInput', () => {
   it('supports custom regular expression triggers passed to Mention', async () => {
     render(
       <MentionsInput value="#">
-        <Mention trigger={/(#(\S*))/g} data={data} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer4 }}
+          trigger={/(#(\S*))/g}
+          data={data}
+        />
       </MentionsInput>
     )
 
@@ -4118,7 +4275,11 @@ describe('MentionsInput', () => {
 
     render(
       <MentionsInput value="hello">
-        <Mention trigger={triggerWithoutReplacementRangeCapture} data={mentionData} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer4 }}
+          trigger={triggerWithoutReplacementRangeCapture}
+          data={mentionData}
+        />
       </MentionsInput>
     )
 
@@ -4489,11 +4650,10 @@ describe('MentionsInput', () => {
 
     it('should remove a leading mention from the value when the text is cut.', () => {
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
 
       render(
         <MentionsInput value={value} onMentionsChange={onMentionsChange}>
-          <Mention trigger="@[__display__](__id__)" data={data} onRemove={onRemove} />
+          <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
 
@@ -4519,26 +4679,23 @@ describe('MentionsInput', () => {
       const {
         value: newValue,
         plainTextValue: newPlainTextValue,
-        trigger,
+        cause,
         previousValue,
-        mentionId,
+        removedAtomic,
       } = getLastMentionsChange(onMentionsChange)
-      expect(trigger.type).toBe('mention-remove')
+      expect(cause.type).toBe('cut')
       expect(previousValue).toBe(value)
-      expect(mentionId).toBe('first')
-      expect(onRemove).toHaveBeenCalledTimes(1)
-      expect(onRemove).toHaveBeenCalledWith('first')
+      expect(removedAtomic[0].id).toBe('first')
       expect(newValue).toMatchSnapshot()
       expect(newPlainTextValue).toMatchSnapshot()
     })
 
     it('should remove a trailing mention from the value when the text is cut.', () => {
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
 
       render(
         <MentionsInput value={value} onMentionsChange={onMentionsChange}>
-          <Mention trigger="@[__display__](__id__)" data={data} onRemove={onRemove} />
+          <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
 
@@ -4564,15 +4721,13 @@ describe('MentionsInput', () => {
       const {
         value: newValue,
         plainTextValue: newPlainTextValue,
-        trigger,
+        cause,
         previousValue,
-        mentionId,
+        removedAtomic,
       } = getLastMentionsChange(onMentionsChange)
-      expect(trigger.type).toBe('mention-remove')
+      expect(cause.type).toBe('cut')
       expect(previousValue).toBe(value)
-      expect(mentionId).toBe('second')
-      expect(onRemove).toHaveBeenCalledTimes(1)
-      expect(onRemove).toHaveBeenCalledWith('second')
+      expect(removedAtomic[0].id).toBe('second')
       expect(newValue).toMatchSnapshot()
       expect(newPlainTextValue).toMatchSnapshot()
     })
@@ -4641,11 +4796,11 @@ describe('MentionsInput', () => {
       const {
         value: newValue,
         plainTextValue: newPlainTextValue,
-        trigger,
+        cause,
         previousValue,
       } = getLastMentionsChange(onMentionsChange)
 
-      expect(trigger.type).toBe('paste')
+      expect(cause.type).toBe('paste')
       expect(previousValue).toBe(value)
       expect(newValue).toMatchSnapshot()
       expect(newPlainTextValue).toMatchSnapshot()
@@ -4678,23 +4833,22 @@ describe('MentionsInput', () => {
       const {
         value: newValue,
         plainTextValue: newPlainTextValue,
-        trigger,
+        cause,
         previousValue,
       } = getLastMentionsChange(onMentionsChange)
 
-      expect(trigger.type).toBe('paste')
+      expect(cause.type).toBe('paste')
       expect(previousValue).toBe(value)
       expect(newValue).toMatchSnapshot()
       expect(newPlainTextValue).toMatchSnapshot()
     })
 
-    it('emits mention-remove when paste replaces an existing mention.', () => {
+    it('reports atomic removals when paste replaces an existing mention.', () => {
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
 
       render(
         <MentionsInput value={value} onMentionsChange={onMentionsChange}>
-          <Mention trigger="@[__display__](__id__)" data={data} onRemove={onRemove} />
+          <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
 
@@ -4715,18 +4869,16 @@ describe('MentionsInput', () => {
       fireEvent(textarea, event)
 
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-remove')
-      expect(payload.mentionId).toBe('first')
-      expect(onRemove).toHaveBeenCalledWith('first')
+      expect(payload.cause.type).toBe('paste')
+      expect(payload.removedAtomic[0].id).toBe('first')
     })
 
-    it('emits mention-remove when replacement mentions would collide under colon-joined keys.', () => {
+    it('reports atomic removals when replacement mentions would collide under colon-joined keys.', () => {
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
 
       render(
         <MentionsInput value="@[c](a:b)" onMentionsChange={onMentionsChange}>
-          <Mention trigger="@[__display__](__id__)" data={data} onRemove={onRemove} />
+          <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
 
@@ -4754,10 +4906,9 @@ describe('MentionsInput', () => {
       fireEvent(textarea, event)
 
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-remove')
-      expect(payload.mentionId).toBe('a:b')
+      expect(payload.cause.type).toBe('paste')
+      expect(payload.removedAtomic[0].id).toBe('a:b')
       expect(payload.value).toBe('@[b:c](a)')
-      expect(onRemove).toHaveBeenCalledWith('a:b')
     })
 
     it('should remove carriage returns from pasted values', () => {
@@ -4786,11 +4937,11 @@ describe('MentionsInput', () => {
       const {
         value: newValue,
         plainTextValue: newPlainTextValue,
-        trigger,
+        cause,
         previousValue,
       } = getLastMentionsChange(onMentionsChange)
 
-      expect(trigger.type).toBe('paste')
+      expect(cause.type).toBe('paste')
       expect(previousValue).toBe('')
       expect(newValue).toEqual("Hi First, \n\nlet's add Second to the conversation.")
 
@@ -4895,14 +5046,13 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('emits mention-remove when inserted text replaces a mention', () => {
+    it('reports atomic removals when inserted text replaces a mention', () => {
       const ref = React.createRef<MentionsInputHandle>()
       const onMentionsChange = vi.fn()
-      const onRemove = vi.fn()
 
       render(
         <MentionsInput ref={ref} value="Hello @[First](first)" onMentionsChange={onMentionsChange}>
-          <Mention trigger="@[__display__](__id__)" data={data} onRemove={onRemove} />
+          <Mention trigger="@[__display__](__id__)" data={data} />
         </MentionsInput>
       )
 
@@ -4916,10 +5066,9 @@ describe('MentionsInput', () => {
       })
 
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('mention-remove')
-      expect(payload.mentionId).toBe('first')
+      expect(payload.cause.type).toBe('insert-text')
+      expect(payload.removedAtomic[0].id).toBe('first')
       expect(payload.value).toBe('Hello replacement')
-      expect(onRemove).toHaveBeenCalledWith('first')
     })
 
     it('emits insert-text changes, refreshes suggestions, and supports typed refs', async () => {
@@ -4957,7 +5106,7 @@ describe('MentionsInput', () => {
       })
 
       const payload = getLastMentionsChange(onMentionsChange)
-      expect(payload.trigger.type).toBe('insert-text')
+      expect(payload.cause.type).toBe('insert-text')
       expect(payload.value).toBe('Hello @')
       expect(payload.plainTextValue).toBe('Hello @')
 
@@ -5009,12 +5158,9 @@ describe('MentionsInput', () => {
       expect(selections[0]).toMatchObject({
         id: 'first',
         selection: 'inside',
-        plainTextStart: 0,
-        plainTextEnd: mentionDisplay.length,
+        plain: { start: 0, end: mentionDisplay.length },
       })
       expect(firstContext).toMatchObject({
-        mentionId: 'first',
-        mentionIds: ['first'],
         value: defaultValue,
         plainTextValue: expectedPlainTextValue,
         idValue: expectedIdValue,
@@ -5032,8 +5178,6 @@ describe('MentionsInput', () => {
         selection: 'boundary',
       })
       expect(secondContext).toMatchObject({
-        mentionId: 'first',
-        mentionIds: ['first'],
         value: defaultValue,
         plainTextValue: expectedPlainTextValue,
         idValue: expectedIdValue,
@@ -5050,11 +5194,9 @@ describe('MentionsInput', () => {
       expect(selections).toHaveLength(1)
       expect(selections[0]).toMatchObject({
         selection: 'boundary',
-        plainTextEnd: mentionEnd,
+        plain: { end: mentionEnd },
       })
       expect(thirdContext).toMatchObject({
-        mentionId: 'first',
-        mentionIds: ['first'],
         value: defaultValue,
         plainTextValue: expectedPlainTextValue,
         idValue: expectedIdValue,
@@ -5078,8 +5220,6 @@ describe('MentionsInput', () => {
         selection: 'partial',
       })
       expect(partialContext).toMatchObject({
-        mentionId: 'first',
-        mentionIds: ['first'],
         idValue: expectedIdValue,
       })
 
@@ -5095,8 +5235,6 @@ describe('MentionsInput', () => {
         selection: 'full',
       })
       expect(fullContext).toMatchObject({
-        mentionId: 'first',
-        mentionIds: ['first'],
         idValue: expectedIdValue,
       })
     })
@@ -5211,15 +5349,16 @@ describe('MentionsInput', () => {
       const updatedIndex = textarea.value.indexOf('Second') + 1
       expect(updatedIndex).toBeGreaterThan(0)
       textarea.setSelectionRange(updatedIndex, updatedIndex)
-      fireEvent.select(textarea)
+      // React deduplicates select at the same offset across controlled writes.
+      fireEvent(document, new Event('selectionchange'))
 
       await waitFor(() => expect(onMentionSelectionChange).toHaveBeenCalled())
-      const secondSelection = onMentionSelectionChange.mock.calls[0][0]
+      const secondSelection = onMentionSelectionChange.mock.calls.at(-1)?.[0]
       expect(secondSelection?.[0]?.display).toBe('Second')
     })
 
     it('reuses cached mentions for caret-only updates', async () => {
-      const getMentionsAndPlainTextSpy = vi.spyOn(utils, 'getMentionsAndPlainText')
+      const getMentionsAndPlainTextSpy = vi.spyOn(documentEngine, 'parse')
       try {
         const onMentionSelectionChange = vi.fn()
         const { textarea } = renderMentionsInput({
@@ -5301,7 +5440,7 @@ describe('MentionsInput', () => {
     })
 
     it('clears cached mentions when the mention config changes', async () => {
-      const getMentionsAndPlainTextSpy = vi.spyOn(utils, 'getMentionsAndPlainText')
+      const getMentionsAndPlainTextSpy = vi.spyOn(documentEngine, 'parse')
       try {
         const onMentionSelectionChange = vi.fn()
         const initialValue = '@[First](first) and more text'
@@ -5359,8 +5498,16 @@ describe('MentionsInput', () => {
 
       render(
         <MentionsInput value="@a">
-          <Mention trigger={/(@([a-z]*))$/} data={firstAsyncData} />
-          <Mention trigger={/(@([\da-z]*))$/} data={secondAsyncData} />
+          <Mention
+            definition={{ kind: 'mention-1', serializer: mentionSerializer1 }}
+            trigger={/(@([a-z]*))$/}
+            data={firstAsyncData}
+          />
+          <Mention
+            definition={{ kind: 'mention-2', serializer: mentionSerializer2 }}
+            trigger={/(@([\da-z]*))$/}
+            data={secondAsyncData}
+          />
         </MentionsInput>
       )
 
@@ -5415,8 +5562,16 @@ describe('MentionsInput', () => {
 
       render(
         <MentionsInput value="@a">
-          <Mention trigger={/(@([a-z]*))$/} data={firstAsyncData} />
-          <Mention trigger={/(@([\da-z]*))$/} data={secondAsyncData} />
+          <Mention
+            definition={{ kind: 'mention-1', serializer: mentionSerializer1 }}
+            trigger={/(@([a-z]*))$/}
+            data={firstAsyncData}
+          />
+          <Mention
+            definition={{ kind: 'mention-2', serializer: mentionSerializer2 }}
+            trigger={/(@([\da-z]*))$/}
+            data={secondAsyncData}
+          />
         </MentionsInput>
       )
 
@@ -5464,8 +5619,6 @@ describe('MentionsInput', () => {
       expect(selections[0]).toMatchObject({ id: 'first' })
       expect(selections[1]).toMatchObject({ id: 'second' })
       expect(context).toMatchObject({
-        mentionId: undefined,
-        mentionIds: ['first', 'second'],
         idValue: 'first and second together',
       })
     })
@@ -5580,8 +5733,8 @@ describe('MentionsInput', () => {
           })
       )
 
-      const { rerender } = render(
-        <MentionsInput value="@a" suggestionsDisplay="inline">
+      render(
+        <MentionsInput defaultValue="@a" suggestionsDisplay="inline">
           <Mention trigger="@" data={asyncData} />
         </MentionsInput>
       )
@@ -5604,12 +5757,7 @@ describe('MentionsInput', () => {
         expect(screen.getByText('lpha')).toBeInTheDocument()
       })
 
-      rerender(
-        <MentionsInput value="@al" suggestionsDisplay="inline">
-          <Mention trigger="@" data={asyncData} />
-        </MentionsInput>
-      )
-
+      fireEvent.change(combobox, { target: { value: '@al', selectionStart: 3, selectionEnd: 3 } })
       combobox.setSelectionRange(3, 3)
       fireEvent.select(combobox)
 
@@ -5652,8 +5800,8 @@ describe('MentionsInput', () => {
       expect(payload.idValue).toBe('alice')
       expect(payload.mentions).toHaveLength(1)
       expect(payload.mentions[0]).toMatchObject({ id: 'alice' })
-      expect(payload.mentionId).toBe('alice')
-      expect(payload.trigger.type).toBe('mention-add')
+      expect(payload.cause).toMatchObject({ type: 'pick', choice: { id: 'alice' } })
+      expect(payload.cause.type).toBe('pick')
     })
 
     it('passes Shift+Tab through instead of accepting the inline suggestion', async () => {
@@ -5704,7 +5852,7 @@ describe('MentionsInput', () => {
 
       const payload = getLastMentionsChange(onMentionsChange)
       expect(payload.value).toBe('@[Alice](alice)')
-      expect(payload.trigger.type).toBe('mention-add')
+      expect(payload.cause.type).toBe('pick')
     })
 
     it('renders stable SSR markup for inline autocomplete without generated ids.', () => {
@@ -6178,7 +6326,7 @@ describe('MentionsInput', () => {
         const payload = getLastMentionsChange(onMentionsChange)
         expect(payload.value).toBe('Cafe\u0301')
         expect(payload.plainTextValue).toBe('Cafe\u0301')
-        expect(payload.trigger.type).toBe('input')
+        expect(payload.cause.type).toBe('input')
       } finally {
         unmount()
       }
@@ -6757,40 +6905,6 @@ describe('MentionsInput', () => {
       expect(overlayKeyDown).toHaveBeenCalled()
       expect(inlineEvent.preventDefault).not.toHaveBeenCalled()
       expect(overlayEvent.preventDefault).not.toHaveBeenCalled()
-      unmount()
-    })
-
-    it('uses legacy text ranges when setSelectionRange is unavailable', () => {
-      const ref = React.createRef<MentionsInputHandle>()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-
-      const instance = ref.current as unknown as any
-      const range = {
-        collapse: vi.fn(),
-        moveEnd: vi.fn(),
-        moveStart: vi.fn(),
-        select: vi.fn(),
-      }
-      act(() => {
-        instance.setSelection(null, null)
-        instance.inputElement = null
-        instance.setSelection(1, 2)
-        instance.inputElement = {
-          createTextRange: () => range,
-        }
-        instance.setSelection(1, 3)
-      })
-
-      expect(range.collapse).toHaveBeenCalledWith(true)
-      expect(range.moveEnd).toHaveBeenCalledWith('character', 3)
-      expect(range.moveStart).toHaveBeenCalledWith('character', 1)
-      expect(range.select).toHaveBeenCalled()
-      expect(instance._pendingViewSync.syncScroll).toBe(true)
-
       unmount()
     })
   })

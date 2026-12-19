@@ -1,6 +1,5 @@
-import React from 'react'
 import { Mention, createMarkupSerializer } from './index'
-import { parse, project } from './engine/document'
+import { parse, project, type Stored } from './engine/document'
 import { accept, selection } from './engine/edits'
 import readConfigFromChildren from './utils/readConfigFromChildren'
 
@@ -10,11 +9,11 @@ describe('MentionsInputDerived', () => {
     const findAll = vi.fn(base.findAll)
     const config = readConfigFromChildren([
       <Mention
+        definition={{ kind: '@', serializer: { ...base, findAll } }}
         key="mention"
         trigger="@"
         data={[]}
         appendSpaceOnAdd
-        markup={{ ...base, findAll }}
       />,
     ])
     const value = 'hi @[Ada](ada) '
@@ -25,7 +24,7 @@ describe('MentionsInputDerived', () => {
       accept(
         { view, config, selection: selection(5) },
         0,
-        { start: 3, end: 5 },
+        { start: 3 as Stored, end: 5 as Stored },
         { id: 'ada', display: 'Ada' }
       )
     ).toMatchObject({

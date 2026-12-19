@@ -13,13 +13,7 @@ const customContainerClasses = mergeClassNames(multilineMentionsClassNames, {
   suggestions: 'mt-0 shadow-none',
 })
 
-export default function CustomSuggestionsContainer({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+export default function CustomSuggestionsContainer({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState('')
 
   return (
@@ -47,7 +41,7 @@ export default function CustomSuggestionsContainer({
           </div>
         )}
       >
-        <Mention data={data} onAdd={onAdd} className={mentionPillClass} />
+        <Mention data={data} className={mentionPillClass} />
       </MentionsInput>
     </ExampleCard>
   )

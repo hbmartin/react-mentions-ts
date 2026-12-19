@@ -1,5 +1,5 @@
 import React from 'react'
-import { Mention } from './index'
+import { Mention, createMarkupSerializer } from './index'
 import { parse, project, resolveRange } from './engine/document'
 import { edit, selection, type Intent } from './engine/edits'
 import type { MentionSerializer, MentionChildConfig } from './types'
@@ -98,7 +98,7 @@ describe('MentionsInputEditing', () => {
 
     expect(result.value).toBe('@[Walter White](user:walter)')
     expect(result.snapshot.plainText).toBe('Walter White')
-    expect(result.snapshot.mentions[0]?.id).toBe('user:walter')
+    expect(result.snapshot.occurrences[0]?.id).toBe('user:walter')
     expect(result.nextSelectionStart).toBe('Walter White'.length)
   })
 
@@ -120,8 +120,7 @@ describe('MentionsInputEditing', () => {
     // Reads a mention only at the start of a value: the inserted text alone is one, and
     // between X and Y it is text.
     const atStart: MentionSerializer = {
-      id: 'at-start',
-      insert: ({ id, display }) => `@[${display}]\r\n(${String(id)})`,
+      insert: createMarkupSerializer('@[__display__]\r\n(__id__)').insert,
       findAll: (value) => {
         const match = /^@\[([^\]]+)\]\r\n\(([^)]+)\)/.exec(value)
         return match === null
@@ -130,7 +129,12 @@ describe('MentionsInputEditing', () => {
       },
     }
     const startConfig = readConfigFromChildren([
-      <Mention key="mention" trigger="@" data={[]} markup={atStart} />,
+      <Mention
+        definition={{ kind: '@', serializer: atStart }}
+        key="mention"
+        trigger="@"
+        data={[]}
+      />,
     ])
 
     const result = applyInsertTextToMentionsValue('XY', startConfig, 1, 1, '@[Ada]\r\n(ada)')
@@ -170,13 +174,18 @@ describe('MentionsInputEditing', () => {
     ['an id', '@[__display__](__id__)', { id: 'team\r\n1', display: 'Team' }],
   ])('keeps the line breaks %s holds in pasted markup', (_name, markup, mention) => {
     const crlfConfig = readConfigFromChildren([
-      <Mention key="mention" trigger="@" data={[]} markup={markup} />,
+      <Mention
+        definition={{ kind: '@', serializer: createMarkupSerializer(markup) }}
+        key="mention"
+        trigger="@"
+        data={[]}
+      />,
     ])
     const mentionMarkup = crlfConfig[0].serializer.insert(mention).markup
     const result = applyPasteToMentionsValue('', crlfConfig, 0, 0, `\r\n${mentionMarkup}\r\n`)
 
     expect(result.value).toBe(`\n${mentionMarkup}\n`)
-    expect(result.snapshot.mentions).toMatchObject([mention])
+    expect(result.snapshot.occurrences).toMatchObject([mention])
     expect(result.nextSelectionStart).toBe(`\n${mention.display}\n`.length)
   })
 
@@ -371,7 +380,7 @@ describe('MentionsInputEditing', () => {
 
       expect(result.value).toBe(expectedValue)
       expect(result.snapshot.plainText).toBe(expectedPlainText)
-      expect(result.snapshot.mentions).toHaveLength(expectedMentionCount)
+      expect(result.snapshot.occurrences).toHaveLength(expectedMentionCount)
       expect(result.shouldRestoreSelection).toBe(shouldRestoreSelection)
       expect(result.nextSelectionStart).toBe(expectedSelection)
       expect(result.nextSelectionEnd).toBe(expectedSelection)

@@ -8,15 +8,11 @@ import React from 'react'
 import type { InputElement, MentionsInputState } from './types'
 
 const createCompositionState = (): MentionsInputState => ({
-  focusIndex: 0,
   selectionStart: null,
   selectionEnd: null,
-  suggestions: {},
-  queryStates: {},
   caretPosition: null,
   suggestionsPosition: {},
   inlineSuggestionPosition: null,
-  pendingSelectionUpdate: false,
   highlighterRecomputeVersion: 0,
   generatedId: null,
 })

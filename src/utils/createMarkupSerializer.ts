@@ -4,7 +4,6 @@ import findPositionOfCapturingGroup from '../utils/findPositionOfCapturingGroup'
 import makeMentionsMarkup from '../utils/makeMentionsMarkup'
 import markupToRegex from '../utils/markupToRegex'
 import PLACEHOLDERS from '../utils/placeholders'
-import { withSerializerTraits } from '../utils/serializerTraits'
 import toPlaceholderGroup from '../utils/toPlaceholderGroup'
 
 interface MarkupSerializerOptions {
@@ -70,22 +69,6 @@ const createLegacyDuplicateMatcher = (
     displayPattern: patterns.displayPattern,
   })
 }
-
-// Patterns are part of the id: the same template read with other patterns finds other
-// mentions, so changing one reads the value again, and two Mentions may share a template.
-// Encoded ids start with `["`, so a template that does is encoded too, and no template on
-// its own can equal another one's id with patterns.
-const getSerializerId = (markup: string, options: MarkupSerializerOptions): string =>
-  options.idPattern === undefined &&
-  options.displayPattern === undefined &&
-  !markup.startsWith('["')
-    ? markup
-    : JSON.stringify([
-        'markup',
-        markup,
-        options.idPattern?.source ?? null,
-        options.displayPattern?.source ?? null,
-      ])
 
 const createMarkupSerializer = (
   markup: string,
@@ -159,10 +142,7 @@ const createMarkupSerializer = (
     )
   }
 
-  return withSerializerTraits(
-    { id: getSerializerId(markup, options), insert, findAll },
-    { template: markup }
-  )
+  return { insert, findAll }
 }
 
 export default createMarkupSerializer

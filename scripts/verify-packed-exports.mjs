@@ -65,8 +65,7 @@ for (const [format, exports] of [['import', esm], ['require', cjs]]) {
   }
 }
 
-// A serializer made by one build keeps its template in the other's input: the default
-// Mention sharing it gets its |0 marker, so the stored value reads as \`Ada\`, not \`Ada|0\`.
+// The other build's serializer must read the explicitly preserved v6 duplicate suffix.
 for (const [inputFormat, input, serializerFormat, serializers] of [
   ['import', esm, 'require', cjs],
   ['require', cjs, 'import', esm],
@@ -78,11 +77,11 @@ for (const [inputFormat, input, serializerFormat, serializers] of [
       createElement(input.Mention, {
         trigger: '@',
         data: [],
-        markup: serializers.createMarkupSerializer('@[__display__](__id__)', {
+        definition:{kind:'person', serializer: serializers.createMarkupSerializer('@[__display__](__id__)|0', {
           idPattern: /[a-z]+/,
-        }),
+        })},
       }),
-      createElement(input.Mention, { trigger: '@', data: [] })
+      createElement(input.Mention, {trigger:'@',data:[],definition:{kind:'team',serializer:serializers.createMarkupSerializer('@[__display__](__id__)|1')}})
     )
   )
   const shown = /<textarea[^>]*>([^<]*)<\\/textarea>/.exec(html)?.[1]

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { edit, selection, copy, accept } from '../src/engine/edits'
-import { parse, project } from '../src/engine/document'
+import { parse, project, type Stored } from '../src/engine/document'
 import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 const serializer = createMarkupSerializer(DEFAULT_MENTION_PROPS.markup)
@@ -38,7 +38,7 @@ it('rejects a writer that claims another decoded id or range', () => {
         serializer: { ...serializer, insert: () => ({ ...serializer.insert(choice), ...change }) },
       },
     ])
-    expect(accept(before, 0, { start: 0, end: 2 }, choice)).toEqual({
+    expect(accept(before, 0, { start: 0 as Stored, end: 2 as Stored }, choice)).toEqual({
       type: 'rejected',
       reason: 'unreadable-pick',
     })

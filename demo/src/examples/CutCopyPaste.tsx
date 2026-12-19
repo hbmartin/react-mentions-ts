@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionsInputChangeHandler } from '../../../src'
 import ExampleCard from './ExampleCard'
 import { useExampleValue } from './hooks'
@@ -11,6 +11,9 @@ import {
   mergeClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
+
+const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
+const emailSerializer = createMarkupSerializer('@[__display__](email:__id__)')
 
 // use first/outer capture group to extract the full entered sequence to be replaced
 // and second/inner capture group to extract search string from the match
@@ -30,8 +33,8 @@ function CutCopyPaste({
   data: MentionDataItem[]
   disabledSource?: boolean
 }) {
-  const [sourceValue, onSourceChange, onSourceAdd] = useExampleValue(defaultValue)
-  const [targetValue, onTargetChange, onTargetAdd] = useExampleValue('')
+  const [sourceValue, onSourceChange] = useExampleValue(defaultValue)
+  const [targetValue, onTargetChange] = useExampleValue('')
   const [plainTextValue, setPlainTextValue] = useState('')
 
   return (
@@ -49,7 +52,7 @@ function CutCopyPaste({
             value={sourceValue}
             data={data}
             onMentionsChange={onSourceChange}
-            onAdd={onSourceAdd}
+
             disabled={disabledSource}
           />
         </div>
@@ -57,12 +60,7 @@ function CutCopyPaste({
         <div className="space-y-3">
           <h4 className="text-sm font-semibold text-slate-200">Target composer</h4>
           <p className="text-xs text-slate-400">Paste here — mentions stay intact.</p>
-          <MultiMention
-            value={targetValue}
-            data={data}
-            onMentionsChange={onTargetChange}
-            onAdd={onTargetAdd}
-          />
+          <MultiMention value={targetValue} data={data} onMentionsChange={onTargetChange} />
         </div>
 
         <div className="space-y-3">
@@ -83,13 +81,11 @@ const MultiMention = ({
   value,
   data,
   onMentionsChange,
-  onAdd,
   disabled,
 }: {
   value: string
   data: MentionDataItem[]
   onMentionsChange: MentionsInputChangeHandler
-  onAdd: (...args: any[]) => void
   disabled?: boolean
 }) => (
   <MentionsInput
@@ -102,7 +98,7 @@ const MultiMention = ({
     disabled={disabled}
   >
     <Mention
-      markup="@[__display__](user:__id__)"
+      definition={{ kind: '@', serializer: personSerializer }}
       trigger="@"
       data={data}
       renderSuggestion={(suggestion, search, highlightedDisplay, index, focused) => (
@@ -118,15 +114,13 @@ const MultiMention = ({
           ) : null}
         </div>
       )}
-      onAdd={onAdd}
       className={mentionPillClass}
     />
 
     <Mention
-      markup="@[__display__](email:__id__)"
+      definition={{ kind: 'mention', serializer: emailSerializer }}
       trigger={emailRegex}
       data={(search) => [{ id: search, display: search }]}
-      onAdd={onAdd}
       className={mentionPillAccentClass}
     />
   </MentionsInput>

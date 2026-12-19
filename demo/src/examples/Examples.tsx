@@ -84,13 +84,13 @@ const users = [
 export default function Examples() {
   return (
     <div className="grid gap-8">
-      <MultipleTriggers data={users} onAdd={(addParams) => console.log('onAdd', addParams)} />
-      <SingleLine data={users} onAdd={(addParams) => console.log('onAdd', addParams)} />
+      <MultipleTriggers data={users} />
+      <SingleLine data={users} />
       <AllowSpaceInQuery data={users} />
-      <AlphabetRegexTrigger data={users} onAdd={(addParams) => console.log('onAdd', addParams)} />
+      <AlphabetRegexTrigger data={users} />
       <SingleLineIgnoringAccents data={users} />
       <Scrollable data={users} />
-      <AutoResize data={users} onAdd={(addParams) => console.log('onAdd', addParams)} />
+      <AutoResize data={users} />
       <Advanced data={users} />
       <CutCopyPaste data={users} disabledSource={false} />
       <MentionSelection data={users} />
@@ -100,7 +100,7 @@ export default function Examples() {
       <EmptyAndError />
       <RichSuggestionData />
       <MultiSerializer />
-      <Emojis data={users} onAdd={(addParams) => console.log('onAdd', addParams)} />
+      <Emojis data={users} />
       <SuggestionPortal data={users} />
       <CustomSuggestionsContainer data={users} />
       <LeftAnchored data={users} />

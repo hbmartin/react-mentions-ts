@@ -4,11 +4,11 @@ import { areMentionSelectionsEqual } from './areMentionSelectionsEqual'
 const baseSelection = (overrides: Partial<MentionSelection> = {}): MentionSelection => ({
   id: 'alpha',
   display: 'Alpha',
-  childIndex: 0,
-  plainTextStart: 0,
-  plainTextEnd: 5,
+  stored: { start: 0, end: 10 },
+  plain: { start: 0, end: 5 },
+  editing: 'atomic',
   selection: 'inside',
-  serializerId: 'mention',
+  kind: 'mention',
   ...overrides,
 })
 
@@ -27,7 +27,7 @@ describe('areMentionSelectionsEqual', () => {
 
   it('returns false when any tracked field changes', () => {
     const prev = [baseSelection()]
-    const next = [baseSelection({ plainTextEnd: 6 })]
+    const next = [baseSelection({ plain: { start: 0, end: 6 } })]
     expect(areMentionSelectionsEqual(prev, next)).toBe(false)
   })
 })

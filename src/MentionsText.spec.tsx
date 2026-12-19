@@ -10,7 +10,7 @@ describe('parseMentionsMarkup', () => {
   it('splits a default-markup value into text and mention segments', () => {
     const segments = parseMentionsMarkup(value)
 
-    expect(segments).toEqual([
+    expect(segments).toMatchObject([
       { type: 'text', text: 'Hi ', index: 0, plainTextIndex: 0 },
       {
         type: 'mention',
@@ -19,7 +19,7 @@ describe('parseMentionsMarkup', () => {
         display: 'Walter White',
         index: 3,
         plainTextIndex: 3,
-        serializerId: '@[__display__](__id__)',
+        kind: '@',
       },
       { type: 'text', text: ', meet ', index: 26, plainTextIndex: 15 },
       {
@@ -29,7 +29,7 @@ describe('parseMentionsMarkup', () => {
         display: 'Jesse',
         index: 33,
         plainTextIndex: 22,
-        serializerId: '@[__display__](__id__)',
+        kind: '@',
       },
       { type: 'text', text: '!', index: 48, plainTextIndex: 27 },
     ])
@@ -46,9 +46,11 @@ describe('parseMentionsMarkup', () => {
   })
 
   it('supports custom string markup', () => {
-    const segments = parseMentionsMarkup('ping {{jesse}}', { markup: '{{__id__}}' })
+    const segments = parseMentionsMarkup('ping {{jesse}}', {
+      definitions: [{ kind: 'name', serializer: createMarkupSerializer('{{__id__}}') }],
+    })
 
-    expect(segments).toEqual([
+    expect(segments).toMatchObject([
       { type: 'text', text: 'ping ', index: 0, plainTextIndex: 0 },
       {
         type: 'mention',
@@ -57,29 +59,32 @@ describe('parseMentionsMarkup', () => {
         display: 'jesse',
         index: 5,
         plainTextIndex: 5,
-        serializerId: '{{__id__}}',
+        kind: 'name',
       },
     ])
   })
 
   it('supports multiple markups for values with several triggers', () => {
     const segments = parseMentionsMarkup('@[Walter](walter) likes #[cooking](topic-1)', {
-      markup: ['@[__display__](__id__)', '#[__display__](__id__)'],
+      definitions: ['@', '#'].map((kind) => ({
+        kind,
+        serializer: createMarkupSerializer(`${kind}[__display__](__id__)`),
+      })),
     })
 
     expect(segments.filter((segment) => segment.type === 'mention')).toEqual([
-      expect.objectContaining({ id: 'walter', serializerId: '@[__display__](__id__)' }),
-      expect.objectContaining({ id: 'topic-1', serializerId: '#[__display__](__id__)' }),
+      expect.objectContaining({ id: 'walter', kind: '@' }),
+      expect.objectContaining({ id: 'topic-1', kind: '#' }),
     ])
   })
 
   it('supports custom serializer objects', () => {
     const serializer = createMarkupSerializer('<mention id="__id__">__display__</mention>')
     const segments = parseMentionsMarkup('see <mention id="w">Walt</mention>', {
-      markup: serializer,
+      definitions: [{ kind: 'tag', serializer }],
     })
 
-    expect(segments).toEqual([
+    expect(segments).toMatchObject([
       { type: 'text', text: 'see ', index: 0, plainTextIndex: 0 },
       expect.objectContaining({ type: 'mention', id: 'w', display: 'Walt' }),
     ])
@@ -87,7 +92,13 @@ describe('parseMentionsMarkup', () => {
 
   it('applies a custom displayTransform', () => {
     const segments = parseMentionsMarkup('hey @[Walter](walter)', {
-      displayTransform: (id) => `<${String(id)}>`,
+      definitions: [
+        {
+          kind: '@',
+          serializer: createMarkupSerializer('@[__display__](__id__)'),
+          displayTransform: (id) => `<${String(id)}>`,
+        },
+      ],
     })
 
     expect(segments[1]).toEqual(expect.objectContaining({ display: '<walter>' }))
@@ -161,7 +172,7 @@ describe('MentionsText', () => {
     const { container } = render(
       <MentionsText
         value="ping {{jesse}}"
-        markup="{{__id__}}"
+        definitions={[{ kind: 'name', serializer: createMarkupSerializer('{{__id__}}') }]}
         renderMention={(mention) => <em>{mention.id}</em>}
       />
     )

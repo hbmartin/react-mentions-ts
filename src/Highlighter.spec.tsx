@@ -2,6 +2,8 @@ import React from 'react'
 import { getByText, render, waitFor } from '@testing-library/react'
 import Highlighter from './Highlighter'
 import { Mention, createPlainTextSerializer } from './index'
+import createMarkupSerializer from './utils/createMarkupSerializer'
+const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)')
 
 const setFrameApi = (
   property: 'requestAnimationFrame' | 'cancelAnimationFrame',
@@ -25,7 +27,7 @@ describe('Highlighter', () => {
         value="Hello @[John](user1)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -51,7 +53,7 @@ describe('Highlighter', () => {
         value="Hello @[John](user1)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -67,7 +69,7 @@ describe('Highlighter', () => {
         value="Hello @[John](user1) more text"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -100,7 +102,11 @@ describe('Highlighter', () => {
           value="Hello @[John](user1) and more"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -173,7 +179,11 @@ describe('Highlighter', () => {
           value="Hello world"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -232,7 +242,7 @@ describe('Highlighter', () => {
         value="Hello @[John](user1) and @[Jane](user2)!"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -251,7 +261,7 @@ describe('Highlighter', () => {
         value="Text @[John](user1) more text"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -275,9 +285,10 @@ describe('Highlighter', () => {
         onCaretPositionChange={vi.fn()}
       >
         <Mention
+          definition={{ kind: '@', serializer: mentionSerializer1 }}
           trigger="@"
           data={[]}
-          markup="@[__display__](__id__)"
+
           style={{ backgroundColor: 'red' }}
         />
       </Highlighter>
@@ -324,7 +335,11 @@ describe('Highlighter', () => {
           value="Hello world"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -358,7 +373,7 @@ describe('Highlighter', () => {
         value="@[John](user1) and @[John](user1)"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -377,7 +392,7 @@ describe('Highlighter', () => {
         value="@[Alice](alice)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -410,7 +425,11 @@ describe('Highlighter', () => {
           value="@[Alice](alice)"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -445,7 +464,11 @@ describe('Highlighter', () => {
           value="@[Margo](margo)"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -488,7 +511,7 @@ describe('Highlighter', () => {
         value={value}
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -502,7 +525,7 @@ describe('Highlighter', () => {
         value={value}
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -530,7 +553,11 @@ describe('Highlighter', () => {
           recomputeVersion={0}
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -552,7 +579,11 @@ describe('Highlighter', () => {
           recomputeVersion={1}
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -585,7 +616,7 @@ describe('Highlighter', () => {
         value="hi @alice ok"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup={plainText} />
+        <Mention definition={{ kind: '@', serializer: plainText }} trigger="@" data={[]} />
       </Highlighter>
     )
     const { container, rerender } = render(renderAt(6))
@@ -640,7 +671,15 @@ describe('Highlighter', () => {
           '@[Ada](ada)',
           true,
           null,
-          <Mention trigger="@" data={[]} displayTransform={(_id, display) => `\n${display}`} />
+          <Mention
+            definition={{
+              kind: '@',
+              serializer: mentionSerializer1,
+              displayTransform: (_id, display) => `\n${display}`,
+            }}
+            trigger="@"
+            data={[]}
+          />
         )
       )
       expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('Ada')
@@ -676,7 +715,11 @@ describe('Highlighter', () => {
           'ab@[x](x)cd',
           true,
           2,
-          <Mention trigger="@" data={[]} displayTransform={() => '\n'} />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => '\n' }}
+            trigger="@"
+            data={[]}
+          />
         )
       )
 

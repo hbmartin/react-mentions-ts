@@ -1,6 +1,11 @@
 import React, { useState } from 'react'
 
-import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type {
   MentionDataItem,
   MentionSerializer,
@@ -19,8 +24,10 @@ const userSerializer = createMarkupSerializer('@[__display__](__id__)')
 const TAG_PATTERN = /(?<!\S)#([A-Za-z][\w-]*)/g
 
 const tagSerializer: MentionSerializer = {
-  id: 'bare-hashtag',
-  insert: ({ id }) => `#${String(id)}`,
+  insert: ({ id }) => {
+    const markup = `#${String(id)}`
+    return { markup, mention: { start: 0, end: markup.length }, expectedId: String(id) }
+  },
   findAll: (value) => {
     const matches: MentionSerializerMatch[] = []
     const regex = new RegExp(TAG_PATTERN.source, 'g')
@@ -56,6 +63,18 @@ const tags: MentionDataItem[] = [
   { id: 'design-review', display: 'design-review' },
 ]
 
+const userDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: userSerializer,
+  displayTransform: (_id, display) => `@${display ?? ''}`,
+}
+
+const tagDefinition: MentionDefinition = {
+  kind: '#',
+  serializer: tagSerializer,
+  displayTransform: (id) => `#${String(id)}`,
+}
+
 export default function MultiSerializer() {
   const [value, setValue] = useState(
     'Ping @[Ada Lovelace](ada) before the #launch standup — thoughts on #roadmap?'
@@ -78,17 +97,15 @@ export default function MultiSerializer() {
         a11ySuggestionsListLabel="Suggested mentions and tags"
       >
         <Mention
+          definition={userDefinition}
           trigger="@"
-          markup={userSerializer}
           data={users}
-          displayTransform={(_id, display) => `@${display ?? ''}`}
           className={mentionPillClass}
         />
         <Mention
+          definition={tagDefinition}
           trigger="#"
-          markup={tagSerializer}
           data={tags}
-          displayTransform={(id) => `#${String(id)}`}
           className={mentionPillAccentClass}
         />
       </MentionsInput>

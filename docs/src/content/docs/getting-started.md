@@ -82,7 +82,7 @@ function CommentBox() {
         }}
       >
         <Mention trigger="@" data={users} appendSpaceOnAdd />
-        <Mention trigger="#" data={tags} markup="#[__display__](__id__)" appendSpaceOnAdd />
+        <Mention trigger="#" data={tags} appendSpaceOnAdd />
       </MentionsInput>
 
       <button type="button" onClick={() => submitComment({ body: value, mentionedIds })}>

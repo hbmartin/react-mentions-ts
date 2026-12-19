@@ -16,13 +16,7 @@ const portalClassNames = mergeClassNames(multilineMentionsClassNames, {
     'mt-3 w-full rounded-2xl border border-indigo-300/40 bg-white text-slate-700 shadow-2xl',
 })
 
-export default function SuggestionPortal({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+export default function SuggestionPortal({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState('')
   const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null)
   const renderCount = useRenderTrace('SuggestionPortal')
@@ -48,7 +42,7 @@ export default function SuggestionPortal({
             a11ySuggestionsListLabel={'Suggested mentions'}
             suggestionsPortalHost={portalHost}
           >
-            <Mention data={data} onAdd={onAdd} className={mentionPillClass} />
+            <Mention data={data} className={mentionPillClass} />
           </MentionsInput>
 
           <p className="mt-5 text-xs text-emerald-200/80">
@@ -66,7 +60,7 @@ export default function SuggestionPortal({
             a11ySuggestionsListLabel={'Suggested mentions'}
             suggestionsPortalHost={portalHost}
           >
-            <Mention data={data} onAdd={onAdd} className={mentionPillClass} />
+            <Mention data={data} className={mentionPillClass} />
           </MentionsInput>
         </div>
       </div>

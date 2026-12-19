@@ -1,110 +1,47 @@
 ---
-title: Migrating from react-mentions
-description: Codemod-assisted migration from the original react-mentions library.
+title: Upgrading to v7
+description: Migrate mention definitions, serializers and events while preserving saved markup.
 ---
 
-This library is a TypeScript rewrite of [react-mentions](https://github.com/signavio/react-mentions). The API has been modernized — most changes are mechanical renames, but a few features work differently.
+## Upgrading to v7
 
-## Package & imports
+The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
-```diff
-- npm install react-mentions
-+ npm install react-mentions-ts
+Start with representative **saved** values and the old child order. From your application, preview the change on a clean branch. Remove `--dry --print` to write it.
 
-- import { MentionsInput, Mention } from 'react-mentions'
-+ import { MentionsInput, Mention } from 'react-mentions-ts'
+```sh
+pnpm dlx jscodeshift -t ./node_modules/react-mentions-ts/codemods/v7.cjs --extensions=tsx,jsx --dry --print src
 ```
 
-## Automated codemod
+The transform handles named imports, literal templates and direct siblings. It hoists serializers and preserves automatic suffixes such as `|0` and `|1`. Review fragments, conditional children, dynamic formats, spreads, callback reports and custom writers manually. Keep the exact historical templates in the editor and when rendering saved text. Changing a kind alone cannot distinguish identical stored bytes.
 
-The package ships a [jscodeshift](https://github.com/facebook/jscodeshift) transform that handles most of the mechanical renames. After installing `react-mentions-ts`, run it against your source tree:
+```tsx
+import { Mention, MentionsInput, MentionsText, createMarkupSerializer } from 'react-mentions-ts'
 
-```bash
-npx jscodeshift \
-  --parser=tsx \
-  --extensions=tsx,ts,jsx,js \
-  --transform=node_modules/react-mentions-ts/codemods/react-mentions-to-react-mentions-ts.cjs \
-  src
+const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)|0') }
+const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](__id__)|1') }
+
+// Only use the suffixes above if v6 actually wrote them.
+function Editor({ value, setValue, people, teams }) {
+  return (
+    <>
+      <MentionsInput value={value} onMentionsChange={(change) => setValue(change.value)}>
+        <Mention definition={person} data={people} />
+        <Mention definition={team} data={teams} />
+      </MentionsInput>
+      <MentionsText value={value} definitions={[person, team]} />
+    </>
+  )
+}
 ```
 
-What the codemod rewrites automatically:
+| v6 usage                                        | v7 replacement                                                                                                                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `markup` and `displayTransform` props           | Put a serializer and optional transform in `definition`. Use stable references and a unique `kind`.                                                                                                      |
+| `serializer.id`, `serializerId`, child position | Use `mention.kind` for the family and `mention.id` for the decoded ID.                                                                                                                                   |
+| `insert(choice)` returning a string             | Return `{ markup, mention: { start: 0, end: markup.length }, expectedId: String(choice.id) }`. Adjust the range for surrounding text and the ID for display-only formats. Direct callers read `.markup`. |
+| `onAdd`, `trigger.type`, `mentionId`            | Inspect `change.cause` in `onMentionsChange`. A pick includes `choice` and the decoded `mention`.                                                                                                        |
+| `onRemove`                                      | Iterate `change.removedAtomic`. A single edit may remove several occurrences of the same ID.                                                                                                             |
+| Saved-text `markup` options                     | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                               |
 
-- Updates ESM `import` and CommonJS `require` statements (including namespace and destructured forms) from `react-mentions` to `react-mentions-ts`.
-- Renames `onChange` → `onMentionsChange` on `MentionsInput`. Inline arrow/function handlers have their positional parameters (`event`, `newValue`, `newPlainTextValue`, `mentions`) converted to the object payload; if the handler body references the event parameter, a `const event = trigger.nativeEvent` alias is prepended so existing code keeps working.
-- Renames `onBlur` → `onMentionBlur` on `MentionsInput`.
-- Rewrites `onAdd` on `Mention` from positional arguments (`id`, `display`, `startPos`, `endPos`) to the object payload.
-- Consolidates `allowSuggestionsAboveCursor` / `forceSuggestionsAboveCursor` into `suggestionsPlacement="auto"` / `"above"`.
-- Removes `allowSpaceInQuery` and `ignoreAccents` from `MentionsInput` and moves them onto each child `Mention`'s `trigger` via `makeTriggerRegex('@', { … })`, auto-importing the helper.
-- Removes the separate `regex` prop and wraps static `markup` strings with `createMarkupSerializer(...)`, auto-importing the helper.
-- When `onChange` or `onAdd` is passed as a bare identifier or member expression (e.g. `onChange={this.handleChange}`), wraps it in an adapter that calls the existing handler with the legacy positional arguments so the original implementation keeps working until you migrate it by hand.
-
-The following cases are reported via `api.report(...)` (printed by jscodeshift) and must be migrated by hand:
-
-- `data` providers that use the legacy `(query, callback) => …` signature must be rewritten to return an array or a promise (the codemod flags inline `data` functions that declare two or more parameters so you can confirm).
-- Dynamic values for `allowSpaceInQuery`, `ignoreAccents`, `allowSuggestionsAboveCursor`, or `forceSuggestionsAboveCursor` (e.g. `allowSpaceInQuery={someFlag}`) — these are removed with a warning and the equivalent trigger regex must be wired up manually.
-- `Mention` elements using `regex` when `markup` is missing or dynamic.
-- Callback attributes whose value is not an inline function, identifier, or member expression.
-
-Review the diff and run your test suite after applying it.
-
-## Renamed props
-
-| react-mentions                                           | react-mentions-ts                                                                                   | Notes                                                                                     |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `onChange(event, newValue, newPlainTextValue, mentions)` | `onMentionsChange({ trigger, value, plainTextValue, idValue, mentionId, mentions, previousValue })` | Receives a single object instead of positional arguments                                  |
-| `onBlur(event, clickedSuggestion)`                       | `onMentionBlur(event, clickedSuggestion)`                                                           | Renamed to avoid shadowing the native `onBlur` (which is also available)                  |
-| `allowSuggestionsAboveCursor`                            | `suggestionsPlacement="auto"`                                                                       | Use `'auto'`, `'above'`, or `'below'` instead of two separate booleans                    |
-| `forceSuggestionsAboveCursor`                            | `suggestionsPlacement="above"`                                                                      |                                                                                           |
-| `allowSpaceInQuery` (on `MentionsInput`)                 | `trigger={makeTriggerRegex('@', { allowSpaceInQuery: true })}` (on `Mention`)                       | Moved from a top-level boolean to a per-trigger option via the `makeTriggerRegex` utility |
-| `onAdd(id, display, startPos, endPos)`                   | `onAdd({ id, display, startPos, endPos, serializerId })`                                            | Receives a single object; adds `serializerId`                                             |
-
-## Replaced props
-
-| react-mentions              | react-mentions-ts                        | Notes                                                                                                                                                              |
-| --------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `markup` (string) + `regex` | `markup` (string \| `MentionSerializer`) | The separate `regex` prop is removed. Pass a `MentionSerializer` for custom parsing, or use `createMarkupSerializer(template)` to convert a legacy template string |
-
-## New features (no react-mentions equivalent)
-
-| Feature                                    | Prop / API                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------- |
-| Async data via Promises with `AbortSignal` | `data` accepts `(query, { signal, cursor, reason }) => Promise<...>` |
-| Cursor-paginated async suggestions         | Return `{ items, nextCursor, hasMore }` from `data`                  |
-| Debounced async queries                    | `debounceMs` on `Mention`                                            |
-| Cap suggestion count                       | `maxSuggestions` on `Mention`                                        |
-| Caret-aware mention styling                | `onMentionSelectionChange`, `data-mention-selection` attribute       |
-| Inline ghost-text autocomplete             | `suggestionsDisplay="inline"`                                        |
-| Auto-resizing textarea                     | `autoResize`                                                         |
-| Left-anchored overlay                      | `anchorMode="left"`                                                  |
-| Empty/error state rendering                | `renderEmpty`, `renderError` on `Mention`                            |
-| Uncontrolled mode & form integration       | `defaultValue`, `name`                                               |
-| Rendering saved values                     | `MentionsText`, `parseMentionsMarkup`, `renderMentionsToReact`       |
-| Tailwind v4 styling out of the box         | Built-in utility classes                                             |
-
-## Styling
-
-react-mentions shipped no CSS and relied entirely on inline styles or manual class names. react-mentions-ts ships with Tailwind utility classes baked in. If you were using inline `style` props, they still work. If you were using `className` / `classNames`, those work too. See [Styling](../styling/) for setup.
-
-## Minimal migration example
-
-```diff
-  <MentionsInput
-    value={value}
--   onChange={(e, newValue) => setValue(newValue)}
-+   onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
--   allowSuggestionsAboveCursor
-+   suggestionsPlacement="auto"
-  >
-    <Mention
-      trigger="@"
-      data={users}
--     markup="@[__display__](__id__)"
--     regex={/@\[(.+?)]\((.+?)\)/}
-+     markup={createMarkupSerializer('@[__display__](__id__)')}
-    />
-  </MentionsInput>
-```
-
-:::tip
-The default markup template `@[__display__](__id__)` is unchanged, so if you were using the default you can omit the `markup` prop entirely — no `createMarkupSerializer` call needed.
-:::
+Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.

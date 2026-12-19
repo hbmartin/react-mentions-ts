@@ -124,7 +124,7 @@ describe('query sessions', () => {
     const closures: number[] = []
     for (let step = 0; step < 80; step += 1) {
       const observation = observe(`@${String(step)}`)
-      const launch = transition<Fields>(state, observation)
+      const launch: ReturnType<typeof transition<Fields>> = transition<Fields>(state, observation)
       state = launch.next
       const started = launch.effects.at(-1)
       if (!started) {
@@ -132,7 +132,7 @@ describe('query sessions', () => {
       }
       requests.push(started.request)
       if (step % 3 === 0) {
-        const close = transition(state, { type: 'close' })
+        const close: ReturnType<typeof transition<Fields>> = transition(state, { type: 'close' })
         closures.push(close.effects.length)
         state = transition(close.next, { ...observation, reason: 'external' }).next
         if (state !== null) {

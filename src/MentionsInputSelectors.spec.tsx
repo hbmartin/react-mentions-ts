@@ -23,6 +23,8 @@ import {
   getSuggestionsStatusContentForMentionChildren,
   normalizeMentionDataResult,
 } from './MentionsInputSelectors'
+import createMarkupSerializer from './utils/createMarkupSerializer'
+const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)')
 
 const mentionChildren = [
   <Mention
@@ -267,10 +269,11 @@ describe('MentionsInputSelectors', () => {
       getInlineSuggestionDetailsForMentionChildren(
         [
           <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => '' }}
             key="blank"
             trigger="@"
             data={[]}
-            displayTransform={() => ''}
+
             appendSpaceOnAdd
           />,
         ],
@@ -302,7 +305,11 @@ describe('MentionsInputSelectors', () => {
     expect(
       getInlineSuggestionDetails(
         <>
-          <Mention trigger="@" data={[]} displayTransform={() => 'Al'} />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => 'Al' }}
+            trigger="@"
+            data={[]}
+          />
         </>,
         {
           0: {

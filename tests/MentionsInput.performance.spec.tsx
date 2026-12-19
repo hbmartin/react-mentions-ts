@@ -10,6 +10,7 @@ import * as utils from '../src/utils'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 import { createRenderCounter, emitPerformanceMetric } from './performance'
 import type { MentionsInputChangeHandler } from '../src/types'
+const mentionSerializer1 = createMarkupSerializer('#[__display__](__id__)')
 
 const mentionData = [
   { id: 'alice', display: 'Alice' },
@@ -531,8 +532,12 @@ describe('MentionsInput performance', () => {
       const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
       const { unmount } = render(
         <MentionsInput value={`@[Bob](bob) @a\n${'\n'.repeat(count)}Z`} singleLine>
-          <Mention trigger="@" markup={serializer} data={[]} />
-          <Mention trigger={/(@([a-z]+))\n$/} data={provider} markup="#[__display__](__id__)" />
+          <Mention definition={{ kind: '@', serializer: serializer }} trigger="@" data={[]} />
+          <Mention
+            definition={{ kind: 'mention', serializer: mentionSerializer1 }}
+            trigger={/(@([a-z]+))\n$/}
+            data={provider}
+          />
         </MentionsInput>
       )
 

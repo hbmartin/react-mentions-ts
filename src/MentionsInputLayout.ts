@@ -1,3 +1,4 @@
+import { place } from './engine/placement'
 import type { CSSProperties } from 'react'
 import type {
   CaretCoordinates,
@@ -11,7 +12,6 @@ import { areMentionConfigsEqual } from './MentionsInputChildren'
 import { getInputStructuralStyle } from './structuralStyles'
 
 export interface PendingViewSync {
-  restoreSelection: boolean
   syncScroll: boolean
   measureSuggestions: boolean
   measureInline: boolean
@@ -19,7 +19,6 @@ export interface PendingViewSync {
 }
 
 export interface ViewSyncPatch {
-  restoredSelection: boolean
   syncedScroll: boolean
   measuredSuggestions: boolean
   measuredInline: boolean
@@ -48,7 +47,6 @@ export interface ViewSyncCommit<Extra extends Record<string, unknown> = Record<s
   selectionEnd: number | null
   generatedId: string | null
   caretPosition: CaretCoordinates | null
-  pendingSelectionUpdate: boolean
 }
 
 export interface ViewSyncDecision {
@@ -146,7 +144,6 @@ const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
 }
 
 export const createPendingViewSync = (): PendingViewSync => ({
-  restoreSelection: false,
   syncScroll: false,
   measureSuggestions: false,
   measureInline: false,
@@ -154,7 +151,6 @@ export const createPendingViewSync = (): PendingViewSync => ({
 })
 
 export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
-  pendingViewSync.restoreSelection ||
   pendingViewSync.syncScroll ||
   pendingViewSync.measureSuggestions ||
   pendingViewSync.measureInline ||
@@ -164,7 +160,6 @@ export const mergePendingViewSync = (
   current: PendingViewSync,
   next: Partial<PendingViewSync>
 ): PendingViewSync => ({
-  restoreSelection: current.restoreSelection || next.restoreSelection === true,
   syncScroll: current.syncScroll || next.syncScroll === true,
   measureSuggestions: current.measureSuggestions || next.measureSuggestions === true,
   measureInline: current.measureInline || next.measureInline === true,
@@ -202,10 +197,6 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
     currentCommit.isInlineAutocomplete &&
     previousCommit.hasInlineSuggestion !== currentCommit.hasInlineSuggestion
   const flags: Partial<PendingViewSync> = {}
-
-  if (currentCommit.pendingSelectionUpdate) {
-    flags.restoreSelection = true
-  }
 
   if (valueChanged || previousCommit.autoResize !== currentCommit.autoResize) {
     flags.syncScroll = true
@@ -252,7 +243,6 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
 }
 
 export const createViewSyncPatch = (): ViewSyncPatch => ({
-  restoredSelection: false,
   syncedScroll: false,
   measuredSuggestions: false,
   measuredInline: false,
@@ -394,83 +384,38 @@ export const calculateSuggestionsPosition = ({
   const space = resolvedPortalHost
     ? getPortalSpace(resolvedPortalHost, suggestions)
     : getElementSpace(container)
-  const toLocalX = (viewportX: number): number =>
-    (viewportX - space.left) / space.scaleX - space.originX
-  const toLocalY = (viewportY: number): number =>
-    (viewportY - space.top) / space.scaleY - space.originY
-
-  // The caret is measured from the highlighter's padding edge, inside its border, in the
-  // highlighter's own (unscaled, unscrolled) pixels. `anchorMode="left"` pins the list to the
-  // control's edge instead, whatever the input's margin. All of it goes into the list's
-  // pixels.
-  const caretLeft = toLocalX(
-    anchorToLeft
-      ? controlRect.left
-      : highlighterRect.left +
-          (highlighter.clientLeft + caretPosition.left - highlighter.scrollLeft) * highlighterScaleX
-  )
-  const caretBottom = toLocalY(
+  const { scaleX, scaleY } = space
+  const portal = resolvedPortalHost !== null
+  const viewport = (resolvedPortalHost ?? highlighter).ownerDocument
+  const win = viewport.defaultView
+  const left = anchorToLeft
+    ? controlRect.left
+    : highlighterRect.left +
+      (highlighter.clientLeft + caretPosition.left - highlighter.scrollLeft) * highlighterScaleX
+  const bottom =
     highlighterRect.top +
-      (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * highlighterScaleY
-  )
-  const caretHeight =
-    (getComputedStyleLengthProp(highlighter, 'font-size') * highlighterScaleY) / space.scaleY
-  // As wide as the input, or as the control when pinned to its edge.
-  const desiredWidth = anchorToLeft
-    ? (control.offsetWidth * getScale(controlRect.width, control.offsetWidth)) / space.scaleX
-    : (highlighter.offsetWidth * highlighterScaleX) / space.scaleX
-
-  const viewportDocument = (resolvedPortalHost ?? highlighter).ownerDocument
-  const viewportWindow = viewportDocument.defaultView
-  const viewportTop = toLocalY(0)
-  const viewportBottom = toLocalY(
-    Math.max(viewportDocument.documentElement.clientHeight, viewportWindow?.innerHeight ?? 0)
-  )
-  const listHeight = suggestions.offsetHeight
-  const shouldShowAboveCaret = (top: number): boolean =>
-    suggestionsPlacement === 'above' ||
-    (suggestionsPlacement === 'auto' &&
-      top + listHeight > viewportBottom &&
-      listHeight < top - caretHeight - viewportTop)
-
-  const position: SuggestionsPosition = {}
-
-  if (resolvedPortalHost) {
-    const viewportLeft = toLocalX(0)
-    const viewportRight = toLocalX(
-      Math.max(viewportDocument.documentElement.clientWidth, viewportWindow?.innerWidth ?? 0)
-    )
-    const width = Math.min(desiredWidth, viewportRight - viewportLeft)
-    position.width = width
-    position.position = 'fixed'
-
-    const left = caretLeft - getComputedStyleLengthProp(suggestions, 'margin-left')
-    const top = caretBottom - getComputedStyleLengthProp(suggestions, 'margin-top')
-
-    const maxLeft = Math.max(viewportLeft, viewportRight - width)
-    position.left = Math.min(maxLeft, Math.max(viewportLeft, left))
-    position.top = shouldShowAboveCaret(top)
-      ? Math.max(viewportTop, top - listHeight - caretHeight)
-      : top
-
-    return position
-  }
-
-  const containerWidth = container.offsetWidth
-  const width = Math.min(desiredWidth, containerWidth)
-  position.width = width
-
-  if (!anchorToLeft && caretLeft + width > containerWidth) {
-    position.right = 0
-  } else {
-    position.left = caretLeft
-  }
-
-  position.top = shouldShowAboveCaret(caretBottom)
-    ? caretBottom - listHeight - caretHeight
-    : caretBottom
-
-  return position
+    (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * highlighterScaleY
+  return place({
+    left: left - (portal ? getComputedStyleLengthProp(suggestions, 'margin-left') * scaleX : 0),
+    bottom: bottom - (portal ? getComputedStyleLengthProp(suggestions, 'margin-top') * scaleY : 0),
+    caretHeight: getComputedStyleLengthProp(highlighter, 'font-size') * highlighterScaleY,
+    listHeight: suggestions.offsetHeight * scaleY,
+    desiredWidth: anchorToLeft
+      ? control.offsetWidth * getScale(controlRect.width, control.offsetWidth)
+      : highlighter.offsetWidth * highlighterScaleX,
+    viewportWidth: Math.max(viewport.documentElement.clientWidth, win?.innerWidth ?? 0),
+    viewportHeight: Math.max(viewport.documentElement.clientHeight, win?.innerHeight ?? 0),
+    containerWidth: portal ? 0 : container.offsetWidth * scaleX,
+    target: {
+      x: space.left + space.originX * scaleX,
+      y: space.top + space.originY * scaleY,
+      scaleX,
+      scaleY,
+    },
+    pinned: anchorToLeft,
+    placement: suggestionsPlacement,
+    portal,
+  })
 }
 
 export const calculateInlineSuggestionPosition = ({

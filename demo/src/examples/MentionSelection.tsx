@@ -25,7 +25,7 @@ const mentionChipClass = clsx(
 )
 
 export default function MentionSelectionExample({ data }: { data: MentionDataItem[] }) {
-  const [value, onMentionsChange, onAdd] = useExampleValue(initialValue)
+  const [value, onMentionsChange] = useExampleValue(initialValue)
   const [selection, setSelection] = useState<MentionSelection[]>([])
 
   const listItems = useMemo(() => {
@@ -39,7 +39,7 @@ export default function MentionSelectionExample({ data }: { data: MentionDataIte
 
     return selection.map((item) => (
       <li
-        key={`${item.serializerId}:${item.id}:${item.plainTextStart}:${item.selection}`}
+        key={`${item.kind}:${item.id}:${item.plain.start}:${item.selection}`}
         className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-900/60 px-4 py-2 text-sm text-slate-200 ring-1 ring-white/5"
       >
         <span className="font-semibold text-slate-100">{item.display}</span>
@@ -47,7 +47,7 @@ export default function MentionSelectionExample({ data }: { data: MentionDataIte
           {item.selection}
         </span>
         <span className="text-xs text-slate-400">
-          {item.plainTextStart} – {item.plainTextEnd}
+          {item.plain.start} – {item.plain.end}
         </span>
       </li>
     ))
@@ -69,7 +69,7 @@ export default function MentionSelectionExample({ data }: { data: MentionDataIte
             placeholder={"Mention teammates using '@'"}
             a11ySuggestionsListLabel={'Suggested mentions'}
           >
-            <Mention trigger="@" data={data} onAdd={onAdd} className={mentionChipClass} />
+            <Mention trigger="@" data={data} className={mentionChipClass} />
           </MentionsInput>
           <p className="text-xs text-slate-400">
             Mentions receive a `data-mention-selection` attribute in both the input and highlighter

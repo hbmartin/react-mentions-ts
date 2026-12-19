@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { page, userEvent } from 'vitest/browser'
-import { Mention, MentionsInput } from '../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../src'
 import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src'
 import { renderBrowser } from './render'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 const users = [
   { id: 'first', display: 'First entry' },
@@ -93,10 +95,13 @@ function ControlledMentionsFixture({ initialValue = '' }: ControlledMentionsFixt
   const handleMentionsChange = (change: MentionsInputChangeEvent): void => {
     setValue(change.value)
     setLastChange({
-      triggerType: change.trigger.type,
+      triggerType: change.cause.type,
       plainTextValue: change.plainTextValue,
       idValue: change.idValue,
-      mentionId: change.mentionId === undefined ? '' : String(change.mentionId),
+      mentionId:
+        change.cause.type === 'pick'
+          ? String(change.cause.choice.id)
+          : (change.removedAtomic[0]?.id ?? ''),
     })
   }
 
@@ -220,7 +225,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
       .toHaveTextContent('@[First entry](first)')
     await expect.element(page.getByTestId('plain-value')).toHaveTextContent('First entry')
     await expect.element(page.getByTestId('id-value')).toHaveTextContent('first')
-    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('mention-add')
+    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('pick')
     await expect.element(page.getByTestId('mention-id')).toHaveTextContent('first')
     await expect.element(composerLocator).toHaveValue('First entry')
     await expectSelection('First entry'.length)
@@ -313,7 +318,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
 
     await userEvent.keyboard('x')
 
-    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('mention-remove')
+    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('input')
     await expect.element(page.getByTestId('plain-value')).toHaveTextContent('Hello x!')
     await expectSelection('Hello '.length + 'x'.length)
   })
@@ -354,7 +359,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
       expectedMentionId: 'first',
       expectedPlainTextValue: 'Hi \u65B0!',
       expectedSelectionStart: 'Hi \u65B0'.length,
-      expectedTriggerType: 'mention-remove',
+      expectedTriggerType: 'input',
     },
     {
       name: 'near an existing mention with decomposed text',
@@ -408,6 +413,11 @@ describe('MentionsInput browser caret and IME behavior', () => {
 
 describe('MentionsInput browser line breaks the control holds otherwise', () => {
   // The display transform adds a line break a textarea holds as `\n` and an input drops.
+  const lineBreakDefinition = {
+    kind: '@',
+    serializer: personSerializer,
+    displayTransform: (_id: string | number, display?: string | null) => `${display}\r\n`,
+  }
   function LineBreakFixture({
     singleLine,
     onValue,
@@ -427,9 +437,9 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
         }}
       >
         <Mention
+          definition={lineBreakDefinition}
           trigger="@"
           data={[{ id: 'ada', display: 'Ada' }]}
-          displayTransform={(_id, display) => `${display}\r\n`}
         />
       </MentionsInput>
     )
@@ -466,6 +476,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     }
   )
 
+  const fixturePeople = [{ id: 'ada', display: 'Ada' }]
   function ValueFixture({
     initialValue,
     onValue,
@@ -480,7 +491,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     readonly onValue: (value: string) => void
     readonly singleLine?: boolean
     readonly suggestionsDisplay?: 'inline'
-    readonly displayTransform?: (id: string, display: string) => string
+    readonly displayTransform?: (id: string | number, display?: string | null) => string
     readonly inputRef?: React.Ref<MentionsInputHandle>
     readonly trigger?: string | RegExp
     // Set to change the value as a parent would.
@@ -503,9 +514,13 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
         }}
       >
         <Mention
+          definition={{
+            kind: 'mention',
+            serializer: personSerializer,
+            displayTransform: displayTransform,
+          }}
           trigger={trigger}
-          data={[{ id: 'ada', display: 'Ada' }]}
-          displayTransform={displayTransform}
+          data={fixturePeople}
         />
       </MentionsInput>
     )
@@ -671,7 +686,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     expect(Math.abs((await hintLeft('@a\n')) - atEnd)).toBeLessThan(1)
   })
 
-  it('rejects an inline hint whose query the value no longer reads at the caret', async () => {
+  it('rebinds a visible hint after hidden line breaks move', async () => {
     const values: string[] = []
     const setValueRef: { current: ((value: string) => void) | null } = { current: null }
     await renderBrowser(
@@ -692,7 +707,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     expect(control.value).toBe('@a')
     await userEvent.keyboard('{Enter}')
 
-    expect(values).toEqual([])
+    expect(values).toEqual(['@[Ada](ada)\n\n'])
   })
 
   it('keeps the caret after a character an IME replaces in a mention, and the mention before', async () => {
@@ -740,46 +755,26 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     expect(page.getByText('da', { exact: true }).query()).toBeNull()
   })
 
-  it('accepts a hint an edit read where its range takes in the line breaks an input hides', async () => {
-    const values: string[] = []
-    await renderBrowser(
-      <ValueFixture
-        initialValue={'@a\n\nZ'}
-        singleLine
-        suggestionsDisplay="inline"
-        trigger={/(@([a-z]+)\n+)$/}
-        onValue={(value) => values.push(value)}
-      />
-    )
-
-    await focusControlAt(2)
-    await userEvent.keyboard('{Delete}')
-    await expect.poll(() => values.at(-1)).toBe('@a\n\n')
-    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
-    await userEvent.keyboard('{Enter}')
-
-    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)')
-  })
-
-  it('accepts the inline hint of a trigger that matches between line breaks an input hides', async () => {
-    const values: string[] = []
-    await renderBrowser(
-      <ValueFixture
-        initialValue={'@a\n\nZ'}
-        singleLine
-        suggestionsDisplay="inline"
-        trigger={/(@([a-z]+))\n$/}
-        onValue={(value) => values.push(value)}
-      />
-    )
-
-    await focusControlAt(2)
-    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
-    await userEvent.keyboard('{Enter}')
-
-    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\n\nZ')
-  })
-
+  it.each([/(@([a-z]+)\n+)$/, /(@([a-z]+))\n$/])(
+    'uses visible text after deletion for %s',
+    async (trigger) => {
+      const values: string[] = []
+      await renderBrowser(
+        <ValueFixture
+          initialValue={'@a\n\nZ'}
+          singleLine
+          suggestionsDisplay="inline"
+          trigger={trigger}
+          onValue={(value) => values.push(value)}
+        />
+      )
+      await focusControlAt(2)
+      await userEvent.keyboard('{Delete}')
+      await expect.poll(() => values.at(-1)).toBe('@a\n\n')
+      await userEvent.keyboard('{Enter}')
+      expect(values).toEqual(['@a\n\n'])
+    }
+  )
   it('accepts an inline hint in a form once a new value drops a line break before it', async () => {
     const values: string[] = []
     const setValueRef: { current: ((value: string) => void) | null } = { current: null }
@@ -792,7 +787,6 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
           initialValue={'@a\n\nZ'}
           singleLine
           suggestionsDisplay="inline"
-          trigger={/(@([a-z]+))\n+$/}
           setValueRef={setValueRef}
           onValue={(value) => values.push(value)}
         />
@@ -811,14 +805,13 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('accepts the inline hint a deletion shows between line breaks an input hides', async () => {
+  it('preserves trailing hidden breaks when accepting the visible trigger after deletion', async () => {
     const values: string[] = []
     await renderBrowser(
       <ValueFixture
         initialValue={'@a\nZ\n'}
         singleLine
         suggestionsDisplay="inline"
-        trigger={/(@([a-z]+))\n$/}
         onValue={(value) => values.push(value)}
       />
     )

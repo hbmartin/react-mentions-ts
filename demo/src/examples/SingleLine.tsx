@@ -4,13 +4,7 @@ import { Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 
-export default function SingleLine({
-  data,
-  onAdd,
-}: {
-  data: MentionDataItem[]
-  onAdd: (...args: any[]) => void
-}) {
+export default function SingleLine({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState('')
 
   const onMentionsChange = ({ value: nextValue }: MentionsInputChangeEvent) => {
@@ -30,7 +24,7 @@ export default function SingleLine({
         placeholder="Mention people using '@'"
         a11ySuggestionsListLabel={'Suggested mentions'}
       >
-        <Mention data={data} onAdd={onAdd} />
+        <Mention data={data} />
       </MentionsInput>
     </ExampleCard>
   )

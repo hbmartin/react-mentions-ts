@@ -61,7 +61,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     })
 
     const change = getLastMentionsChange(onMentionsChange)
-    expect(change.trigger.type).toBe('paste')
+    expect(change.cause.type).toBe('paste')
     expect(change.value).toBe(`${copiedMarkup}${value}`)
     expect(change.mentions.map((mention) => mention.id)).toEqual(['second', 'third', 'first'])
   })
@@ -86,7 +86,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     })
 
     const change = getLastMentionsChange(onMentionsChange)
-    expect(change.trigger.type).toBe('paste')
+    expect(change.cause.type).toBe('paste')
     expect(change.value).toBe(`${copiedMarkup}${value}`)
     expect(change.mentions.map((mention) => mention.id)).toEqual(['second', 'third', 'first'])
   })

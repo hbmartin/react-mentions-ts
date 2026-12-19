@@ -1,7 +1,12 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -10,6 +15,8 @@ import {
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 type Availability = 'online' | 'away' | 'offline'
 
@@ -123,6 +130,12 @@ const richClassNames = mergeClassNames(multilineMentionsClassNames, {
   suggestionItemFocused: 'bg-indigo-500/15 text-indigo-900',
 })
 
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (id, display) => `@${display ?? String(id)}`,
+}
+
 export default function RichSuggestionData() {
   const [value, setValue] = useState('')
   const onMentionsChange = (change: MentionsInputChangeEvent<PersonExtra>) => {
@@ -143,10 +156,10 @@ export default function RichSuggestionData() {
         a11ySuggestionsListLabel="People suggestions"
       >
         <Mention<PersonExtra>
+          definition={personDefinition}
           trigger="@"
           data={searchPeople}
           debounceMs={150}
-          displayTransform={(id, display) => `@${display ?? String(id)}`}
           className={mentionPillClass}
           renderSuggestion={(suggestion, _query, highlightedDisplay, _index, focused) => (
             <div

@@ -39,7 +39,7 @@ const PlainTextFixture = ({
       aria-label="Composer"
       suggestionsDisplay={suggestionsDisplay}
     >
-      <Mention trigger="@" data={data} markup={serializer} />
+      <Mention definition={{ kind: '@', serializer: serializer }} trigger="@" data={data} />
     </MentionsInput>
   )
 }

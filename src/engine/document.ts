@@ -1,4 +1,4 @@
-import type { MentionChildConfig, MentionOccurrence } from '../types'
+import type { MentionChildConfig } from '../types'
 import iterateMentionsMarkup from '../utils/iterateMentionsMarkup'
 
 declare const coordinate: unique symbol
@@ -24,14 +24,12 @@ export interface Occurrence extends Extent {
 }
 export type Span = Occurrence | (Extent & { readonly type: 'text' })
 
-export interface Document<Extra extends Record<string, unknown> = Record<string, unknown>> {
+export interface Document<_Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly value: string
   readonly plainText: string
   readonly idValue: string
   readonly spans: readonly Span[]
   readonly occurrences: readonly Occurrence[]
-  readonly mentions: MentionOccurrence<Extra>[]
-  readonly storedAsShown: ReadonlySet<number>
 }
 
 export function parse<Extra extends Record<string, unknown>>(
@@ -39,9 +37,7 @@ export function parse<Extra extends Record<string, unknown>>(
   config: readonly MentionChildConfig<Extra>[]
 ): Document<Extra> {
   const spans: Span[] = []
-  const mentions: MentionOccurrence<Extra>[] = []
   const occurrences: Occurrence[] = []
-  const storedAsShown = new Set<number>()
   let plainText = ''
   let idValue = ''
   function extent(index: number, raw: string, shown: string): Extent {
@@ -53,24 +49,20 @@ export function parse<Extra extends Record<string, unknown>>(
   iterateMentionsMarkup(
     value,
     config,
-    (markup, index, plainTextIndex, id, display, childIndex) => {
+    (markup, index, _plainTextIndex, id, display, childIndex) => {
       const child = config[childIndex]
       const editing = markup === display ? 'text' : 'atomic'
       const occurrence: Occurrence = {
         ...extent(index, markup, display),
         type: 'mention',
-        kind: child.definition?.kind ?? child.serializer.id,
+        kind: child.definition?.kind ?? String(child.trigger ?? '@'),
         id,
         display,
         childIndex,
         editing,
       }
-      if (editing === 'text') {
-        storedAsShown.add(index)
-      }
       spans.push(occurrence)
       occurrences.push(occurrence)
-      mentions.push({ index, plainTextIndex, id, display, childIndex })
       plainText += display
       idValue += id
     },
@@ -82,7 +74,7 @@ export function parse<Extra extends Record<string, unknown>>(
       idValue += text
     }
   )
-  return { value, plainText, idValue, spans, occurrences, mentions, storedAsShown }
+  return { value, plainText, idValue, spans, occurrences }
 }
 
 // First entry whose end is at or past the requested boundary.

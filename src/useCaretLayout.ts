@@ -23,7 +23,7 @@ import type {
   MentionsInputState,
   PreparedMentionChildConfig,
 } from './types'
-import { useEventCallback } from './utils/useEventCallback'
+import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 let generatedIdCounter = 0
 
@@ -69,8 +69,7 @@ const readInputAttributes = (input: InputElement | null): string | null =>
 export const useCaretLayout = <Extra extends Record<string, unknown>>(
   args: UseCaretLayoutArgs<Extra>
 ) => {
-  const argsRef = useRef(args)
-  argsRef.current = args
+  const argsRef = useCommittedRef(args)
 
   const containerElementRef = useRef<HTMLDivElement | null>(null)
   const { inputElementRef } = args
@@ -148,9 +147,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     (flags: Partial<PendingViewSync>): Partial<PendingViewSync> => {
       const nextFlags: Partial<PendingViewSync> = {}
 
-      if (flags.restoreSelection === true) {
-        nextFlags.restoreSelection = true
-      }
       if (flags.syncScroll === true) {
         nextFlags.syncScroll = true
       }
@@ -216,7 +212,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   })
 
   const updateSuggestionsPosition = useEventCallback((): boolean => {
-    const { props, stateRef, setState } = argsRef.current
+    const frame = argsRef.current
+    const { props, stateRef, setState } = frame
     const caretPosition = stateRef.current.caretPosition
     const suggestions = suggestionsElementRef.current
     const highlighter = highlighterElementRef.current
@@ -242,7 +239,13 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
         container,
       }) ?? {}
 
-    if (areSuggestionsPositionsEqual(position, stateRef.current.suggestionsPosition)) {
+    if (
+      frame !== argsRef.current ||
+      suggestions !== suggestionsElementRef.current ||
+      highlighter !== highlighterElementRef.current ||
+      container !== containerElementRef.current ||
+      areSuggestionsPositionsEqual(position, stateRef.current.suggestionsPosition)
+    ) {
       return false
     }
 
@@ -262,11 +265,15 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       return true
     }
 
-    const nextPosition = argsRef.current.getHasInlineSuggestion()
+    const frame = argsRef.current
+    const highlighter = highlighterElementRef.current
+    const nextPosition = frame.getHasInlineSuggestion()
       ? calculateInlineSuggestionPosition({ highlighter: highlighterElementRef.current })
       : null
 
     if (
+      frame !== argsRef.current ||
+      highlighter !== highlighterElementRef.current ||
       areInlineSuggestionPositionsEqual(stateRef.current.inlineSuggestionPosition, nextPosition)
     ) {
       return false
@@ -292,45 +299,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     }))
   })
 
-  const setSelection = useEventCallback(
-    (selectionStart: number | null, selectionEnd: number | null): void => {
-      if (selectionStart === null || selectionEnd === null) {
-        return
-      }
-
-      const element = inputElementRef.current
-      if (!element) {
-        return
-      }
-
-      let selectionApplied = false
-      if (typeof element.setSelectionRange === 'function') {
-        element.setSelectionRange(selectionStart, selectionEnd)
-        selectionApplied = true
-      } else if ('createTextRange' in element) {
-        const range = (
-          element as unknown as {
-            createTextRange: () => {
-              collapse: (value: boolean) => void
-              moveEnd: (unit: string, value: number) => void
-              moveStart: (unit: string, value: number) => void
-              select: () => void
-            }
-          }
-        ).createTextRange()
-        range.collapse(true)
-        range.moveEnd('character', selectionEnd)
-        range.moveStart('character', selectionStart)
-        range.select()
-        selectionApplied = true
-      }
-
-      if (selectionApplied) {
-        requestHighlighterScrollSync()
-      }
-    }
-  )
-
   const flushPendingViewSync = useEventCallback((): ViewSyncPatch => {
     if (
       didUnmountRef.current ||
@@ -350,14 +318,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       const pendingViewSync = pendingViewSyncRef.current
       pendingViewSyncRef.current = createPendingViewSync()
       const patch = createViewSyncPatch()
-      const { stateRef, setState } = argsRef.current
-
-      if (pendingViewSync.restoreSelection && stateRef.current.pendingSelectionUpdate) {
-        setState({ pendingSelectionUpdate: false })
-        setSelection(stateRef.current.selectionStart, stateRef.current.selectionEnd)
-        patch.restoredSelection = true
-      }
-
       let layoutDidChange = false
 
       if (pendingViewSync.syncScroll) {
@@ -538,7 +498,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       selectionEnd: state.selectionEnd,
       generatedId: state.generatedId,
       caretPosition: state.caretPosition,
-      pendingSelectionUpdate: state.pendingSelectionUpdate,
     }
     const decision = getViewSyncDecision(previousCommit, currentCommit)
 
@@ -551,6 +510,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
     previousCommitRef.current = currentCommit
   }, [
+    argsRef,
     args.config,
     args.hasInlineSuggestion,
     args.isInlineAutocomplete,
@@ -561,7 +521,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.props.suggestionsPortalHost,
     args.state.caretPosition,
     args.state.generatedId,
-    args.state.pendingSelectionUpdate,
     args.state.selectionEnd,
     args.state.selectionStart,
     args.suggestionsLayoutKey,
@@ -631,6 +590,5 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     requestHighlighterScrollSync,
     handleInputScroll,
     handleDocumentScroll,
-    setSelection,
   }
 }

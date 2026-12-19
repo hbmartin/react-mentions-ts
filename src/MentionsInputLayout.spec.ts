@@ -1,3 +1,4 @@
+import createMarkupSerializer from './utils/createMarkupSerializer'
 import {
   applyHighlighterViewPatch,
   applyTextareaResizePatch,
@@ -27,11 +28,7 @@ describe('MentionsInputLayout', () => {
     trigger: '@',
     data: [],
     displayTransform: (_id, display) => display ?? '',
-    serializer: {
-      id: '@[__display__](__id__)',
-      insert: ({ id, display }) => `@[${display}](${String(id)})`,
-      findAll: () => [],
-    },
+    serializer: createMarkupSerializer('@[__display__](__id__)'),
     query,
   })
   const createViewSyncCommit = (
@@ -51,7 +48,6 @@ describe('MentionsInputLayout', () => {
     selectionEnd: 0,
     generatedId: 'mentions-test',
     caretPosition: defaultCaretPosition,
-    pendingSelectionUpdate: false,
     ...overrides,
   })
 
@@ -85,14 +81,6 @@ describe('MentionsInputLayout', () => {
       flags: {
         measureSuggestions: true,
         measureInline: true,
-      },
-      flushNow: false,
-    })
-    expect(
-      getViewSyncDecision(previousCommit, createViewSyncCommit({ pendingSelectionUpdate: true }))
-    ).toEqual({
-      flags: {
-        restoreSelection: true,
       },
       flushNow: false,
     })
@@ -928,7 +916,6 @@ describe('MentionsInputLayout', () => {
       syncScroll: true,
       measureSuggestions: true,
       measureInline: true,
-      restoreSelection: false,
       recomputeHighlighter: false,
     })
     expect(

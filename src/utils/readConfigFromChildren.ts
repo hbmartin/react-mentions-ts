@@ -5,7 +5,6 @@ import type {
   MentionComponentProps,
   PreparedMentionChildConfig,
   MentionQueryConfig,
-  MentionSerializer,
   MentionTrigger,
 } from '../types'
 import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
@@ -13,7 +12,6 @@ import createMarkupSerializer from './createMarkupSerializer'
 import { isMentionElement } from './isMentionElement'
 import { makeTriggerRegex } from './makeTriggerRegex'
 import PLACEHOLDERS from './placeholders'
-import { getSerializerTemplate } from './serializerTraits'
 import { stripStatefulRegexFlags } from './regexFlags'
 
 /**
@@ -35,22 +33,6 @@ const generateMarkupForTrigger = (trigger: string | RegExp | undefined): string 
 
   // Generate trigger-specific markup by using the trigger as a prefix
   return `${trigger}[${PLACEHOLDERS.display}](${PLACEHOLDERS.id})`
-}
-
-const appendSerializerMarker = (markup: string, occurrenceIndex: number): string => {
-  return `${markup}|${occurrenceIndex.toString()}`
-}
-
-const resolveSerializerKey = <Extra extends Record<string, unknown>>(
-  child: ReactElement<MentionComponentProps<Extra>>
-): string => {
-  const { markup, trigger } = child.props
-
-  if (markup === undefined) {
-    return generateMarkupForTrigger(trigger)
-  }
-
-  return typeof markup === 'string' ? markup : getSerializerTemplate(markup)
 }
 
 const isReactFragment = (child: unknown): child is ReactElement<{ children?: ReactNode }> =>
@@ -86,40 +68,21 @@ export const collectMentionElements = <Extra extends Record<string, unknown>>(
 const readConfigFromChildren = <Extra extends Record<string, unknown> = Record<string, unknown>>(
   mentionChildren: ReadonlyArray<ReactElement<MentionComponentProps<Extra>>>
 ): PreparedMentionChildConfig<Extra>[] => {
-  const serializerIdCounts = new Map<string, number>()
-
-  for (const child of mentionChildren) {
-    const serializerId = resolveSerializerKey(child)
-    serializerIdCounts.set(serializerId, (serializerIdCounts.get(serializerId) ?? 0) + 1)
-  }
-
-  const autoSerializerOccurrences = new Map<string, number>()
-
-  return mentionChildren.map((child) => {
-    const props = child.props
+  const seen = new Set<string>()
+  return mentionChildren.map(({ props }) => {
     const trigger = props.trigger ?? DEFAULT_MENTION_PROPS.trigger
-    const displayTransform =
-      props.definition?.displayTransform ??
-      props.displayTransform ??
-      DEFAULT_MENTION_PROPS.displayTransform
-    const baseMarkup = generateMarkupForTrigger(trigger)
-    const serializer: MentionSerializer =
-      props.definition?.serializer ??
-      (props.markup !== undefined && typeof props.markup !== 'string'
-        ? props.markup
-        : createMarkupSerializer(
-            props.markup ??
-              ((serializerIdCounts.get(baseMarkup) ?? 0) > 1
-                ? appendSerializerMarker(baseMarkup, autoSerializerOccurrences.get(baseMarkup) ?? 0)
-                : baseMarkup)
-          ))
-    if (props.markup === undefined) {
-      autoSerializerOccurrences.set(
-        baseMarkup,
-        (autoSerializerOccurrences.get(baseMarkup) ?? 0) + 1
-      )
+    const definition = props.definition
+    if (!definition && typeof trigger !== 'string') {
+      throw new TypeError('RegExp triggers require a Mention definition')
     }
-
+    const kind = definition?.kind ?? String(trigger)
+    if (kind.trim().length === 0 || seen.has(kind)) {
+      throw new TypeError('Expected distinct nonempty mention kinds')
+    }
+    seen.add(kind)
+    const displayTransform = definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform
+    const serializer =
+      definition?.serializer ?? createMarkupSerializer(generateMarkupForTrigger(trigger))
     return {
       ...DEFAULT_MENTION_PROPS,
       ...props,

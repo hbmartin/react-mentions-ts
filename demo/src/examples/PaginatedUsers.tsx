@@ -1,7 +1,12 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type {
   MentionDataItem,
   MentionDataPage,
@@ -15,6 +20,8 @@ import {
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 type UserExtra = {
   department: string
@@ -62,6 +69,12 @@ const paginatedClassNames = mergeClassNames(multilineMentionsClassNames, {
   suggestionItemFocused: 'bg-indigo-500/15 text-indigo-800',
 })
 
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (id, display) => `@${display ?? String(id)}`,
+}
+
 export default function PaginatedUsers() {
   const [value, setValue] = useState('')
   const onMentionsChange = (change: MentionsInputChangeEvent<UserExtra>) => {
@@ -82,10 +95,10 @@ export default function PaginatedUsers() {
         a11ySuggestionsListLabel="Paginated user suggestions"
       >
         <Mention<UserExtra>
+          definition={personDefinition}
           trigger="@"
           data={fetchUserPage}
           debounceMs={150}
-          displayTransform={(id, display) => `@${display ?? String(id)}`}
           className={mentionPillClass}
           renderSuggestion={(suggestion, _query, highlightedDisplay, _index, focused) => (
             <div

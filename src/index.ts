@@ -24,15 +24,15 @@ export type {
   MentionSearchReason,
   MentionsInputChangeEvent,
   MentionsInputChangeHandler,
-  MentionsInputChangeTrigger,
-  MentionsInputChangeTriggerType,
+  MentionOccurrence,
+  MentionRange,
+  MentionSelectionChangeEvent,
   MentionDefinition,
   MentionSerializer,
   MentionInsertion,
   MentionSerializerMatch,
   MentionSelection,
   MentionSelectionState,
-  SuggestionQueryState,
 } from './types'
 export { default as createMarkupSerializer } from './utils/createMarkupSerializer'
 export { default as createPlainTextSerializer } from './utils/createPlainTextSerializer'

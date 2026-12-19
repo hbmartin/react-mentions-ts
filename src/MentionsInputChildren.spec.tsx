@@ -6,6 +6,9 @@ import {
   validateMentionChildTree,
 } from './MentionsInputChildren'
 import createMarkupSerializer from './utils/createMarkupSerializer'
+const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)|0')
+const mentionSerializer2 = createMarkupSerializer('@[__display__](__id__)|1')
+const mentionSerializer3 = createMarkupSerializer('@[__display__](__id__)')
 
 describe('MentionsInputChildren', () => {
   it('prepares mention children and config from fragments once the tree is validated', () => {
@@ -51,8 +54,16 @@ describe('MentionsInputChildren', () => {
     expect(() =>
       validateMentionChildTree(
         <>
-          <Mention trigger="@" data={[]} />
-          <Mention trigger="@" data={[]} />
+          <Mention
+            definition={{ kind: '@-1', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
+          <Mention
+            definition={{ kind: '@-2', serializer: mentionSerializer2 }}
+            trigger="@"
+            data={[]}
+          />
         </>
       )
     ).not.toThrow()
@@ -78,17 +89,41 @@ describe('MentionsInputChildren', () => {
 
     const baseConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger="@" data={[]} displayTransform={sharedDisplayTransform} />
+        <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer3,
+            displayTransform: sharedDisplayTransform,
+          }}
+          trigger="@"
+          data={[]}
+        />
       </>
     ).config
     const sameConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger="@" data={[]} displayTransform={sharedDisplayTransform} />
+        <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer3,
+            displayTransform: sharedDisplayTransform,
+          }}
+          trigger="@"
+          data={[]}
+        />
       </>
     ).config
     const differentDisplayTransformConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger="@" data={[]} displayTransform={(id) => `#${String(id)}`} />
+        <Mention
+          definition={{
+            kind: '@',
+            serializer: mentionSerializer3,
+            displayTransform: (id) => `#${String(id)}`,
+          }}
+          trigger="@"
+          data={[]}
+        />
       </>
     ).config
 
@@ -100,25 +135,45 @@ describe('MentionsInputChildren', () => {
     expect(() =>
       validateMentionChildTree(
         <>
-          <Mention trigger={/(@([a-z]*))$/i} data={[]} />
-          <Mention trigger={/(@([a-z]*))$/iu} data={[]} />
+          <Mention
+            definition={{ kind: 'mention-1', serializer: mentionSerializer1 }}
+            trigger={/(@([a-z]*))$/i}
+            data={[]}
+          />
+          <Mention
+            definition={{ kind: 'mention-2', serializer: mentionSerializer2 }}
+            trigger={/(@([a-z]*))$/iu}
+            data={[]}
+          />
         </>
       )
     ).not.toThrow()
 
     const flaggedConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/i} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/i}
+          data={[]}
+        />
       </>
     ).config
     const sameConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/i} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/i}
+          data={[]}
+        />
       </>
     ).config
     const differentFlagsConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/iu} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/iu}
+          data={[]}
+        />
       </>
     ).config
 
@@ -152,40 +207,19 @@ describe('MentionsInputChildren', () => {
     )
   })
 
-  it('rejects duplicate serializer identifiers', () => {
-    const serializer = {
-      insert: ({ id }: { id: string | number }) => `:${String(id)}`,
-      findAll: (value: string) => {
-        const regex = /:(\S+)/g
-        const matches: Array<{ markup: string; index: number; id: string; display: null }> = []
-        let match: RegExpExecArray | null
-
-        while ((match = regex.exec(value)) !== null) {
-          matches.push({
-            markup: match[0],
-            index: match.index,
-            id: match[1],
-            display: null,
-          })
-        }
-
-        return matches
-      },
-      id: 'colon',
-    }
-
+  it('requires explicit kinds for regex and duplicate triggers', () => {
     expect(() =>
       prepareMentionsInputChildren(
         <>
-          <Mention trigger="@" data={[]} markup={serializer} />
-          <Mention trigger="#" data={[]} markup={serializer} />
+          <Mention data={[]} />
+          <Mention data={[]} />
         </>
       )
-    ).toThrow(
-      'MentionsInput does not support Mention children with duplicate serializer ids: colon.'
+    ).toThrow(/distinct/)
+    expect(() => prepareMentionsInputChildren(<Mention trigger={/(@(.*))$/} data={[]} />)).toThrow(
+      /definition/
     )
   })
-
   it('treats configs with different lengths as different', () => {
     const singleConfig = prepareMentionsInputChildren(<Mention trigger="@" data={[]} />).config
     const doubleConfig = prepareMentionsInputChildren(
@@ -201,12 +235,20 @@ describe('MentionsInputChildren', () => {
   it('normalizes regex trigger identities by stripping global flags', () => {
     const globalConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/gi} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/gi}
+          data={[]}
+        />
       </>
     ).config
     const nonGlobalConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/i} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/i}
+          data={[]}
+        />
       </>
     ).config
 
@@ -216,12 +258,20 @@ describe('MentionsInputChildren', () => {
   it('normalizes regex trigger identities by stripping sticky flags', () => {
     const stickyConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/iy} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/iy}
+          data={[]}
+        />
       </>
     ).config
     const nonStickyConfig = prepareMentionsInputChildren(
       <>
-        <Mention trigger={/(@([a-z]*))$/i} data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
+          trigger={/(@([a-z]*))$/i}
+          data={[]}
+        />
       </>
     ).config
 
@@ -231,8 +281,12 @@ describe('MentionsInputChildren', () => {
   it('prepares trigger query regex metadata once with normalized flags', () => {
     const [stringTriggerConfig, regexTriggerConfig] = prepareMentionsInputChildren(
       <>
-        <Mention trigger="@" data={[]} />
-        <Mention trigger={/(#([\p{L}\d_]*))$/iuy} data={[]} />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
+        <Mention
+          definition={{ kind: 'mention', serializer: mentionSerializer2 }}
+          trigger={/(#([\p{L}\d_]*))$/iuy}
+          data={[]}
+        />
       </>
     ).config
 

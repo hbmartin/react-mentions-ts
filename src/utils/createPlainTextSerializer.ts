@@ -2,9 +2,9 @@ import type { MentionSerializer, MentionSerializerMatch } from '../types'
 import createInternalRegExp from './createInternalRegExp'
 import escapeRegex from './escapeRegex'
 import { DEFAULT_TRAILING_PLACEHOLDER_PATTERN, WORD_CHARACTER_CLASS } from './markupToRegex'
-import { MENTION_START, withSerializerTraits } from './serializerTraits'
 import toPlaceholderGroup from './toPlaceholderGroup'
 
+const MENTION_START = String.raw`(?<=^|[\s\p{Ps}\p{Pi}"'])`
 interface PlainTextSerializerOptions {
   /**
    * What an id may contain, e.g. `/[A-Za-z0-9_]{1,25}/`. Runs in Unicode mode and must not
@@ -69,18 +69,14 @@ const createPlainTextSerializer = (
 
   // Plain text tells the input where a mention can start.
   const start = createInternalRegExp(MENTION_START, 'uy')
-  return withSerializerTraits(
-    {
-      id: JSON.stringify(['plain-text', trigger, idPattern?.source ?? null]),
-      canStart(value, index) {
-        start.lastIndex = index
-        return start.test(value)
-      },
-      insert,
-      findAll,
+  return {
+    insert,
+    findAll,
+    canStart(value, index) {
+      start.lastIndex = index
+      return start.test(value)
     },
-    { plainTextStart: true }
-  )
+  }
 }
 
 export default createPlainTextSerializer

@@ -24,21 +24,21 @@ describe('#getMentionsAndPlainText', () => {
   const displayTransform = (id) => `<--${id}-->`
 
   it('returns mentions and plain text in a single pass', () => {
-    const { mentions, plainText, idValue } = getMentionsAndPlainText(value, config)
-    expect(mentions).toEqual([
+    const { occurrences: mentions, plainText, idValue } = getMentionsAndPlainText(value, config)
+    expect(mentions).toMatchObject([
       {
         id: 'johndoe',
         display: 'John Doe',
         childIndex: 0,
-        index: 3,
-        plainTextIndex: 3,
+        stored: { start: 3 },
+        plain: { start: 3 },
       },
       {
         id: 'joe@smoe.com',
         display: 'joe@smoe.com',
         childIndex: 1,
-        index: 42,
-        plainTextIndex: 25,
+        stored: { start: 42 },
+        plain: { start: 25 },
       },
     ])
     expect(plainText).toBe("Hi John Doe, \n\nlet's add joe@smoe.com to this conversation...")
@@ -46,24 +46,28 @@ describe('#getMentionsAndPlainText', () => {
   })
 
   it('respects displayTransform for plain text and mention occurrences', () => {
-    const { mentions, plainText, idValue } = getMentionsAndPlainText(
+    const {
+      occurrences: mentions,
+      plainText,
+      idValue,
+    } = getMentionsAndPlainText(
       value,
       config.map((c) => ({ ...c, displayTransform }))
     )
-    expect(mentions).toEqual([
+    expect(mentions).toMatchObject([
       {
         id: 'johndoe',
         display: '<--johndoe-->',
         childIndex: 0,
-        index: 3,
-        plainTextIndex: 3,
+        stored: { start: 3 },
+        plain: { start: 3 },
       },
       {
         id: 'joe@smoe.com',
         display: '<--joe@smoe.com-->',
         childIndex: 1,
-        index: 42,
-        plainTextIndex: 30,
+        stored: { start: 42 },
+        plain: { start: 30 },
       },
     ])
     expect(plainText).toBe(

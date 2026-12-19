@@ -321,16 +321,12 @@ const toInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
     return null
   }
 
-  const {
-    displayTransform = DEFAULT_MENTION_PROPS.displayTransform,
-    appendSpaceOnAdd = DEFAULT_MENTION_PROPS.appendSpaceOnAdd,
-  } = mentionChild.props
+  const { appendSpaceOnAdd = DEFAULT_MENTION_PROPS.appendSpaceOnAdd } = mentionChild.props
 
   const { id, display } = getSuggestionData(result)
-  let displayValue = (mentionChild.props.definition?.displayTransform ?? displayTransform)(
-    id,
-    display
-  )
+  let displayValue = (
+    mentionChild.props.definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform
+  )(id, display)
 
   if (appendSpaceOnAdd) {
     displayValue += ' '
