@@ -6,7 +6,6 @@ import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
 import { findStoredAsShownMentionAround, toPlainTextSelection } from './MentionsInputDerived'
-import type { MentionValueSnapshot } from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -30,7 +29,7 @@ import type {
   MentionsInputProps,
 } from './types'
 import { cn, countSuggestions, isNumber } from './utils'
-import { isSingleLineControl } from './utils/controlText'
+import { isSingleLineControl, toControlOffset } from './utils/controlText'
 import { useEventCallback } from './utils/useEventCallback'
 
 const KEY = {
@@ -108,24 +107,14 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const mentionChildren = preparedChildren.mentionChildren
   const inputElementRef = useRef<InputElement | null>(null)
 
-  // The state holds the selection as the control does; the mentions, the queries and the
-  // highlighter count the plain text's own offsets, which differ where the control holds
-  // some line breaks otherwise.
-  const getPlainTextSelection = (
-    snapshot: MentionValueSnapshot<Extra>,
-    selectionStart: number | null,
-    selectionEnd: number | null
-  ): [number | null, number | null] =>
-    toPlainTextSelection(
-      snapshot,
-      selectionStart,
-      selectionEnd,
-      isSingleLineControl(inputElementRef.current)
-    )
-  const [selectionStart, selectionEnd] = getPlainTextSelection(
+  // The state holds the selection as the control does, and the highlighter draws the text
+  // so; the mentions and the queries count the plain text's own offsets, which differ where
+  // the control holds some line breaks otherwise.
+  const [selectionStart, selectionEnd] = toPlainTextSelection(
     currentSnapshot,
     state.selectionStart,
-    state.selectionEnd
+    state.selectionEnd,
+    isSingleLineControl(inputElementRef.current)
   )
 
   // Inside a mention stored as shown (`@al|ice`) an inline hint would be drawn over the rest
@@ -206,6 +195,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({
     props,
+    controlSelection: [state.selectionStart, state.selectionEnd],
     selectionStart,
     selectionEnd,
     config,
@@ -247,11 +237,11 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         case KEY.RIGHT: {
           if (
             (event.key === KEY.TAB && event.shiftKey) ||
-            !suggestionsQuery.canApplyInlineSuggestion(
-              ...getPlainTextSelection(
-                getCurrentSnapshot(),
-                stateRef.current.selectionStart,
-                stateRef.current.selectionEnd
+            !suggestionsQuery.canApplyInlineSuggestion((offset) =>
+              toControlOffset(
+                getCurrentSnapshot().plainText,
+                offset,
+                isSingleLineControl(inputElementRef.current)
               )
             )
           ) {
@@ -448,8 +438,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       config={config}
       value={props.value}
       singleLine={singleLine}
-      selectionStart={selectionStart}
-      selectionEnd={selectionEnd}
+      selectionStart={state.selectionStart}
+      selectionEnd={state.selectionEnd}
       recomputeVersion={state.highlighterRecomputeVersion}
       onCaretPositionChange={caretLayout.handleCaretPositionChange}
       mentionSelectionMap={currentMentionSelectionMap}

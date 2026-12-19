@@ -3,6 +3,7 @@ import {
   holdsHiddenLineBreaks,
   isSingleLineControl,
   toControlOffset,
+  toControlParts,
   toControlText,
   toTextChange,
   toTextOffset,
@@ -69,6 +70,13 @@ describe('controlText', () => {
     expect(toTextRange('foo\nbar', 3, 3, true)).toEqual([4, 4])
     expect(toTextRange('foo\nbar', 2, 3, true)).toEqual([2, 3])
     expect(toTextRange('foo\nbar', null, null, true)).toEqual([null, null])
+  })
+
+  it('holds consecutive parts of one text as the control does', () => {
+    const parts = ['Ada\r', '\nB\r', 'C\n']
+    expect(toControlParts(parts, false)).toEqual(['Ada\n', 'B\n', 'C\n'])
+    expect(toControlParts(parts, true)).toEqual(['Ada', 'B', 'C'])
+    expect(toControlParts(['A', 'B\n'], false)).toEqual(['A', 'B\n'])
   })
 
   describe('atomic ranges', () => {
@@ -186,6 +194,24 @@ describe('controlText', () => {
       expect(toControlOffset(deleted.plainTextValue, deleted.selectionEndAfter, false)).toBe(2)
       // An input shows neither, and keeps both.
       expect(change('A\rX\nB', 'AB', [2, 2, 1], true).plainTextValue).toBe('A\r\n\nB')
+    })
+
+    it('adds no line break for a lone \\r that goes with the atomic range the change is in', () => {
+      expect(change('Hi Ada\rBob end', 'Hi Ada\n\nBob end', [7, 7, 8], false, [[3, 10]])).toEqual({
+        plainTextValue: 'Hi Ada\r\nBob end',
+        selectionStartBefore: 7,
+        selectionEndBefore: 7,
+        selectionEndAfter: 8,
+      })
+    })
+
+    it('keeps a lone \\r apart from the \\n after the atomic range a deletion is in', () => {
+      expect(change('A\rBob\nC', 'A\nBb\nC', [4, 4, 3], false, [[2, 5]])).toEqual({
+        plainTextValue: 'A\rB\nb\nC',
+        selectionStartBefore: 3,
+        selectionEndBefore: 4,
+        selectionEndAfter: 4,
+      })
     })
 
     it('changes nothing when the control reports no change', () => {

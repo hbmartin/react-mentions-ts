@@ -3,13 +3,12 @@ import ensureNumber from './utils/ensureNumber'
 import {
   applyChangeToValue,
   findStartOfMentionInPlainText,
-  getPlainText,
   iterateMentionsMarkup,
   mapPlainTextIndices,
   spliceString,
 } from './utils'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { deriveMentionValueSnapshot } from './MentionsInputDerived'
+import { deriveMentionValueSnapshot, getPlainTextIndexAt } from './MentionsInputDerived'
 
 export interface MarkupSelectionRange {
   safeSelectionStart: number
@@ -91,7 +90,7 @@ export const applyInsertTextToMentionsValue = <Extra extends Record<string, unkn
   selectionEnd: number | null,
   text: string
 ): InsertTextResult<Extra> => {
-  const { safeSelectionStart, markupStartIndex, markupEndIndex } = getMarkupSelectionRange(
+  const { markupStartIndex, markupEndIndex } = getMarkupSelectionRange(
     value,
     config,
     selectionStart,
@@ -99,17 +98,17 @@ export const applyInsertTextToMentionsValue = <Extra extends Record<string, unkn
   )
   const normalizedText = normalizeTextLineEndings(text, config)
   const nextValue = spliceString(value, markupStartIndex, markupEndIndex, normalizedText)
-  const snapshot = deriveMentionValueSnapshot<Extra>(nextValue, config)
-  const startOfMention =
-    selectionStart === null
-      ? undefined
-      : findStartOfMentionInPlainText(value, config, selectionStart)
 
   return {
     value: nextValue,
-    snapshot,
-    nextSelectionStart:
-      (startOfMention ?? safeSelectionStart) + getPlainText(normalizedText, config).length,
+    snapshot: deriveMentionValueSnapshot<Extra>(nextValue, config),
+    // After the inserted text as the new value reads it, which may differ from how it reads
+    // alone.
+    nextSelectionStart: getPlainTextIndexAt(
+      nextValue,
+      config,
+      markupStartIndex + normalizedText.length
+    ),
   }
 }
 

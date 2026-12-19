@@ -600,4 +600,70 @@ describe('Highlighter', () => {
     expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('@alice')
     expect(caret()?.nextElementSibling?.textContent).toBe(' ok')
   })
+
+  describe('line breaks', () => {
+    const renderWith = (
+      value: string,
+      singleLine: boolean,
+      caret: number | null,
+      mention: React.ReactElement = <Mention trigger="@" data={[]} />
+    ) => (
+      <Highlighter
+        selectionStart={caret}
+        selectionEnd={caret}
+        value={value}
+        singleLine={singleLine}
+        onCaretPositionChange={vi.fn()}
+      >
+        {mention}
+      </Highlighter>
+    )
+    const caretIn = (container: HTMLElement) => container.querySelector('[data-mentions-caret]')
+
+    it('draws none an input dropped, with the caret where the input shows it', () => {
+      const { container } = render(renderWith('@a\n', true, 2))
+
+      expect(container.textContent).toBe('@a ')
+      expect(caretIn(container)?.previousElementSibling?.textContent).toBe('@a')
+    })
+
+    it('draws \\r\\n and \\r as the \\n a textarea holds them as', () => {
+      const { container } = render(renderWith('A\r\nB\rC', false, 'A\nB'.length))
+
+      expect(container.textContent).toBe('A\nB\nC ')
+      expect(caretIn(container)?.previousElementSibling?.textContent).toBe('A\nB')
+    })
+
+    it('draws the line breaks of mention displays as the control holds them', () => {
+      const { container, rerender } = render(
+        renderWith(
+          '@[Ada](ada)',
+          true,
+          null,
+          <Mention trigger="@" data={[]} displayTransform={(_id, display) => `\n${display}`} />
+        )
+      )
+      expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('Ada')
+
+      // A display's \r and the \n after it are one line break.
+      rerender(renderWith('@[Ada\r](ada)\nX', false, 'Ada\n'.length))
+      expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('Ada\n')
+      expect(container.textContent).toBe('Ada\nX ')
+      expect(caretIn(container)?.nextElementSibling?.textContent).toBe('X')
+    })
+
+    it('draws one caret where a mention shows nothing between two texts', () => {
+      const { container } = render(
+        renderWith(
+          'ab@[x](x)cd',
+          true,
+          2,
+          <Mention trigger="@" data={[]} displayTransform={() => '\n'} />
+        )
+      )
+
+      expect(container.querySelectorAll('[data-mentions-caret]')).toHaveLength(1)
+      expect(caretIn(container)?.previousElementSibling?.textContent).toBe('ab')
+    })
+  })
 })
