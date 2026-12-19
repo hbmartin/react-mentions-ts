@@ -136,9 +136,7 @@ describe('MentionsInputEditing', () => {
       config,
       7,
       7,
-      plainTextValue.length,
-      10,
-      '!'
+      plainTextValue.length
     )
 
     expect(result.shouldRestoreSelection).toBe(true)
@@ -146,23 +144,43 @@ describe('MentionsInputEditing', () => {
     expect(result.nextSelectionEnd).toBe(7)
   })
 
-  it('restores the caret to the mention start when editing inside one without inserted text', () => {
-    const value = 'Hello @[Walter White](user:walter)'
-    const plainTextValue = 'Hello W!'
+  it('puts the caret after a line break typed in a mention that follows a lone \\r', () => {
+    // The lone \r gets a \n of its own, so two line breaks take the mention's place.
     const result = applyInputChangeToMentionsValue(
-      value,
-      plainTextValue,
+      'A\r@[Bob](bob) suffix',
+      'A\rB\n\nob suffix',
       config,
-      7,
-      7,
-      plainTextValue.length,
-      10,
-      undefined
+      3,
+      3,
+      5
     )
 
+    expect(result.value).toBe('A\r\n\n suffix')
     expect(result.shouldRestoreSelection).toBe(true)
-    expect(result.nextSelectionStart).toBe(6)
-    expect(result.nextSelectionEnd).toBe(6)
+    expect(result.nextSelectionStart).toBe('A\r\n\n'.length)
+  })
+
+  it('puts the caret after a mention that typed text completes', () => {
+    const result = applyInputChangeToMentionsValue(
+      'x @[Ada](ada',
+      'x @[Ada](ada)',
+      config,
+      'x @[Ada](ada'.length,
+      'x @[Ada](ada'.length,
+      'x @[Ada](ada)'.length
+    )
+
+    expect(result.value).toBe('x @[Ada](ada)')
+    expect(result.shouldRestoreSelection).toBe(true)
+    expect(result.nextSelectionStart).toBe('x Ada'.length)
+  })
+
+  it('puts the caret after text typed over a selection that ends in a mention', () => {
+    const result = applyInputChangeToMentionsValue('ab@[Cd](cd)', 'aZd', config, 1, 3, 2)
+
+    expect(result.value).toBe('aZ')
+    expect(result.shouldRestoreSelection).toBe(true)
+    expect(result.nextSelectionStart).toBe(2)
   })
 
   it('keeps the updated caret when there is no tracked mention range to restore', () => {
@@ -174,9 +192,7 @@ describe('MentionsInputEditing', () => {
       config,
       plainTextValue.length - 1,
       plainTextValue.length - 1,
-      plainTextValue.length,
-      null,
-      '!'
+      plainTextValue.length
     )
 
     expect(result.shouldRestoreSelection).toBe(false)
@@ -192,8 +208,6 @@ describe('MentionsInputEditing', () => {
       selectionStartBefore: 'Hi '.length,
       selectionEndBefore: 'Hi '.length,
       selectionEndAfter: 'Hi \u65B0'.length,
-      trackedSelectionEnd: 'Hi '.length,
-      insertedText: '\u65B0',
       expectedValue: 'Hi \u65B0@[Walter White](user:walter)!',
       expectedPlainText: 'Hi \u65B0Walter White!',
       expectedSelection: 'Hi \u65B0'.length,
@@ -207,8 +221,6 @@ describe('MentionsInputEditing', () => {
       selectionStartBefore: 'Hi Walter White'.length,
       selectionEndBefore: 'Hi Walter White'.length,
       selectionEndAfter: 'Hi Walter White\u65B0'.length,
-      trackedSelectionEnd: 'Hi Walter White'.length,
-      insertedText: '\u65B0',
       expectedValue: 'Hi @[Walter White](user:walter)\u65B0!',
       expectedPlainText: 'Hi Walter White\u65B0!',
       expectedSelection: 'Hi Walter White\u65B0'.length,
@@ -222,8 +234,6 @@ describe('MentionsInputEditing', () => {
       selectionStartBefore: 'Hi Wa'.length,
       selectionEndBefore: 'Hi Wa'.length,
       selectionEndAfter: 'Hi Wa\u65B0'.length,
-      trackedSelectionEnd: 'Hi Wa'.length,
-      insertedText: '\u65B0',
       expectedValue: 'Hi \u65B0!',
       expectedPlainText: 'Hi \u65B0!',
       expectedSelection: 'Hi \u65B0'.length,
@@ -237,8 +247,6 @@ describe('MentionsInputEditing', () => {
       selectionStartBefore: 'Hi Walter White cafe'.length,
       selectionEndBefore: 'Hi Walter White cafe'.length,
       selectionEndAfter: 'Hi Walter White cafe\u0301'.length,
-      trackedSelectionEnd: 'Hi Walter White cafe'.length,
-      insertedText: '\u0301',
       expectedValue: 'Hi @[Walter White](user:walter) cafe\u0301',
       expectedPlainText: 'Hi Walter White cafe\u0301',
       expectedSelection: 'Hi Walter White cafe\u0301'.length,
@@ -253,8 +261,6 @@ describe('MentionsInputEditing', () => {
       selectionStartBefore,
       selectionEndBefore,
       selectionEndAfter,
-      trackedSelectionEnd,
-      insertedText,
       expectedValue,
       expectedPlainText,
       expectedSelection,
@@ -267,9 +273,7 @@ describe('MentionsInputEditing', () => {
         config,
         selectionStartBefore,
         selectionEndBefore,
-        selectionEndAfter,
-        trackedSelectionEnd,
-        insertedText
+        selectionEndAfter
       )
 
       expect(result.value).toBe(expectedValue)

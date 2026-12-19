@@ -8,6 +8,8 @@ import { areMentionSelectionsEqual } from './utils/areMentionSelectionsEqual'
 
 interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
+  /** Whether the control drops line breaks, which moves the plain text's offsets. */
+  singleLine: boolean
   /** The selection as the control holds it, which tells whether it moved. */
   controlSelection: readonly [start: number | null, end: number | null]
   /** The same selection in the plain text's offsets, as the mentions are. */
@@ -24,6 +26,7 @@ interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
 interface PreviousSelectionCommit<Extra extends Record<string, unknown>> {
   value: string
   config: PreparedMentionChildConfig<Extra>[]
+  singleLine: boolean
   controlSelection: readonly [start: number | null, end: number | null]
   selectionStart: number | null
   selectionEnd: number | null
@@ -31,6 +34,7 @@ interface PreviousSelectionCommit<Extra extends Record<string, unknown>> {
 
 export const useMentionSelectionChange = <Extra extends Record<string, unknown>>({
   props,
+  singleLine,
   controlSelection,
   selectionStart,
   selectionEnd,
@@ -41,6 +45,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
   const previousCommitRef = useRef<PreviousSelectionCommit<Extra>>({
     value: props.value ?? '',
     config: [...config],
+    singleLine,
     controlSelection,
     selectionStart,
     selectionEnd,
@@ -60,7 +65,12 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
       controlSelection[1] !== previousCommit.controlSelection[1]
     const currentValue = props.value ?? ''
     const configChanged = !areMentionConfigsEqual(previousCommit.config, config)
-    const valueChanged = currentValue !== previousCommit.value || configChanged
+    // A control that now drops line breaks, or no longer does, reads the same caret elsewhere
+    // in the plain text, as a change of value may.
+    const valueChanged =
+      currentValue !== previousCommit.value ||
+      configChanged ||
+      singleLine !== previousCommit.singleLine
     const currentValueSnapshot = getCurrentSnapshot(currentValue, config)
 
     if ((selectionPositionsChanged || valueChanged) && props.onMentionSelectionChange) {
@@ -103,6 +113,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
     previousCommitRef.current = {
       value: currentValue,
       config: [...config],
+      singleLine,
       controlSelection,
       selectionStart,
       selectionEnd,

@@ -2,7 +2,6 @@ import type { MentionChildConfig } from './types'
 import ensureNumber from './utils/ensureNumber'
 import {
   applyChangeToValue,
-  findStartOfMentionInPlainText,
   iterateMentionsMarkup,
   mapPlainTextIndices,
   spliceString,
@@ -149,9 +148,7 @@ export const applyInputChangeToMentionsValue = <Extra extends Record<string, unk
   config: ReadonlyArray<MentionChildConfig<Extra>>,
   selectionStartBefore: number,
   selectionEndBefore: number,
-  selectionEndAfter: number,
-  trackedSelectionEnd: number | null,
-  insertedText: string | null | undefined
+  selectionEndAfter: number
 ): InputChangeResult<Extra> => {
   const nextValue = applyChangeToValue(
     value,
@@ -165,27 +162,32 @@ export const applyInputChangeToMentionsValue = <Extra extends Record<string, unk
   )
   const snapshot = deriveMentionValueSnapshot<Extra>(nextValue, config)
 
+  // Where the value reads otherwise than the control, as when the change took in a whole
+  // mention or completed one, the control is set to other text than it holds. The caret is
+  // put back after what was inserted, read in the new value: the change starts at the start of
+  // a mention it starts inside.
   let nextSelectionStart = selectionEndAfter
-  let nextSelectionEnd = selectionEndAfter
-  let shouldRestoreSelection = false
-
-  const startOfMention = findStartOfMentionInPlainText(value, config, nextSelectionStart)
-
-  if (
-    startOfMention !== undefined &&
-    trackedSelectionEnd !== null &&
-    trackedSelectionEnd > startOfMention
-  ) {
-    nextSelectionStart = startOfMention + (insertedText?.length ?? 0)
-    nextSelectionEnd = nextSelectionStart
-    shouldRestoreSelection = true
+  const shouldRestoreSelection = snapshot.plainText !== plainTextValue
+  if (shouldRestoreSelection) {
+    const [spliceStart] = mapPlainTextIndices(value, config, [
+      {
+        indexInPlainText: Math.min(selectionStartBefore, selectionEndAfter),
+        inMarkupCorrection: 'START',
+      },
+    ])
+    nextSelectionStart = getPlainTextIndexAt(
+      nextValue,
+      config,
+      ensureNumber(spliceStart, value.length) +
+        Math.max(0, selectionEndAfter - selectionStartBefore)
+    )
   }
 
   return {
     value: nextValue,
     snapshot,
     nextSelectionStart,
-    nextSelectionEnd,
+    nextSelectionEnd: nextSelectionStart,
     shouldRestoreSelection,
   }
 }

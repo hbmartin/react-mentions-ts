@@ -17,8 +17,8 @@ import type { MentionValueSnapshot } from './MentionsInputDerived'
 import {
   findReplacedMention,
   getAtomicRanges,
+  getQueryCarets,
   readInsertedMention,
-  toPlainTextOffset,
   toPlainTextSelection,
 } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
@@ -41,7 +41,6 @@ import {
   toControlOffset,
   toControlText,
   toTextChange,
-  toTextOffset,
 } from './utils/controlText'
 import {
   buildMentionsClipboardHtml,
@@ -67,7 +66,12 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
     config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
     snapshot: MentionValueSnapshot<Extra>
   ) => MentionValueSnapshot<Extra>
-  updateMentionsQueries: (plainTextValue: string, caretPosition: number, value?: string) => void
+  /** Reads the queries at the first of `carets` where any reads. */
+  updateMentionsQueries: (
+    plainTextValue: string,
+    carets: number | readonly number[],
+    value?: string
+  ) => void
   clearSuggestions: (extraPatch?: MentionsInputStatePatch<Extra>) => void
   requestHighlighterScrollSync: () => void
 }
@@ -459,18 +463,13 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const textChange = holdsHidden
       ? toTextChange(previousPlainText, newPlainTextValue, compositionChange, singleLine, atomic)
       : { plainTextValue: newPlainTextValue, ...compositionChange }
-    const { trackedSelectionEnd } = compositionChange
     const inputChangeResult = applyInputChangeToMentionsValue<Extra>(
       value,
       textChange.plainTextValue,
       config,
       textChange.selectionStartBefore,
       textChange.selectionEndBefore,
-      textChange.selectionEndAfter,
-      trackedSelectionEnd === null
-        ? null
-        : toTextOffset(previousPlainText, trackedSelectionEnd, singleLine, 'after', atomic),
-      compositionChange.insertedText
+      textChange.selectionEndAfter
     )
     cacheSnapshot(inputChangeResult.value, config, inputChangeResult.snapshot)
     const nextPlainText = inputChangeResult.snapshot.plainText
@@ -588,14 +587,15 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
         if (!isAtLastPick) {
           // Read in the text's own offsets when the control shows the text, up to the line
-          // breaks an input dropped at the caret, as the text before it ends there; the
-          // control's text is read as it is while the value lags behind.
+          // breaks an input dropped at the caret, as the text before it ends there, or past
+          // them for a trigger that needs them; the control's text is read as it is while the
+          // value lags behind.
           const snapshot = getCurrentSnapshot()
           const singleLine = isSingleLineControl(input)
           if (toControlText(snapshot.plainText, singleLine) === input.value) {
             updateMentionsQueries(
               snapshot.plainText,
-              toPlainTextOffset(snapshot, selectionStart, singleLine, 'before')
+              getQueryCarets(snapshot, selectionStart, singleLine)
             )
           } else {
             updateMentionsQueries(input.value, selectionStart)

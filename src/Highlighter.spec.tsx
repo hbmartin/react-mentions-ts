@@ -652,6 +652,24 @@ describe('Highlighter', () => {
       expect(caretIn(container)?.nextElementSibling?.textContent).toBe('X')
     })
 
+    it('draws line breaks as the control holds them, whatever its layout', () => {
+      const { container } = render(
+        <Highlighter
+          selectionStart={2}
+          selectionEnd={2}
+          value={'\nabc'}
+          singleLine={false}
+          controlDropsLineBreaks
+          onCaretPositionChange={vi.fn()}
+        >
+          <Mention trigger="@" data={[]} />
+        </Highlighter>
+      )
+
+      expect(container.textContent).toBe('abc ')
+      expect(caretIn(container)?.previousElementSibling?.textContent).toBe('ab')
+    })
+
     it('draws one caret where a mention shows nothing between two texts', () => {
       const { container } = render(
         renderWith(

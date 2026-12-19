@@ -87,32 +87,58 @@ export const toPlainTextOffset = <Extra extends Record<string, unknown>>(
     : offset
 
 /**
- * The plain-text index at `markupIndex` of `value`: inside a mention stored as shown, which
- * maps one to one, the same place in it; inside any other mention, its end.
+ * Where a query reads the text up to for a caret in the control: before the line breaks an
+ * input dropped there, then after them, for a trigger that needs them.
  */
-export const getPlainTextIndexAt = <Extra extends Record<string, unknown>>(
-  value: string,
-  config: ReadonlyArray<MentionChildConfig<Extra>>,
-  markupIndex: number
-): number => {
+export const getQueryCarets = <Extra extends Record<string, unknown>>(
+  snapshot: MentionValueSnapshot<Extra>,
+  controlCaret: number,
+  singleLine: boolean
+): readonly number[] => {
+  const before = toPlainTextOffset(snapshot, controlCaret, singleLine, 'before')
+  const after = toPlainTextOffset(snapshot, controlCaret, singleLine, 'after')
+  return before === after ? [before] : [before, after]
+}
+
+/**
+ * Iteratees that find the plain-text index at `markupIndex` while the value is iterated, read
+ * with `get` afterwards: inside a mention stored as shown, which maps one to one, the same
+ * place in it; inside any other mention, its end.
+ */
+const findPlainTextIndexAt = (markupIndex: number) => {
   let found: number | undefined
-  iterateMentionsMarkup(
-    value,
-    config,
-    (markup, index, plainTextIndex, _id, display) => {
+  return {
+    markup: (
+      markup: string,
+      index: number,
+      plainTextIndex: number,
+      _id: string,
+      display: string
+    ): void => {
       if (found === undefined && index < markupIndex && markupIndex <= index + markup.length) {
         found =
           plainTextIndex + (isStoredAsShown(markup, display) ? markupIndex - index : display.length)
       }
     },
-    (text, index, plainTextIndex) => {
+    text: (text: string, index: number, plainTextIndex: number): void => {
       if (found === undefined && index <= markupIndex && markupIndex <= index + text.length) {
         found = plainTextIndex + markupIndex - index
       }
-    }
-  )
-  // Only an empty value has no part to find it in.
-  return found ?? 0
+    },
+    // Only an empty value has no part to find it in.
+    get: (): number => found ?? 0,
+  }
+}
+
+/** The plain-text index at `markupIndex` of `value`, as `findPlainTextIndexAt` finds it. */
+export const getPlainTextIndexAt = <Extra extends Record<string, unknown>>(
+  value: string,
+  config: ReadonlyArray<MentionChildConfig<Extra>>,
+  markupIndex: number
+): number => {
+  const finder = findPlainTextIndexAt(markupIndex)
+  iterateMentionsMarkup(value, config, finder.markup, finder.text)
+  return finder.get()
 }
 
 /**
@@ -144,10 +170,11 @@ export const readInsertedMention = <Extra extends Record<string, unknown>>(
   insertEnd: number
 ): { id: string; caret: number } | undefined => {
   let id: string | undefined
+  const caret = findPlainTextIndexAt(insertEnd)
   iterateMentionsMarkup(
     value,
     config,
-    (markup, index, _plainTextIndex, mentionId, _display, mentionChildIndex) => {
+    (markup, index, plainTextIndex, mentionId, display, mentionChildIndex) => {
       if (
         id === undefined &&
         mentionChildIndex === childIndex &&
@@ -156,9 +183,11 @@ export const readInsertedMention = <Extra extends Record<string, unknown>>(
       ) {
         id = mentionId
       }
-    }
+      caret.markup(markup, index, plainTextIndex, mentionId, display)
+    },
+    caret.text
   )
-  return id === undefined ? undefined : { id, caret: getPlainTextIndexAt(value, config, insertEnd) }
+  return id === undefined ? undefined : { id, caret: caret.get() }
 }
 
 export const createMentionSelectionContext = <Extra extends Record<string, unknown>>(
