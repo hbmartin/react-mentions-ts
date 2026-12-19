@@ -1,5 +1,7 @@
 # Modernization Pack
 
+The [v7 editing engine proposal](../architecture/v7/README.md) builds on this work and includes [proposed public API changes](../architecture/v7/migration.md).
+
 This folder turns the modernization directives into a repo-specific backlog for `react-mentions-ts`.
 
 ## Intent
