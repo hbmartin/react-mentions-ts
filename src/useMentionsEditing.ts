@@ -30,7 +30,8 @@ import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
-  propose: (change: Proposal, target: InputElement) => void
+  propose: (change: Proposal, target: InputElement) => () => boolean
+  nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
   stateRef: React.RefObject<MentionsInputState<Extra>>
@@ -107,7 +108,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     inputElementRef: args.inputElementRef,
   })
 
-  const frame = useEventCallback((readOnly = false): Frame<Extra> | null => {
+  const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
     const { inputElementRef, props, projection, getCurrentConfig } = argsRef.current
     const input = inputElementRef.current
     if (
@@ -117,69 +118,76 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     ) {
       return null
     }
+    const proposed = command ? argsRef.current.nextCommand(input) : null
     return {
-      view: projection,
+      view: proposed?.view ?? projection,
       config: getCurrentConfig(),
-      selection: selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+      selection:
+        proposed?.selection ?? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
     }
   })
 
-  const commit = useEventCallback((result: EditResult<Extra>, nativeEvent?: Event): boolean => {
-    const {
-      getCurrentConfig,
-      projection,
-      cacheSnapshot,
-      inputElementRef,
-      setState,
-      props,
-      updateMentionsQueries,
-      clearSuggestions,
-      requestHighlighterScrollSync,
-    } = argsRef.current
-    if (result.type === 'rejected') {
-      if (result.reason !== 'stale') {
-        clearSuggestions()
+  const commit = useEventCallback(
+    (before: Frame<Extra>, result: EditResult<Extra>, nativeEvent?: Event): boolean => {
+      const {
+        getCurrentConfig,
+        cacheSnapshot,
+        inputElementRef,
+        setState,
+        props,
+        updateMentionsQueries,
+        clearSuggestions,
+        requestHighlighterScrollSync,
+      } = argsRef.current
+      if (result.type === 'rejected') {
+        if (result.reason !== 'stale') {
+          clearSuggestions()
+        }
+        if (result.reason === 'serializer') {
+          ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
+        }
+        return false
       }
-      if (result.reason === 'serializer') {
-        ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
+      if (result.type === 'unchanged') {
+        return false
       }
-      return false
+      const { doc, view, selection: range, cause, queries } = result
+      const input = inputElementRef.current
+      if (!input) {
+        return false
+      }
+      const isCurrent = argsRef.current.propose(result, input)
+      const config = getCurrentConfig()
+      cacheSnapshot(doc.value, config, doc)
+      if (cause.type === 'pick' || cause.type === 'insert-text') {
+        inputElementRef.current?.focus()
+      }
+      dismissedRef.current =
+        cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
+      const patch = {
+        selectionStart: range.start,
+        selectionEnd: range.end,
+      }
+      if (queries === 'close' || queries === 'suspend' || range.start !== range.end) {
+        clearSuggestions(patch)
+      } else {
+        setState(patch)
+      }
+      // An owner can issue another command synchronously. Deliver each change
+      // once, but only let the last proposal observe the resulting caret.
+      props.onMentionsChange?.(eventFor(before.view.doc, result, nativeEvent))
+      if (queries === 'refresh' && range.start === range.end && isCurrent()) {
+        updateMentionsQueries(view, range.end, 'edit')
+      }
+      requestHighlighterScrollSync()
+      return true
     }
-    if (result.type === 'unchanged') {
-      return false
-    }
-    const { doc, view, selection: range, cause, queries } = result
-    const input = inputElementRef.current
-    if (!input) {
-      return false
-    }
-    argsRef.current.propose(result, input)
-    const config = getCurrentConfig()
-    cacheSnapshot(doc.value, config, doc)
-    if (cause.type === 'pick' || cause.type === 'insert-text') {
-      inputElementRef.current?.focus()
-    }
-    dismissedRef.current =
-      cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
-    const patch = {
-      selectionStart: range.start,
-      selectionEnd: range.end,
-    }
-    if (queries === 'close' || queries === 'suspend' || range.start !== range.end) {
-      clearSuggestions(patch)
-    } else {
-      setState(patch)
-      updateMentionsQueries(view, range.end, 'edit')
-    }
-    props.onMentionsChange?.(eventFor(projection.doc, result, nativeEvent))
-    requestHighlighterScrollSync()
-    return true
-  })
+  )
 
   const insertText = useEventCallback((text: string): void => {
-    const before = frame()
+    const before = frame(false, true)
     if (before) {
-      commit(edit(before, { type: 'insert-text', text }))
+      commit(before, edit(before, { type: 'insert-text', text }))
     }
   })
   const saveSelectionToClipboard = useEventCallback((event: ClipboardEvent): boolean => {
@@ -213,11 +221,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return
       }
       if (action === 'cut') {
-        commit(edit(before, { type: 'cut' }), event)
+        commit(before, edit(before, { type: 'cut' }), event)
         return
       }
       const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.getCurrentConfig())
-      commit(edit(before, { type: 'paste', text }), event)
+      commit(before, edit(before, { type: 'paste', text }), event)
     }
   )
   const handlePaste = useEventCallback((event: ClipboardEvent) => clipboard(event, 'paste'))
@@ -250,7 +258,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const { start, end } = result.selection
       composition.updateSelection(change, start, end)
     }
-    commit(result, event.nativeEvent)
+    commit(before, result, event.nativeEvent)
     argsRef.current.props.onChange?.(event)
   })
   const syncSelectionFromInput = useEventCallback(
@@ -368,7 +376,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (result.type === 'rejected' && result.reason === 'stale') {
         return false
       }
-      commit(result)
+      commit(before, result)
       return true
     }
   )

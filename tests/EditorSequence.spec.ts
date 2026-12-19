@@ -80,8 +80,7 @@ it('checks all range purposes on either side of transformed and hidden atoms', (
     }
   }
 })
-// Stage 6
-it.fails('prefers an atomic edge at a CRLF spanning two tokens', () => {
+it('prefers an atomic edge at a CRLF spanning two tokens', () => {
   for (const id of [1, 4]) verifyRanges([text('x'), text('\r'), atom(id), text('!')], false)
 })
 

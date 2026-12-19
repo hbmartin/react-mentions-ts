@@ -66,7 +66,7 @@ Prepare definitions once at the React child boundary. A definition's kind, seria
 
 Keep sorted break records only for altered runs. Each record holds the plain and control ranges. Outside them, the difference between the preceding record's endpoints is the cumulative shift. Inside a dropped run, every boundary maps to the same control point. A folded CRLF has one visible unit, assigned to the CR, even across spans. With no breaks, the projection reuses the string. Binary-search the sorted spans and break records for point lookups. For highlighter output, walk them together and slice `view.text` at each projected span boundary.
 
-`resolveRange(view, range, purpose)` is the only operation choosing between ambiguous positions. At a shared boundary, prefer an atomic edge over a point strictly inside that atom. In a textarea, choose the boundary after the whole CRLF. In an input, “late” means after the dropped breaks and “early” means before them.
+`resolveRange(view, range, purpose)` is the only operation choosing between ambiguous positions. At a shared boundary, prefer an atomic edge over a point strictly inside that atom. In a textarea, normally choose the boundary after the whole CRLF. When free text ends with CR and a following atomic display starts with LF, the atom's left edge takes precedence over its interior. If LF is its entire display, apply the hidden-atom rule below. In an input, “late” means after the dropped breaks and “early” means before them.
 
 | Purpose   | Collapsed                                               | Nonempty                                                         |
 | --------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -144,6 +144,8 @@ Each active input has one ordered map of sessions keyed by mention kind. Each se
 `MentionsInput` prepares children, reads the owner value and composes the existing input and view branches. Keep the DOM element, in-flight requests, composition tracking and proposed selection in refs. Keep the uncontrolled value and user-visible selection, results and geometry in local React state. No broad context or public engine subscription is necessary.
 
 **The synchronous edit path** captures the before frame, runs the operation, and on change records one pending proposal before invoking callbacks. Set the uncontrolled value if applicable. Notify `onMentionsChange` synchronously once via `eventFor`. Native `onChange` still receives the original native-input React event. Never replay callbacks from reconciliation. Hand the query action to the suggestion adapter, which may prepare work for the proposed frame. Results remain subject to the live frame guard.
+
+A synchronous sequence of imperative commands on the same element uses the preceding proposal's projection and caret. Each event reports the immediately preceding string. Only the last proposal survives for comparison with the next owner commit. An external replacement or rejection discards the speculative caret. A nested command supersedes its caller's query observation. A failing `canStart` makes only that rule ineligible and cannot interrupt event delivery.
 
 **The owner path** runs pure `reconcile(previous, pending, incoming)` during render. Use the returned frame for both control and highlighter. In the commit phase publish that frame to event handlers and consume only the proposal observed by that render. Abandoned renders consume nothing.
 

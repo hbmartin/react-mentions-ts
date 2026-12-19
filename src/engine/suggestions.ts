@@ -160,7 +160,16 @@ export function readQueries<Extra extends Fields>({
       continue
     }
     const extent = resolveRange(view, { start, end }, 'query')
-    if (!extent || rule.serializer.canStart?.(doc.value, extent.stored.start) === false) {
+    if (!extent) {
+      continue
+    }
+    // A rule that cannot determine eligibility cannot start a session.
+    // Isolate the extension from the edit and from sibling rules.
+    try {
+      if (rule.serializer.canStart?.(doc.value, extent.stored.start) === false) {
+        continue
+      }
+    } catch {
       continue
     }
     const kind = rule.definition?.kind ?? String(rule.trigger)

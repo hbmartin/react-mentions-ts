@@ -219,3 +219,40 @@ it('does not replay a proposed caret over a newer selection before the owner com
   expect(restore).toHaveBeenCalledWith(0, 0)
   expect(restore).not.toHaveBeenCalledWith(2, 2)
 })
+
+it.each([true, false])(
+  'chains reentrant commands and discards rejected proposals (accept=%s)',
+  (accept) => {
+    const ref = createRef<MentionsInputHandle>()
+    const data = vi.fn(() => new Promise<typeof people>(() => {}))
+    const changes: string[][] = []
+    function Composer() {
+      const [value, setValue] = useState('!')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(e) => {
+            changes.push([e.previousValue, e.value])
+            if (accept) setValue(e.value)
+            if (e.value === '@a!') ref.current!.insertText('b')
+          }}
+        >
+          <Mention data={data} />
+        </MentionsInput>
+      )
+    }
+    render(<Composer />)
+    const input = caret(0)
+    act(() => ref.current!.insertText('@a'))
+    expect(changes).toEqual([
+      ['!', '@a!'],
+      ['@a!', '@ab!'],
+    ])
+    expect(data.mock.calls.map((call) => (call as unknown[])[0])).toEqual(['ab'])
+    expect(input.value).toBe(accept ? '@ab!' : '!')
+    expect(input.selectionStart).toBe(accept ? 3 : 0)
+    act(() => ref.current!.insertText('c'))
+    expect(changes.at(-1)).toEqual(accept ? ['@ab!', '@abc!'] : ['!', 'c!'])
+  }
+)

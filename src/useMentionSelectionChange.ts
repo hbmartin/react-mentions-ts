@@ -29,9 +29,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
   useEffect(() => {
     const input = inputElementRef.current
     if (
-      input !== null &&
-      controlSelection[0] !== null &&
-      input.ownerDocument.activeElement === input &&
+      input?.matches(':focus') === true &&
       (input.selectionStart !== controlSelection[0] || input.selectionEnd !== controlSelection[1])
     ) {
       return

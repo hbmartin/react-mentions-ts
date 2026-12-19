@@ -187,11 +187,22 @@ export const toPlain = (doc: Document, at: Stored, bias: 'start' | 'end'): Plain
 
 function boundary(view: Projection, at: Control, late: boolean): Plain {
   const { first, last } = positions(view, at)
-  if (!view.singleLine || first === last) {
+  if (first === last) {
     return last
   }
-  const point = late ? last : first
   const { occurrences } = view.doc
+  // A folded LF may belong to the *next* atom. Keep its left edge
+  // reachable. A wholly folded atom belongs before an insertion but
+  // outside a selection ending here.
+  if (!view.singleLine) {
+    const next = occurrences.at(lowerBound(occurrences, (item) => item.plain.end <= first))
+    return next?.editing === 'atomic' &&
+      next.plain.start === first &&
+      (!late || last < next.plain.end)
+      ? first
+      : last
+  }
+  const point = late ? last : first
   const mention = occurrences.at(lowerBound(occurrences, (item) => item.plain.end < point))
   if (mention?.editing === 'atomic' && mention.plain.start < point && point < mention.plain.end) {
     if (mention.plain.start >= first) {
