@@ -22,6 +22,12 @@ interface SpliceRange {
   spliceEnd: number
 }
 
+interface AppliedChange {
+  value: string
+  // The index in value right after the text the change inserted.
+  insertEnd: number
+}
+
 const normalizeSelectionPoint = (value: number | 'undefined' | undefined): number | undefined => {
   if (value === 'undefined') {
     return undefined
@@ -130,7 +136,7 @@ const applySpliceRange = <Extra extends Record<string, unknown> = Record<string,
   value: string,
   config: ReadonlyArray<MentionChildConfig<Extra>>,
   spliceRange: SpliceRange
-): { newValue: string; willRemoveMention: boolean } => {
+): { newValue: string; insertEnd: number; willRemoveMention: boolean } => {
   const { insert, spliceStart, spliceEnd } = spliceRange
   const [mappedSpliceStart, mappedSpliceEnd, controlSpliceStart, controlSpliceEnd] =
     mapPlainTextIndices<Extra>(value, config, [
@@ -140,25 +146,28 @@ const applySpliceRange = <Extra extends Record<string, unknown> = Record<string,
       { indexInPlainText: spliceEnd, inMarkupCorrection: 'NULL' },
     ])
 
+  const markupSpliceStart = ensureNumber(mappedSpliceStart, value.length)
   return {
     newValue: spliceString(
       value,
-      ensureNumber(mappedSpliceStart, value.length),
+      markupSpliceStart,
       ensureNumber(mappedSpliceEnd, value.length),
       insert
     ),
+    insertEnd: markupSpliceStart + insert.length,
     willRemoveMention: controlSpliceStart === null || controlSpliceEnd === null,
   }
 }
 
 // Applies a change from the plain text textarea to the underlying marked up value
-// guided by the textarea text selection ranges before and after the change
+// guided by the textarea text selection ranges before and after the change. Tells where the
+// text it inserted ends in the splice it applied, which can start before the change reported.
 const applyChangeToValue = <Extra extends Record<string, unknown> = Record<string, unknown>>(
   value: string,
   plainTextValue: string,
   selection: SelectionChange,
   config: ReadonlyArray<MentionChildConfig<Extra>>
-): string => {
+): AppliedChange => {
   const oldPlainTextValue = getPlainText<Extra>(value, config)
   const lengthDelta = oldPlainTextValue.length - plainTextValue.length
   let resolvedSelection = resolveSelection(
@@ -168,7 +177,10 @@ const applyChangeToValue = <Extra extends Record<string, unknown> = Record<strin
   )
 
   if (hasNoEffectiveChange(oldPlainTextValue, plainTextValue, resolvedSelection)) {
-    return value
+    const [caret] = mapPlainTextIndices<Extra>(value, config, [
+      { indexInPlainText: resolvedSelection.selectionEndAfter, inMarkupCorrection: 'END' },
+    ])
+    return { value, insertEnd: ensureNumber(caret, value.length) }
   }
 
   // Fixes an issue with replacing combined characters for complex input. Eg like accented letters on OSX
@@ -177,22 +189,23 @@ const applyChangeToValue = <Extra extends Record<string, unknown> = Record<strin
   }
 
   const initialSpliceRange = getSpliceRange(plainTextValue, resolvedSelection, lengthDelta)
-  const { newValue, willRemoveMention } = applySpliceRange(value, config, initialSpliceRange)
-
-  if (willRemoveMention) {
-    return newValue
-  }
+  const initial = applySpliceRange(value, config, initialSpliceRange)
 
   // test for auto-completion changes
-  const controlPlainTextValue = getPlainText<Extra>(newValue, config)
-  if (controlPlainTextValue === plainTextValue) {
-    return newValue
+  if (
+    initial.willRemoveMention ||
+    getPlainText<Extra>(initial.newValue, config) === plainTextValue
+  ) {
+    return { value: initial.newValue, insertEnd: initial.insertEnd }
   }
 
   // some auto-correction is going on
-  const mismatchRecoveryRange = getMismatchRecoveryRange(oldPlainTextValue, plainTextValue)
-
-  return applySpliceRange(value, config, mismatchRecoveryRange).newValue
+  const recovered = applySpliceRange(
+    value,
+    config,
+    getMismatchRecoveryRange(oldPlainTextValue, plainTextValue)
+  )
+  return { value: recovered.newValue, insertEnd: recovered.insertEnd }
 }
 
 export default applyChangeToValue

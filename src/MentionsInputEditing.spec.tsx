@@ -160,6 +160,22 @@ describe('MentionsInputEditing', () => {
     expect(result.nextSelectionStart).toBe('A\r\n\n'.length)
   })
 
+  it('puts the caret after a character an IME replaces in a mention with the caret where it was', () => {
+    // A same-length change at a collapsed caret replaces the character before it.
+    const result = applyInputChangeToMentionsValue(
+      '@[Ada](ada)@[Bob](bob)Z',
+      'Ada\u1E02obZ',
+      config,
+      4,
+      4,
+      4
+    )
+
+    expect(result.value).toBe('@[Ada](ada)\u1E02Z')
+    expect(result.shouldRestoreSelection).toBe(true)
+    expect(result.nextSelectionStart).toBe('Ada\u1E02'.length)
+  })
+
   it('puts the caret after a mention that typed text completes', () => {
     const result = applyInputChangeToMentionsValue(
       'x @[Ada](ada',

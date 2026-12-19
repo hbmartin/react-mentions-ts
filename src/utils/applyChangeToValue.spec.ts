@@ -1,7 +1,11 @@
-import applyChangeToValue from './applyChangeToValue'
+import applyChangeWithEnd from './applyChangeToValue'
 import createMarkupSerializer from './createMarkupSerializer'
 import * as getPlainTextModule from './getPlainText'
 import * as mapPlainTextIndexModule from './mapPlainTextIndex'
+
+// The new value alone, as most of these read it.
+const applyChangeToValue = (...args: Parameters<typeof applyChangeWithEnd>) =>
+  applyChangeWithEnd(...args).value
 
 describe('#applyChangeToValue', () => {
   const userMarkup = '@[__display__](user:__id__)'
@@ -471,5 +475,22 @@ describe('#applyChangeToValue', () => {
     } finally {
       mapSpy.mockRestore()
     }
+  })
+
+  it('tells where the text it inserted ends, in the splice it applied', () => {
+    const userConfig = [config[0]]
+    // A same-length change at a collapsed caret replaces the character before it, inside Bob,
+    // and the recovery splice takes Bob in whole.
+    const result = applyChangeWithEnd(
+      '@[Ada](user:ada)@[Bob](user:bob)Z',
+      'Ada\u1E02obZ',
+      { selectionStartBefore: 4, selectionEndBefore: 4, selectionEndAfter: 4 },
+      userConfig
+    )
+
+    expect(result).toEqual({
+      value: '@[Ada](user:ada)\u1E02Z',
+      insertEnd: '@[Ada](user:ada)\u1E02'.length,
+    })
   })
 })

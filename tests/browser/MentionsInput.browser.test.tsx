@@ -694,4 +694,70 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
 
     expect(values).toEqual([])
   })
+
+  it('keeps the caret after a character an IME replaces in a mention, and the mention before', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue="@[Ada](ada)@[Bob](bob)Z"
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    const control = (await focusControlAt('AdaB'.length)) as HTMLTextAreaElement
+    // Each update reports the same caret, as one replacing a character does.
+    const compose = (text: string, data: string) => {
+      setNativeValue(control, text)
+      control.setSelectionRange(4, 4)
+      dispatchComposingInput(control, data)
+    }
+    control.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }))
+    compose('Ada\u1E02obZ', '\u1E02')
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\u1E02Z')
+    await expect.poll(() => control.selectionStart).toBe('Ada\u1E02'.length)
+
+    compose('Ada\u1E04Z', '\u1E04')
+    control.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '\u1E04' }))
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\u1E04Z')
+  })
+
+  it('types a line break where the query of an inline hint ends before the caret', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue="@a!"
+        suggestionsDisplay="inline"
+        trigger={/(@([a-z]+))!$/}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    await focusControlAt('@a!'.length)
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@a!\n')
+  })
+
+  it('accepts the inline hint a deletion shows between line breaks an input hides', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'@a\nZ\n'}
+        singleLine
+        suggestionsDisplay="inline"
+        trigger={/(@([a-z]+))\n$/}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    await focusControlAt(2)
+    await userEvent.keyboard('{Delete}')
+    await expect.poll(() => values.at(-1)).toBe('@a\n\n')
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\n\n')
+  })
 })
