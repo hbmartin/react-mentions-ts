@@ -8,6 +8,7 @@ import {
 } from './document'
 import type {
   MentionIdentifier,
+  DisplayTransform,
   MentionPageCursor,
   NormalizedMentionDataPage,
   PreparedMentionChildConfig,
@@ -36,7 +37,7 @@ type Phase =
   | { status: 'ready'; next: MentionPageCursor | null }
   | { status: 'paging'; request: Request & { type: 'page' } }
   | { status: 'page-failed'; error: unknown; cursor: MentionPageCursor }
-interface Session<Extra extends Fields> {
+export interface Session<Extra extends Fields> {
   query: Query
   items: SuggestionDataItem<Extra>[]
   phase: Phase
@@ -45,10 +46,17 @@ export interface RowKey {
   kind: string
   id: string | number
 }
+export interface Row<Extra extends Fields> {
+  queryInfo: Query
+  result: SuggestionDataItem<Extra>
+  hint: InlineSuggestionDetails<Extra> | null
+}
 export type Suggestions<Extra extends Fields> = {
   context: Context<Extra>
   sessions: ReadonlyMap<string, Session<Extra>>
-  focus: RowKey | null
+  visible: Row<Extra>[]
+  // Null follows the first eligible result until the user navigates.
+  focusIndex: number | null
 } | null
 export type Action<Extra extends Fields> =
   | { type: 'observe'; context: Context<Extra>; reason: 'edit' | 'move' | 'external' }
@@ -202,6 +210,40 @@ function unique<Extra extends Fields>(items: SuggestionDataItem<Extra>[]) {
   })
 }
 
+// Materialize once per change to the sessions. Navigation reuses these rows.
+// A missing key is replaced immediately, so it cannot reclaim focus later.
+function present<Extra extends Fields>(
+  context: Context<Extra>,
+  sessions: ReadonlyMap<string, Session<Extra>>,
+  previous: Suggestions<Extra>
+): Suggestions<Extra> {
+  const visible: Row<Extra>[] = []
+  const focused =
+    previous && previous.focusIndex !== null ? previous.visible[previous.focusIndex] : undefined
+  let focusIndex: number | null = null
+  for (const { query, items } of sessions.values()) {
+    const rule = context.config[query.childIndex]
+    for (const result of items) {
+      const hint = context.inline
+        ? inlineDetails(query, result, rule.displayTransform, rule.appendSpaceOnAdd === true)
+        : null
+      if (context.inline && !hint) {
+        continue
+      }
+      if (focused?.queryInfo.kind === query.kind && focused.result.id === result.id) {
+        focusIndex = visible.length
+      }
+      visible.push({ queryInfo: query, result, hint })
+    }
+  }
+  return {
+    context,
+    sessions,
+    visible,
+    focusIndex: focusIndex ?? (focused && visible.length > 0 ? 0 : null),
+  }
+}
+
 export function transition<Extra extends Fields>(
   state: Suggestions<Extra>,
   action: Action<Extra>
@@ -267,7 +309,7 @@ export function transition<Extra extends Fields>(
       next:
         action.type === 'close' || sessions.size === 0
           ? null
-          : { context: action.context, sessions, focus: state?.focus ?? null },
+          : present(action.context, sessions, state),
       effects,
     }
   }
@@ -275,7 +317,12 @@ export function transition<Extra extends Fields>(
     return unchanged
   }
   if (action.type === 'focus') {
-    return { next: { ...state, focus: action.key }, effects }
+    const focusIndex = state.visible.findIndex(
+      (row) => row.queryInfo.kind === action.key.kind && row.result.id === action.key.id
+    )
+    return focusIndex === -1 || focusIndex === state.focusIndex
+      ? unchanged
+      : { next: { ...state, focusIndex }, effects }
   }
   const kind = action.type === 'more' ? action.kind : action.request.query.kind
   const session = state.sessions.get(kind)
@@ -313,7 +360,7 @@ export function transition<Extra extends Fields>(
     }
   }
   const sessions = new Map([...state.sessions, [kind, { query, items, phase: nextPhase }] as const])
-  return { next: { ...state, sessions }, effects }
+  return { next: present(state.context, sessions, state), effects }
 }
 
 export const getSuggestionData = <Extra extends Record<string, unknown>>(
@@ -341,10 +388,68 @@ export function currentRow<Extra extends Fields>(
   if (!state || !matches(context, state.context)) {
     return null
   }
-  const child = context.config.at(queryInfo.childIndex)
-  if (!child) {
+  const row = state.context.inline
+    ? state.visible[state.focusIndex ?? 0]
+    : state.visible.find((entry) => entry.queryInfo === queryInfo && entry.result === item)
+  return row?.queryInfo === queryInfo && row.result === item ? row.queryInfo : null
+}
+
+export interface InlineSuggestionDetails<
+  Extra extends Record<string, unknown> = Record<string, unknown>,
+> {
+  hiddenPrefix: string
+  visibleText: string
+  queryInfo: QueryInfo
+  suggestion: SuggestionDataItem<Extra>
+  announcement: string
+}
+
+export const getInlineSuggestionRemainder = (
+  displayValue: string,
+  queryInfo: QueryInfo
+): string => {
+  const query = queryInfo.query
+  if (query.length === 0) {
+    return displayValue
+  }
+
+  const normalizedDisplay = displayValue.toLocaleLowerCase()
+  const normalizedQuery = query.toLocaleLowerCase()
+
+  if (normalizedDisplay.startsWith(normalizedQuery)) {
+    return displayValue.slice(query.length)
+  }
+
+  return displayValue
+}
+
+export function inlineDetails<Extra extends Fields>(
+  queryInfo: QueryInfo,
+  result: SuggestionDataItem<Extra>,
+  transform: DisplayTransform,
+  appendSpaceOnAdd: boolean
+): InlineSuggestionDetails<Extra> | null {
+  const { id, display } = getSuggestionData(result)
+  let displayValue = transform(id, display)
+
+  if (appendSpaceOnAdd) {
+    displayValue += ' '
+  }
+
+  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo)
+  if (!visibleText) {
     return null
   }
-  const session = state.sessions.get(child.definition?.kind ?? String(child.trigger))
-  return session?.query === queryInfo && session.items.includes(item) ? session.query : null
+
+  const hiddenPrefixLength = displayValue.length - visibleText.length
+  const hiddenPrefix = hiddenPrefixLength > 0 ? displayValue.slice(0, hiddenPrefixLength) : ''
+  const announcement = displayValue.trimEnd()
+
+  return {
+    hiddenPrefix,
+    visibleText,
+    queryInfo,
+    suggestion: result,
+    announcement: announcement.length > 0 ? announcement : displayValue,
+  }
 }

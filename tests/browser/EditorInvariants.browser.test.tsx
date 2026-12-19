@@ -84,8 +84,7 @@ it('preserves an atomic mention when typing at its visible left edge across a fo
   })
 })
 
-// Stage 7
-it.fails('allows Tab out after accepting the exact plain-text name', async () => {
+it('allows Tab out after accepting the exact plain-text name', async () => {
   const definition = { kind: 'handle', serializer: createPlainTextSerializer('@') }
   const changes: string[] = []
   await renderBrowser(
@@ -109,8 +108,7 @@ it.fails('allows Tab out after accepting the exact plain-text name', async () =>
   }).toEqual({ focused: false, open: 'false', changes: [] })
 })
 
-// Stage 7
-it.fails('suspends queries during a paste between compositionstart and compositionend', async () => {
+it('suspends queries during a paste between compositionstart and compositionend', async () => {
   const calls: string[] = []
   await renderBrowser(
     <MentionsInput>
@@ -163,8 +161,7 @@ it('observes only the actual focused caret after external replacements', async (
   })
 })
 
-// Stage 7
-it.fails('never points aria-controls at a missing element in a status-only overlay', async () => {
+it('never points aria-controls at a missing element in a status-only overlay', async () => {
   await renderBrowser(
     <MentionsInput defaultValue="@zz">
       <Mention data={[]} />
@@ -175,8 +172,7 @@ it.fails('never points aria-controls at a missing element in a status-only overl
   expect(id === null || document.getElementById(id) !== null).toBe(true)
 })
 
-// Stage 7
-it.fails('keeps focus on the fallback item if a missing item later returns', async () => {
+it('keeps focus on the fallback item if a missing item later returns', async () => {
   const data = (q: string) => (q === 'ab' ? people.slice(0, 1) : people)
   await renderBrowser(
     <MentionsInput defaultValue="@a">
@@ -195,8 +191,7 @@ it.fails('keeps focus on the fallback item if a missing item later returns', asy
   expect(trace).toEqual(['Abe', 'Ada', 'Ada'])
 })
 
-// Stage 7
-it.fails('does not treat an old pointer gesture as a fresh pick after a query changes', async () => {
+it('does not treat an old pointer gesture as a fresh pick after a query changes', async () => {
   const ref = createRef<MentionsInputHandle>()
   const changes: string[] = []
   const data = (q: string) => (q === 'a' ? people : new Promise<typeof people>(() => {}))

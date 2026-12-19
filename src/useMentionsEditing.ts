@@ -24,12 +24,12 @@ import {
   buildMentionsClipboardHtml,
   extractMentionsMarkupFromHtml,
 } from './utils/mentionsClipboard'
-import { useMentionsComposition } from './useMentionsComposition'
-import type { NativeInputEvent } from './useMentionsComposition'
+import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
+  composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
   nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
@@ -103,10 +103,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const suggestionsMouseDownRef = useRef(false)
   // Suppress the native select echo until the text or caret changes.
   const dismissedRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
-  const composition = useMentionsComposition({
-    stateRef: args.stateRef,
-    inputElementRef: args.inputElementRef,
-  })
+  const { composition } = args
 
   const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
     const { inputElementRef, props, projection, getCurrentConfig } = argsRef.current
@@ -149,6 +146,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return false
       }
       if (result.type === 'unchanged') {
+        if (result.queries === 'close') {
+          dismiss()
+          return true
+        }
         return false
       }
       const { doc, view, selection: range, cause, queries } = result
@@ -373,11 +374,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return false
       }
       const result = argsRef.current.acceptRow(queryInfo, suggestion, before.selection.end)
-      if (result.type === 'rejected' && result.reason === 'stale') {
-        return false
-      }
-      commit(before, result)
-      return true
+      return commit(before, result)
     }
   )
 

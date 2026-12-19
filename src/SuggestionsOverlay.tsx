@@ -18,6 +18,7 @@ import { collectMentionElements } from './utils/readConfigFromChildren'
 
 interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly id?: string
+  readonly rows?: FlattenedSuggestion<Extra>[]
   readonly suggestions?: SuggestionsMap<Extra>
   readonly a11ySuggestionsListLabel?: string
   readonly focusIndex: number
@@ -91,6 +92,7 @@ const statusStyles = cva('px-4 py-2.5 text-left text-sm leading-relaxed', {
 
 function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
+  rows,
   suggestions = {},
   a11ySuggestionsListLabel,
   focusIndex,
@@ -240,8 +242,8 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   )
 
   const flattenedSuggestions = useMemo<FlattenedSuggestion<Extra>[]>(() => {
-    return flattenSuggestions(mentionChildren, suggestions)
-  }, [mentionChildren, suggestions])
+    return rows ?? flattenSuggestions(mentionChildren, suggestions)
+  }, [rows, mentionChildren, suggestions])
 
   const handleListMouseDown = useEventCallback<React.MouseEventHandler<HTMLUListElement>>(
     (event) => {

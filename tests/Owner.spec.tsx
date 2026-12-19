@@ -256,3 +256,28 @@ it.each([true, false])(
     expect(changes.at(-1)).toEqual(accept ? ['@ab!', '@abc!'] : ['!', 'c!'])
   }
 )
+
+it.each(['loading', 'empty', 'error'])(
+  'exposes only mounted ARIA targets during %s',
+  async (phase) => {
+    const data =
+      phase === 'loading'
+        ? () => new Promise<typeof people>(() => {})
+        : phase === 'empty'
+          ? []
+          : () => Promise.reject(new Error('offline'))
+    render(
+      <MentionsInput defaultValue="@a">
+        <Mention data={data} />
+      </MentionsInput>
+    )
+    const input = caret(2)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(input.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(input.hasAttribute('aria-controls')).toBe(false)
+    expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  }
+)

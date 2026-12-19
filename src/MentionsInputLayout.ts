@@ -42,7 +42,7 @@ export interface ViewSyncCommit<Extra extends Record<string, unknown> = Record<s
   suggestionsPortalHost: Element | Document | null | undefined
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
-  suggestionsLayoutKey: string | null
+  suggestionsLayoutKey: object | string | null
   selectionStart: number | null
   selectionEnd: number | null
   generatedId: string | null

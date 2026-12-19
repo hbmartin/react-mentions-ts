@@ -123,7 +123,8 @@ const buildComboboxAriaProps = ({
     'aria-autocomplete': isInlineAutocomplete ? 'inline' : 'list',
     'aria-expanded': getAriaExpanded(isInlineAutocomplete, isSuggestionsOpened),
     'aria-haspopup': isInlineAutocomplete ? undefined : 'listbox',
-    'aria-controls': isOverlayOpen && hasOverlayId ? suggestionsOverlayId : undefined,
+    'aria-controls':
+      isOverlayOpen && hasOverlayId && focusIndex >= 0 ? suggestionsOverlayId : undefined,
     'aria-activedescendant':
       isOverlayOpen && hasOverlayId && focusIndex >= 0
         ? getSuggestionHtmlId(suggestionsOverlayId, focusIndex)
