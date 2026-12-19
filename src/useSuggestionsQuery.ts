@@ -408,9 +408,25 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
     }
   )
 
+  // The queries read at the first of `carets` where any reads: places in the plain text the
+  // control shows as one caret.
+  const readActiveQueries = (
+    plainTextValue: string,
+    carets: number | readonly number[],
+    value?: string
+  ): ActiveSuggestionQuery<Extra>[] => {
+    for (const caret of [carets].flat()) {
+      const activeQueries = getActiveSuggestionQueries(plainTextValue, caret, value)
+      if (activeQueries.length > 0) {
+        return activeQueries
+      }
+    }
+    return []
+  }
+
   const updateMentionsQueries = useEventCallback(
-    (plainTextValue: string, caretPosition: number, value?: string): void => {
-      const activeQueries = getActiveSuggestionQueries(plainTextValue, caretPosition, value)
+    (plainTextValue: string, carets: number | readonly number[], value?: string): void => {
+      const activeQueries = readActiveQueries(plainTextValue, carets, value)
       const queryId = queryIdRef.current + 1
       queryIdRef.current = queryId
       clearPendingSuggestionRequests()
@@ -529,10 +545,11 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
       : null
   )
 
-  // The caret is the control's, as the state holds it; `toControlOffset` puts the query's end,
-  // in the plain text's offsets, in the control, where both name one place.
+  // The hint applies while the caret is collapsed and still reads its query: the same range
+  // and text, read now at `carets` in `plainTextValue`. A value changed since, also only in
+  // line breaks the control doesn't show, may read another range there.
   const canApplyInlineSuggestion = useEventCallback(
-    (toControlOffset: (plainTextOffset: number) => number): boolean => {
+    (plainTextValue: string, carets: readonly number[]): boolean => {
       if (!argsRef.current.isInlineAutocomplete) {
         return false
       }
@@ -547,7 +564,15 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
         return false
       }
 
-      return selectionEnd === toControlOffset(inlineSuggestion.queryInfo.querySequenceEnd)
+      const { queryInfo } = inlineSuggestion
+      const current = readActiveQueries(plainTextValue, carets).find(
+        (activeQuery) => activeQuery.childIndex === queryInfo.childIndex
+      )?.queryInfo
+      return (
+        current?.querySequenceStart === queryInfo.querySequenceStart &&
+        current.querySequenceEnd === queryInfo.querySequenceEnd &&
+        current.query === queryInfo.query
+      )
     }
   )
 

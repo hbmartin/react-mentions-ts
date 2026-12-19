@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
 import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src'
@@ -473,6 +474,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     displayTransform,
     inputRef,
     trigger = '@',
+    setValueRef,
   }: {
     readonly initialValue: string
     readonly onValue: (value: string) => void
@@ -481,8 +483,13 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     readonly displayTransform?: (id: string, display: string) => string
     readonly inputRef?: React.Ref<MentionsInputHandle>
     readonly trigger?: string | RegExp
+    // Set to change the value as a parent would.
+    readonly setValueRef?: { current: ((value: string) => void) | null }
   }) {
     const [value, setValue] = useState(initialValue)
+    if (setValueRef !== undefined) {
+      setValueRef.current = setValue
+    }
     return (
       <MentionsInput
         ref={inputRef}
@@ -591,7 +598,28 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
 
     await expect.poll(() => values.at(-1)).toBe('Hi \n end')
     await expect.poll(() => control.value).toBe('Hi \n end')
+    await expect.poll(() => control.selectionStart).toBe('Hi \n'.length)
   })
+
+  it.each(['Bob', 'Bobby'])(
+    'puts the caret after a line break typed in a mention %s that follows a lone \\r',
+    async (display) => {
+      const values: string[] = []
+      await renderBrowser(
+        <ValueFixture
+          initialValue={`A\r@[${display}](bob) suffix`}
+          onValue={(value) => values.push(value)}
+        />
+      )
+
+      const control = await focusControlAt('A\nB'.length)
+      await userEvent.keyboard('{Enter}')
+
+      await expect.poll(() => values.at(-1)).toBe('A\r\n\n suffix')
+      await expect.poll(() => control.value).toBe('A\n\n suffix')
+      await expect.poll(() => control.selectionStart).toBe('A\n\n'.length)
+    }
+  )
 
   // Reads a query only before a line break or at the end, as an input drops both.
   const beforeLineBreak = /(@([a-z]+))(?=\n|$)/
@@ -641,5 +669,29 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
 
     const atEnd = await hintLeft('@a')
     expect(Math.abs((await hintLeft('@a\n')) - atEnd)).toBeLessThan(1)
+  })
+
+  it('rejects an inline hint whose query the value no longer reads at the caret', async () => {
+    const values: string[] = []
+    const setValueRef: { current: ((value: string) => void) | null } = { current: null }
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'\n@a'}
+        singleLine
+        suggestionsDisplay="inline"
+        setValueRef={setValueRef}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    const control = await focusControlAt(2)
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    flushSync(() => {
+      setValueRef.current?.('@a\n\n')
+    })
+    expect(control.value).toBe('@a')
+    await userEvent.keyboard('{Enter}')
+
+    expect(values).toEqual([])
   })
 })

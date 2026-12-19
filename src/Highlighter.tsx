@@ -36,7 +36,10 @@ interface HighlighterProps<Extra extends Record<string, unknown> = Record<string
   readonly children: React.ReactNode
   readonly mentionChildren?: React.ReactElement<MentionComponentProps<Extra>>[]
   readonly config?: MentionChildConfig<Extra>[]
+  /** Lays the text out on one line. */
   readonly singleLine: boolean
+  /** Whether the control drops line breaks, as an input does; by default, as `singleLine`. */
+  readonly controlDropsLineBreaks?: boolean
   readonly className?: string
   readonly substringClassName?: string
   readonly caretClassName?: string
@@ -293,6 +296,9 @@ const buildHighlighterSegments = <Extra extends Record<string, unknown>>(
   })
 }
 
+const getSelectionKey = (segment: MentionHighlighterSegment): string =>
+  `${segment.mentionChildIndex.toString()}:${segment.plainTextIndex.toString()}`
+
 const toTextSegment = (segment: MentionHighlighterSegment): TextHighlighterSegment => ({
   type: 'text',
   key: segment.key,
@@ -302,18 +308,28 @@ const toTextSegment = (segment: MentionHighlighterSegment): TextHighlighterSegme
 })
 
 /**
- * Where the caret is drawn, at `offset` in what segment `at` shows: in the first text segment
- * that shows it, or inside a mention stored as shown, which is then drawn as text; at the end
- * of the text before any other mention it is inside; after the segments, past a mention
- * ending them.
+ * Where the caret is drawn, at `offset` in what segment `at` shows: inside a mention stored as
+ * shown that the selection is inside, or that shows it inside, which is then drawn as text; in
+ * the first text segment that shows it; at the end of the text before any other mention it is
+ * inside; after the segments, past a mention ending them.
  */
 const findCaret = (
   segments: ReadonlyArray<HighlighterSegment>,
   selectionStart: number | null,
-  selectionEnd: number | null
+  selectionEnd: number | null,
+  isInside: (segment: MentionHighlighterSegment) => boolean
 ): { readonly at: number; readonly offset: number } | null => {
   if (selectionStart !== selectionEnd || !isNumber(selectionStart)) {
     return null
+  }
+
+  // The selection reads the plain text, where a line break the control drops at the caret
+  // may put it inside such a mention while the control shows it at an edge.
+  for (const [at, segment] of segments.entries()) {
+    if (segment.type === 'mention' && segment.storedAsShown && isInside(segment)) {
+      const offset = Math.max(0, selectionStart - segment.shownIndex)
+      return { at, offset: Math.min(offset, segment.display.length) }
+    }
   }
 
   for (const [at, segment] of segments.entries()) {
@@ -346,6 +362,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
   mentionChildren: mentionChildrenProp,
   config: configProp,
   singleLine,
+  controlDropsLineBreaks = singleLine,
   className,
   substringClassName,
   caretClassName,
@@ -361,15 +378,20 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     [configProp, mentionChildren]
   )
   const segments = useMemo(
-    () => buildHighlighterSegments(value, config, singleLine),
-    [config, singleLine, value]
+    () => buildHighlighterSegments(value, config, controlDropsLineBreaks),
+    [config, controlDropsLineBreaks, value]
   )
 
   const rootClassName = cn(className)
   const substringClass = cn(substringClassName)
   const caretClass = cn(caretClassName)
   const selectionMap = mentionSelectionMap ?? {}
-  const caret = findCaret(segments, selectionStart, selectionEnd)
+  const caret = findCaret(
+    segments,
+    selectionStart,
+    selectionEnd,
+    (segment) => selectionMap[getSelectionKey(segment)] === 'inside'
+  )
 
   const resultComponents: React.ReactNode[] = segments.map((parsedSegment, at) => {
     const caretOffset = caret?.at === at ? caret.offset : null
@@ -381,7 +403,6 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
         : parsedSegment
 
     if (segment.type === 'mention') {
-      const selectionKey = `${segment.mentionChildIndex.toString()}:${segment.plainTextIndex.toString()}`
       const child = mentionChildren[
         segment.mentionChildIndex
       ] as React.ReactElement<HighlighterMentionCloneProps>
@@ -392,7 +413,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
           display={segment.display}
           id={segment.id}
           key={segment.key}
-          selectionState={selectionMap[selectionKey]}
+          selectionState={selectionMap[getSelectionKey(segment)]}
         />
       )
     }

@@ -5,7 +5,11 @@ import { createPortal } from 'react-dom'
 import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
-import { findStoredAsShownMentionAround, toPlainTextSelection } from './MentionsInputDerived'
+import {
+  findStoredAsShownMentionAround,
+  getQueryCarets,
+  toPlainTextSelection,
+} from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -29,7 +33,7 @@ import type {
   MentionsInputProps,
 } from './types'
 import { cn, countSuggestions, isNumber } from './utils'
-import { isSingleLineControl, toControlOffset } from './utils/controlText'
+import { isSingleLineControl } from './utils/controlText'
 import { useEventCallback } from './utils/useEventCallback'
 
 const KEY = {
@@ -106,6 +110,9 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
   const inputElementRef = useRef<InputElement | null>(null)
+  // Whether the mounted control is an input, which drops line breaks, rather than a
+  // textarea; a custom `inputComponent` may render either, whatever `singleLine` says.
+  const [singleLineControl, setSingleLineControl] = useState(singleLine)
 
   // The state holds the selection as the control does, and the highlighter draws the text
   // so; the mentions and the queries count the plain text's own offsets, which differ where
@@ -114,7 +121,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     currentSnapshot,
     state.selectionStart,
     state.selectionEnd,
-    isSingleLineControl(inputElementRef.current)
+    singleLineControl
   )
 
   // Inside a mention stored as shown (`@al|ice`) an inline hint would be drawn over the rest
@@ -195,6 +202,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({
     props,
+    singleLine: singleLineControl,
     controlSelection: [state.selectionStart, state.selectionEnd],
     selectionStart,
     selectionEnd,
@@ -202,6 +210,28 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     currentSnapshot,
     getCurrentSnapshot,
   })
+
+  // The control's ref, which also reads what kind of control mounted.
+  const setInputRef = useEventCallback((element: InputElement | null): void => {
+    caretLayout.setInputRef(element)
+    if (element !== null) {
+      setSingleLineControl(isSingleLineControl(element))
+    }
+  })
+
+  // An inline hint applies at the caret the state holds, read where its query reads; one that
+  // holds no caret applies nowhere.
+  const canApplyInlineSuggestion = (): boolean => {
+    const snapshot = getCurrentSnapshot()
+    return suggestionsQuery.canApplyInlineSuggestion(
+      snapshot.plainText,
+      getQueryCarets(
+        snapshot,
+        stateRef.current.selectionStart ?? 0,
+        isSingleLineControl(inputElementRef.current)
+      )
+    )
+  }
 
   const selectFocused = useEventCallback((): void => {
     const entry = suggestionsQuery.getFocusedSuggestionEntry()
@@ -235,16 +265,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         case KEY.RETURN:
         case KEY.TAB:
         case KEY.RIGHT: {
-          if (
-            (event.key === KEY.TAB && event.shiftKey) ||
-            !suggestionsQuery.canApplyInlineSuggestion((offset) =>
-              toControlOffset(
-                getCurrentSnapshot().plainText,
-                offset,
-                isSingleLineControl(inputElementRef.current)
-              )
-            )
-          ) {
+          if ((event.key === KEY.TAB && event.shiftKey) || !canApplyInlineSuggestion()) {
             break
           }
           event.preventDefault()
@@ -331,13 +352,13 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
     if (CustomInput === undefined) {
       return singleLine ? (
-        <input type="text" ref={caretLayout.setInputRef} {...inputProps} />
+        <input type="text" ref={setInputRef} {...inputProps} />
       ) : (
-        <textarea ref={caretLayout.setInputRef} {...inputProps} />
+        <textarea ref={setInputRef} {...inputProps} />
       )
     }
 
-    return <CustomInput ref={caretLayout.setInputRef} {...inputProps} />
+    return <CustomInput ref={setInputRef} {...inputProps} />
   }
 
   const renderSuggestionsOverlay = (): ReactNode | null => {
@@ -438,6 +459,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       config={config}
       value={props.value}
       singleLine={singleLine}
+      controlDropsLineBreaks={singleLineControl}
       selectionStart={state.selectionStart}
       selectionEnd={state.selectionEnd}
       recomputeVersion={state.highlighterRecomputeVersion}

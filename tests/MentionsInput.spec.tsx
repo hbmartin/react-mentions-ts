@@ -23,6 +23,7 @@ import { useMentionsEditing } from '../src/useMentionsEditing'
 import { useMentionsInputState } from '../src/MentionsInputState'
 import { useSuggestionsQuery } from '../src/useSuggestionsQuery'
 import type {
+  InputComponentProps,
   InputElement,
   MentionsInputChangeEvent,
   MentionsInputHandle,
@@ -55,6 +56,14 @@ const createColonSerializer = (): MentionSerializer => ({
     return matches
   },
 })
+
+// Custom controls whose kind differs from what `singleLine` renders.
+const CustomInputControl = React.forwardRef<HTMLInputElement, InputComponentProps>((props, ref) => (
+  <input ref={ref} {...props} />
+))
+const CustomTextareaControl = React.forwardRef<HTMLTextAreaElement, InputComponentProps>(
+  (props, ref) => <textarea ref={ref} {...props} />
+)
 
 const getLastMentionsChange = (mock: Mock): MentionsInputChangeEvent => {
   const calls = mock.mock.calls
@@ -122,7 +131,9 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     // The harness holds no line breaks the control holds otherwise, so the plain text's
     // offsets are the control's as they are.
     const canApplyInlineSuggestion = (): boolean =>
-      suggestionsQuery.canApplyInlineSuggestion((offset) => offset)
+      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot().plainText, [
+        stateRef.current.selectionStart ?? 0,
+      ])
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
@@ -1843,8 +1854,34 @@ describe('MentionsInput', () => {
       expect(getLastMentionsChange(onMentionsChange).value).toBe('Hi \n end')
       await waitFor(() => {
         expect(control.value).toBe('Hi \n end')
+        expect(control.selectionStart).toBe('Hi \n'.length)
       })
     })
+
+    it.each(['Bob', 'Bobby'])(
+      'puts the caret after a line break typed in a mention %s that follows a lone \\r',
+      async (display) => {
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput
+            initialValue={`A\r@[${display}](bob) suffix`}
+            onMentionsChange={onMentionsChange}
+          >
+            <Mention trigger="@" data={[]} />
+          </PickInput>
+        )
+        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+        selectIn(control, 'A\nB'.length)
+        typeAt(control, 'A\nB'.length, `A\nB\n${display.slice(1)} suffix`, 'A\nB\n'.length)
+
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('A\r\n\n suffix')
+        await waitFor(() => {
+          expect(control.value).toBe('A\n\n suffix')
+          expect(control.selectionStart).toBe('A\n\n'.length)
+        })
+      }
+    )
 
     // An inline input whose value the test can change as a parent would.
     function ControlledInline({
@@ -1996,6 +2033,145 @@ describe('MentionsInput', () => {
 
       expect(control.selectionStart).toBe('A\nB'.length)
       expect(onMentionSelectionChange).not.toHaveBeenCalled()
+    })
+
+    it('rejects an inline hint whose query the value no longer reads at the caret', async () => {
+      const onMentionsChange = vi.fn()
+      const valueRef: { current: ((value: string) => void) | null } = { current: null }
+      render(
+        <ControlledInline
+          initialValue={'\n@a'}
+          onMentionsChange={onMentionsChange}
+          valueRef={valueRef}
+        />
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+      selectIn(control, 2)
+      await waitFor(() => {
+        expect(screen.getByText('da')).toBeInTheDocument()
+      })
+      // The input shows `@a` with the caret after it still, but the query read `[1, 3)`.
+      act(() => {
+        valueRef.current?.('@a\n\n')
+      })
+      expect(control.value).toBe('@a')
+      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
+
+      expect(onMentionsChange).not.toHaveBeenCalled()
+    })
+
+    it('queries after the line breaks an input dropped where a trigger needs them', async () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <PickInput initialValue={'@a\n'} onMentionsChange={onMentionsChange} singleLine>
+          <Mention trigger={/(@([a-z]+))\n$/} data={[{ id: 'ada', display: 'Ada' }]} />
+        </PickInput>
+      )
+
+      await pickFirstAt(2)
+
+      await waitFor(() => {
+        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+      })
+    })
+
+    it.each([
+      ['input without singleLine', CustomInputControl, false, '\nabc', 2, 'ab'],
+      ['textarea with singleLine', CustomTextareaControl, true, 'X\r\nYZ', 3, 'X\nY'],
+    ] as const)(
+      'draws the line breaks a custom %s holds',
+      async (_name, inputComponent, singleLine, value, caret, beforeCaret) => {
+        const { container } = render(
+          <MentionsInput value={value} singleLine={singleLine} inputComponent={inputComponent}>
+            <Mention trigger="@" data={[]} />
+          </MentionsInput>
+        )
+        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+
+        selectIn(control, caret)
+
+        await waitFor(() => {
+          const marker = container.querySelector('[data-mentions-caret]')
+          expect(marker?.previousElementSibling?.textContent).toBe(beforeCaret)
+        })
+      }
+    )
+
+    it('reports a mention the selection meets once the control drops line breaks', async () => {
+      const onMentionSelectionChange = vi.fn()
+      const renderWith = (singleLine: boolean) => (
+        <MentionsInput
+          value={'A\n@[Ada](ada)Z'}
+          singleLine={singleLine}
+          onMentionSelectionChange={onMentionSelectionChange}
+        >
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      const { rerender } = render(renderWith(false))
+
+      selectIn(screen.getByRole<HTMLTextAreaElement>('combobox'), 1)
+      await waitFor(() => {
+        expect(onMentionSelectionChange).toHaveBeenCalled()
+      })
+      expect(onMentionSelectionChange.mock.lastCall?.[0]).toEqual([])
+
+      // The input shows `AAdaZ`: offset 1 is where Ada starts.
+      rerender(renderWith(true))
+      selectIn(screen.getByRole<HTMLTextAreaElement>('combobox'), 1)
+
+      await waitFor(() => {
+        expect(onMentionSelectionChange.mock.lastCall?.[0]).toMatchObject([
+          { id: 'ada', selection: 'boundary' },
+        ])
+      })
+    })
+
+    it('draws a mention stored as shown as text while the selection is inside it', async () => {
+      // Stores `\n@alice` as shown: the input drops the line break, and the caret before
+      // `@alice` reads after it, inside the mention.
+      const withLineBreak: MentionSerializer = {
+        id: 'line-break-handle',
+        insert: ({ id }) => `\n@${String(id)}`,
+        findAll: (value) =>
+          [...value.matchAll(/\n@(\w+)/g)].map((match) => ({
+            markup: match[0],
+            index: match.index,
+            id: match[1],
+            display: null,
+          })),
+      }
+      const onMentionSelectionChange = vi.fn()
+      const { container } = render(
+        <MentionsInput
+          value={'\n@alice'}
+          singleLine
+          onMentionSelectionChange={onMentionSelectionChange}
+        >
+          <Mention
+            trigger="@"
+            data={[]}
+            markup={withLineBreak}
+            displayTransform={(id) => `\n@${id}`}
+          />
+        </MentionsInput>
+      )
+      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
+      expect(control.value).toBe('@alice')
+
+      selectIn(control, 0)
+
+      await waitFor(() => {
+        expect(onMentionSelectionChange.mock.lastCall?.[0]).toMatchObject([
+          { id: 'alice', selection: 'inside' },
+        ])
+      })
+      const highlighter = container.querySelector('[data-slot="highlighter"]')
+      expect(highlighter?.querySelector('[data-slot="mention"]')).toBeNull()
+      expect(
+        highlighter?.querySelector('[data-mentions-caret]')?.nextElementSibling?.textContent
+      ).toBe('@alice')
     })
 
     it('parses the inserted text alone only when the new value reads another id', async () => {
