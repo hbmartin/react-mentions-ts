@@ -139,6 +139,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     getMentionChildren,
     getCurrentConfig,
     isInlineAutocomplete,
+    isSingleLineControl: () => isSingleLineControl(inputElementRef.current),
   })
   const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
   const suggestionsLayoutKey = isInlineAutocomplete
@@ -249,10 +250,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         case KEY.RIGHT: {
           if (
             (event.key === KEY.TAB && event.shiftKey) ||
-            !suggestionsQuery.canApplyInlineSuggestion(
-              getCurrentSnapshot().plainText,
-              isSingleLineControl(inputElementRef.current)
-            )
+            !suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot())
           ) {
             break
           }

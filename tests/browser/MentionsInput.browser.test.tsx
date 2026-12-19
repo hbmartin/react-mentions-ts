@@ -734,10 +734,81 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     )
 
     await focusControlAt('@a!'.length)
-    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
     await userEvent.keyboard('{Enter}')
 
     await expect.poll(() => values.at(-1)).toBe('@a!\n')
+    expect(page.getByText('da', { exact: true }).query()).toBeNull()
+  })
+
+  it('accepts a hint an edit read where its range takes in the line breaks an input hides', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'@a\n\nZ'}
+        singleLine
+        suggestionsDisplay="inline"
+        trigger={/(@([a-z]+)\n+)$/}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    await focusControlAt(2)
+    await userEvent.keyboard('{Delete}')
+    await expect.poll(() => values.at(-1)).toBe('@a\n\n')
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)')
+  })
+
+  it('accepts the inline hint of a trigger that matches between line breaks an input hides', async () => {
+    const values: string[] = []
+    await renderBrowser(
+      <ValueFixture
+        initialValue={'@a\n\nZ'}
+        singleLine
+        suggestionsDisplay="inline"
+        trigger={/(@([a-z]+))\n$/}
+        onValue={(value) => values.push(value)}
+      />
+    )
+
+    await focusControlAt(2)
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\n\nZ')
+  })
+
+  it('accepts an inline hint in a form once a new value drops a line break before it', async () => {
+    const values: string[] = []
+    const setValueRef: { current: ((value: string) => void) | null } = { current: null }
+    const onSubmit = vi.fn((event: React.FormEvent) => {
+      event.preventDefault()
+    })
+    await renderBrowser(
+      <form onSubmit={onSubmit}>
+        <ValueFixture
+          initialValue={'@a\n\nZ'}
+          singleLine
+          suggestionsDisplay="inline"
+          trigger={/(@([a-z]+))\n+$/}
+          setValueRef={setValueRef}
+          onValue={(value) => values.push(value)}
+        />
+      </form>
+    )
+
+    // The input shows `@aZ` with the caret after `@a` before and after the new value.
+    await focusControlAt(2)
+    await expect.element(page.getByText('da', { exact: true })).toBeVisible()
+    flushSync(() => {
+      setValueRef.current?.('@a\nZ')
+    })
+    await userEvent.keyboard('{Enter}')
+
+    await expect.poll(() => values.at(-1)).toBe('@[Ada](ada)\nZ')
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('accepts the inline hint a deletion shows between line breaks an input hides', async () => {

@@ -7,6 +7,7 @@ import * as mentionsInputDerived from '../src/MentionsInputDerived'
 import * as mentionsInputEditing from '../src/MentionsInputEditing'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as utils from '../src/utils'
+import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 import { createRenderCounter, emitPerformanceMetric } from './performance'
 import type { MentionsInputChangeHandler } from '../src/types'
 
@@ -511,27 +512,50 @@ describe('MentionsInput performance', () => {
     expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(12)
   })
 
-  it('reports query reads across a run of line breaks an input hides', () => {
-    const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
+  it('reports query reads across a run of line breaks an input hides', async () => {
+    const mapPlainTextIndicesSpy = vi.spyOn(utils, 'mapPlainTextIndices')
+    const getEndOfLastMentionSpy = vi.spyOn(utils, 'getEndOfLastMention')
 
-    render(
-      <MentionsInput value={`@a${'\n'.repeat(200)}Z`} singleLine>
-        <Mention trigger="@" data={[]} />
-        <Mention trigger={/(@([a-z]+))\n$/} data={[]} markup="#[__display__](__id__)" />
-      </MentionsInput>
-    )
+    // A caret before `count` line breaks the input hides, after a mention: an ordinary `@`
+    // trigger, and one that reads up to a line break, which matches between two of them.
+    const readRun = async (count: number) => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)')
+      const findAllSpy = vi.spyOn(serializer, 'findAll')
+      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
+      const { unmount } = render(
+        <MentionsInput value={`@[Bob](bob) @a\n${'\n'.repeat(count)}Z`} singleLine>
+          <Mention trigger="@" markup={serializer} data={[]} />
+          <Mention trigger={/(@([a-z]+))\n$/} data={provider} markup="#[__display__](__id__)" />
+        </MentionsInput>
+      )
 
-    const combobox = screen.getByRole<HTMLInputElement>('combobox')
-    fireEvent.focus(combobox)
-    mapPlainTextIndexSpy.mockClear()
-    combobox.setSelectionRange(2, 2)
-    fireEvent.select(combobox)
+      const combobox = screen.getByRole<HTMLInputElement>('combobox')
+      fireEvent.focus(combobox)
+      findAllSpy.mockClear()
+      mapPlainTextIndicesSpy.mockClear()
+      getEndOfLastMentionSpy.mockClear()
+      combobox.setSelectionRange('Bob @a'.length, 'Bob @a'.length)
+      fireEvent.select(combobox)
 
-    // The input shows the whole run at one caret; queries read at its two ends.
-    const metrics = { mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length }
+      const counts = {
+        serializerFindAllCalls: findAllSpy.mock.calls.length,
+        mapPlainTextIndicesCalls: mapPlainTextIndicesSpy.mock.calls.length,
+        getEndOfLastMentionCalls: getEndOfLastMentionSpy.mock.calls.length,
+      }
+      await waitFor(() => {
+        expect(provider).toHaveBeenCalledWith('a', expect.anything())
+      })
+      unmount()
+      return counts
+    }
+
+    const short = await readRun(20)
+    const metrics = await readRun(200)
     emitPerformanceMetric('hidden-line-break-run-query', metrics)
 
-    expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(4)
+    // The value is read once for every place the run shows at the caret.
+    expect(metrics).toEqual(short)
+    expect(metrics.serializerFindAllCalls).toBeLessThanOrEqual(4)
   })
 
   it('reports multiple-trigger query routing counts', async () => {
