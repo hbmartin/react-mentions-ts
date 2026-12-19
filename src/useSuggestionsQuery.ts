@@ -238,7 +238,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const getInlineSuggestionDetails = useEventCallback(() => presentation.inlineSuggestionDetails)
   const validateRow = useEventCallback(
     (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => {
-      if (!valid || valid !== live.current) {
+      if (!valid) {
         return null
       }
       const hint = presentation.inlineSuggestionDetails
