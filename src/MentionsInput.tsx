@@ -133,7 +133,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       findStoredAsShownMentionAround(currentSnapshot, selectionStart) !== undefined
     )
 
-  const { propose, rejected } = useOwnerBinding(projection, inputElementRef, setState)
+  const { propose, rejected } = useOwnerBinding(projection, inputElementRef, state, setState)
   const suggestionsQuery = useSuggestionsQuery<Extra>({
     rejected,
     props,
@@ -176,7 +176,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     setState,
     inputElementRef: caretLayout.inputElementRef,
     getCurrentConfig,
-    validateRow: suggestionsQuery.validateRow,
+    acceptRow: suggestionsQuery.acceptRow,
     cacheSnapshot,
     updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
     clearSuggestions: suggestionsQuery.clearSuggestions,

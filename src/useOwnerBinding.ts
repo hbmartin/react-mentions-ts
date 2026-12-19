@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { Projection } from './engine/document'
 import { reconcile, type Pending, type Proposal } from './engine/adapter'
-import type { InputElement } from './types'
+import type { InputElement, MentionsInputState } from './types'
 import type { SetMentionsInputState } from './MentionsInputState'
 import { useEventCallback } from './utils/useEventCallback'
 
 export function useOwnerBinding<Extra extends Record<string, unknown>>(
   projection: Projection,
   inputRef: RefObject<InputElement | null>,
+  state: Pick<MentionsInputState<Extra>, 'selectionStart' | 'selectionEnd'>,
   setState: SetMentionsInputState<Extra>
 ) {
   const previous = useRef<Projection | null>(null)
@@ -28,7 +29,12 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
     if (!input || decision === 'reuse') {
       return
     }
-    if (decision === 'echo' && observed?.target === input) {
+    if (
+      decision === 'echo' &&
+      observed?.target === input &&
+      observed.change.selection.start === state.selectionStart &&
+      observed.change.selection.end === state.selectionEnd
+    ) {
       const { selection, restoreSelection } = observed.change
       if (
         restoreSelection &&

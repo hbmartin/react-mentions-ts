@@ -1,4 +1,11 @@
-import type { MentionChildConfig, MentionIdentifier, MentionInsertion } from '../types'
+import { currentRow, getSuggestionData, type Context, type Suggestions } from './suggestions'
+import type {
+  QueryInfo,
+  SuggestionDataItem,
+  MentionChildConfig,
+  MentionIdentifier,
+  MentionInsertion,
+} from '../types'
 import {
   parse,
   project,
@@ -281,16 +288,22 @@ export function edit<Extra extends Record<string, unknown>>(
   }
 }
 
+// A pick must prove membership in a live query before we can call a writer.
+// Only this operation can supply a pick range to apply().
 export function accept<Extra extends Record<string, unknown>>(
-  before: Frame<Extra>,
-  childIndex: number,
-  target: RangeAt<Stored>,
-  choice: Choice
+  current: Context<Extra>,
+  state: Suggestions<Extra>,
+  row: { queryInfo: QueryInfo; result: SuggestionDataItem<Extra> }
 ): EditResult<Extra> {
-  const child = before.config.at(childIndex)
-  if (!child || childIndex < 0) {
+  const query = currentRow(current, state, row.queryInfo, row.result)
+  if (!query) {
     return { type: 'rejected', reason: 'stale' }
   }
+  const { view, caret, config } = current
+  const { childIndex, replace: target } = query
+  const before = { view, config, selection: selection(caret) }
+  const child = config[childIndex]
+  const choice = getSuggestionData(row.result)
   try {
     const insertion = child.serializer.insert(choice)
     const text = child.appendSpaceOnAdd === true ? `${insertion.markup} ` : insertion.markup

@@ -164,7 +164,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       setState,
       inputElementRef: caretLayout.inputElementRef,
       getCurrentConfig,
-      validateRow: suggestionsQuery.validateRow,
+      acceptRow: suggestionsQuery.acceptRow,
       cacheSnapshot,
       updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
       clearSuggestions: suggestionsQuery.clearSuggestions,

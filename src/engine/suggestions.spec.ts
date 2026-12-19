@@ -1,3 +1,4 @@
+import { accept } from './edits'
 import { describe, expect, it } from 'vitest'
 import { parse, project } from './document'
 import {
@@ -100,6 +101,29 @@ describe('query sessions', () => {
       )?.items
     ).toEqual([])
   })
+  it('rejects stale rows before invoking a writer and verifies the decoded ID and range of a live pick', () => {
+    const serializer = createMarkupSerializer('@[__display__](__id__)')
+    for (const change of [{ expectedId: '8' }, { mention: { start: 0, end: 8 } }]) {
+      const insert = vi.fn(() => ({ ...serializer.insert(ada), ...change }))
+      const initial = observe('@a', [rule('user', '@', { ...serializer, insert })])
+      const launched = transition<Fields>(null, initial)
+      const request = launched.effects[0].request
+      const ready = transition(launched.next, resolve(request)).next
+      const row = { queryInfo: request.query, result: ada }
+      expect(accept(initial.context, null, row)).toEqual({ type: 'rejected', reason: 'stale' })
+      expect(accept(observe('xy').context, ready, row)).toEqual({
+        type: 'rejected',
+        reason: 'stale',
+      })
+      expect(insert).not.toHaveBeenCalled()
+      expect(accept(initial.context, ready, row)).toEqual({
+        type: 'rejected',
+        reason: 'unreadable-pick',
+      })
+      expect(insert).toHaveBeenCalledOnce()
+    }
+  })
+
   it('keeps typed IDs and sibling requests, ignores duplicate page launches and retries a failed cursor', () => {
     const start = transition<Fields>(null, observe('@a', [user, team]))
     const ready = transition(start.next, resolve(start.effects[0].request)).next

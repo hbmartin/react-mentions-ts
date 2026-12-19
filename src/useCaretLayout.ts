@@ -444,7 +444,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     if (typeof inputRef === 'function') {
       inputRef(element)
     } else if (inputRef !== null && inputRef !== undefined) {
-      ;(inputRef as React.RefObject<InputElement | null>).current = element
+      inputRef.current = element
     }
   })
 

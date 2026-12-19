@@ -190,3 +190,32 @@ it('orders identical ranges by kind even when a literal shorthand competes with 
   rerender(<MentionsInput value="@[Ada](7)">{[shorthand, custom]}</MentionsInput>)
   expect(input.value).toBe('Ada')
 })
+
+it('does not replay a proposed caret over a newer selection before the owner commits', () => {
+  const ref = createRef<MentionsInputHandle>()
+  const inputRef = createRef<HTMLTextAreaElement>()
+  function SelectDuringChange() {
+    const [value, setValue] = useState('ab')
+    return (
+      <MentionsInput
+        ref={ref}
+        inputRef={inputRef}
+        value={value}
+        onMentionsChange={(change) => {
+          inputRef.current?.setSelectionRange(0, 0)
+          document.dispatchEvent(new Event('selectionchange'))
+          setValue(change.value)
+        }}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  }
+  render(<SelectDuringChange />)
+  const input = caret(1)
+  const restore = vi.spyOn(input, 'setSelectionRange')
+  act(() => ref.current?.insertText('x'))
+  expect(input.value).toBe('axb')
+  expect(restore).toHaveBeenCalledWith(0, 0)
+  expect(restore).not.toHaveBeenCalledWith(2, 2)
+})

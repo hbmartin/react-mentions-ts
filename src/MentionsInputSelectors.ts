@@ -1,3 +1,4 @@
+import { getSuggestionData } from './engine/suggestions'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import type {
@@ -5,7 +6,6 @@ import type {
   MentionDataItem,
   MentionDataPage,
   MentionDataProviderResult,
-  MentionIdentifier,
   MentionPageCursor,
   MentionSearchContext,
   MentionSearchReason,
@@ -139,21 +139,7 @@ export const getSuggestionQueryStateEntries = <Extra extends Record<string, unkn
   return entries
 }
 
-export const getSuggestionData = <Extra extends Record<string, unknown>>(
-  suggestion: SuggestionDataItem<Extra>
-): {
-  id: MentionIdentifier
-  display: string
-} => {
-  if (typeof suggestion === 'string') {
-    return { id: suggestion, display: suggestion }
-  }
-
-  return {
-    id: suggestion.id,
-    display: suggestion.display ?? String(suggestion.id),
-  }
-}
+export { getSuggestionData }
 
 const getObjectLayoutIdentity = (value: object): number => {
   const cachedIdentity = suggestionLayoutIdentities.get(value)

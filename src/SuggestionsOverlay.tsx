@@ -305,7 +305,8 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
               displayClassName={displayClassName}
               highlightClassName={highlightClassName}
               key={JSON.stringify([
-                mentionChildren.at(childIndex)?.props.definition?.kind ?? childIndex,
+                mentionChildren.at(childIndex)?.props.definition?.kind ??
+                  String(mentionChildren.at(childIndex)?.props.trigger ?? '@'),
                 suggestionItem.id,
               ])}
               id={

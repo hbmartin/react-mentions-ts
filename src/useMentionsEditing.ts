@@ -6,12 +6,10 @@ import type {
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { edit, accept, copy, selection, type Frame, type EditResult } from './engine/edits'
+import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
 import type { Projection } from './engine/document'
-import type { Query } from './engine/suggestions'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
-import { getSuggestionData } from './MentionsInputSelectors'
 import type {
   InputElement,
   MentionsInputProps,
@@ -39,7 +37,7 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   setState: SetMentionsInputState<Extra>
   inputElementRef: React.RefObject<InputElement | null>
   getCurrentConfig: () => ReadonlyArray<PreparedMentionChildConfig<Extra>>
-  validateRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => Query | null
+  acceptRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => EditResult<Extra>
   cacheSnapshot: (
     value: string,
     config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
@@ -366,11 +364,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       ) {
         return false
       }
-      const query = argsRef.current.validateRow(queryInfo, suggestion, before.selection.end)
-      if (!query) {
+      const result = argsRef.current.acceptRow(queryInfo, suggestion, before.selection.end)
+      if (result.type === 'rejected' && result.reason === 'stale') {
         return false
       }
-      const result = accept(before, query.childIndex, query.replace, getSuggestionData(suggestion))
       commit(result)
       return true
     }

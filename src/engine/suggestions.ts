@@ -7,6 +7,7 @@ import {
   type Stored,
 } from './document'
 import type {
+  MentionIdentifier,
   MentionPageCursor,
   NormalizedMentionDataPage,
   PreparedMentionChildConfig,
@@ -304,6 +305,22 @@ export function transition<Extra extends Fields>(
   }
   const sessions = new Map([...state.sessions, [kind, { query, items, phase: nextPhase }] as const])
   return { next: { ...state, sessions }, effects }
+}
+
+export const getSuggestionData = <Extra extends Record<string, unknown>>(
+  suggestion: SuggestionDataItem<Extra>
+): {
+  id: MentionIdentifier
+  display: string
+} => {
+  if (typeof suggestion === 'string') {
+    return { id: suggestion, display: suggestion }
+  }
+
+  return {
+    id: suggestion.id,
+    display: suggestion.display ?? String(suggestion.id),
+  }
 }
 
 export function currentRow<Extra extends Fields>(

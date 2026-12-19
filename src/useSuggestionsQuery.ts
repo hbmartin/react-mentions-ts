@@ -1,8 +1,8 @@
+import { accept, type EditResult } from './engine/edits'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type React from 'react'
 import {
   contextAt,
-  currentRow,
   matches,
   transition,
   type Request,
@@ -249,22 +249,25 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     () => presentation.visible.at(presentation.focusIndex) ?? null
   )
   const getInlineSuggestionDetails = useEventCallback(() => presentation.inlineSuggestionDetails)
-  const validateRow = useEventCallback(
-    (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => {
-      if (!valid) {
-        return null
-      }
+  const acceptRow = useEventCallback(
+    (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number): EditResult<Extra> => {
       const hint = presentation.inlineSuggestionDetails
-      if (valid.context.inline && (hint?.suggestion !== item || hint.queryInfo !== queryInfo)) {
-        return null
+      if (
+        !valid ||
+        (valid.context.inline && (hint?.suggestion !== item || hint.queryInfo !== queryInfo))
+      ) {
+        return { type: 'rejected', reason: 'stale' }
       }
-      return currentRow(contextAt(projection, config, caret, inline), live.current, queryInfo, item)
+      return accept(contextAt(projection, config, caret, inline), live.current, {
+        queryInfo,
+        result: item,
+      })
     }
   )
   return {
     ...presentation,
     active: valid !== null,
-    validateRow,
+    acceptRow,
     updateMentionsQueries,
     clearSuggestions,
     loadMoreSuggestions,
