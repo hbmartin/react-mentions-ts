@@ -511,6 +511,29 @@ describe('MentionsInput performance', () => {
     expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(12)
   })
 
+  it('reports query reads across a run of line breaks an input hides', () => {
+    const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
+
+    render(
+      <MentionsInput value={`@a${'\n'.repeat(200)}Z`} singleLine>
+        <Mention trigger="@" data={[]} />
+        <Mention trigger={/(@([a-z]+))\n$/} data={[]} markup="#[__display__](__id__)" />
+      </MentionsInput>
+    )
+
+    const combobox = screen.getByRole<HTMLInputElement>('combobox')
+    fireEvent.focus(combobox)
+    mapPlainTextIndexSpy.mockClear()
+    combobox.setSelectionRange(2, 2)
+    fireEvent.select(combobox)
+
+    // The input shows the whole run at one caret; queries read at its two ends.
+    const metrics = { mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length }
+    emitPerformanceMetric('hidden-line-break-run-query', metrics)
+
+    expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(4)
+  })
+
   it('reports multiple-trigger query routing counts', async () => {
     const activeProvider = vi.fn(async () => [{ id: 'alice', display: 'Alice' }])
     const inactiveProvider = vi.fn(async () => hashMentionData)

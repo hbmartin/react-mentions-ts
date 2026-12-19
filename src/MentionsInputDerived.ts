@@ -76,7 +76,7 @@ export const toPlainTextSelection = <Extra extends Record<string, unknown>>(
  * it dropped there (`'before'`), as a query reads the text up to it, or after them. One that
  * shows at a mention's edge is at that edge.
  */
-export const toPlainTextOffset = <Extra extends Record<string, unknown>>(
+const toPlainTextOffset = <Extra extends Record<string, unknown>>(
   snapshot: MentionValueSnapshot<Extra>,
   offset: number,
   singleLine: boolean,
@@ -87,9 +87,9 @@ export const toPlainTextOffset = <Extra extends Record<string, unknown>>(
     : offset
 
 /**
- * Where a query reads the text up to for a caret in the control: each place in the plain text
- * the control shows there, from before the line breaks an input dropped to after them, for a
- * trigger that needs some of them.
+ * Where a query reads the text up to for a caret in the control: before the line breaks an
+ * input dropped there, then after them, for a trigger that needs them. Each trigger reads at
+ * the first where it reads.
  */
 export const getQueryCarets = <Extra extends Record<string, unknown>>(
   snapshot: MentionValueSnapshot<Extra>,
@@ -98,7 +98,7 @@ export const getQueryCarets = <Extra extends Record<string, unknown>>(
 ): readonly number[] => {
   const before = toPlainTextOffset(snapshot, controlCaret, singleLine, 'before')
   const after = toPlainTextOffset(snapshot, controlCaret, singleLine, 'after')
-  return Array.from({ length: Math.max(0, after - before) + 1 }, (_slot, index) => before + index)
+  return before === after ? [before] : [before, after]
 }
 
 /**

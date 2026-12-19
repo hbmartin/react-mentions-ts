@@ -250,7 +250,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
           if (
             (event.key === KEY.TAB && event.shiftKey) ||
             !suggestionsQuery.canApplyInlineSuggestion(
-              getCurrentSnapshot(),
+              getCurrentSnapshot().plainText,
               isSingleLineControl(inputElementRef.current)
             )
           ) {
