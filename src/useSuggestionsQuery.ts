@@ -1,8 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import { getQueryCarets } from './MentionsInputDerived'
-import type { MentionValueSnapshot } from './MentionsInputDerived'
 import {
   getDataProvider,
   getFocusedSuggestionEntryForMentionChildren,
@@ -48,6 +46,8 @@ import { useEventCallback } from './utils/useEventCallback'
 interface ActiveSuggestionQuery<Extra extends Record<string, unknown>> {
   childIndex: number
   queryInfo: QueryInfo
+  // The plain-text caret the query was read at.
+  caret: number
   mentionChild: React.ReactElement<MentionComponentProps<Extra>>
   ignoreAccents: boolean
 }
@@ -111,6 +111,9 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   argsRef.current = args
 
   const queryIdRef = useRef(0)
+  // The plain-text caret each child's query was last read at, where its inline hint is read
+  // again: one of several places an input shows as one caret.
+  const queryCaretsRef = useRef(new Map<number, number>())
   const queryDebounceTimersRef = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const queryAbortControllersRef = useRef(new Map<number, AbortController>())
   const loadingPageChildrenRef = useRef(new Set<number>())
@@ -186,6 +189,7 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
         }
         activeQueries.push({
           childIndex,
+          caret: caretPosition,
           queryInfo: {
             childIndex,
             query,
@@ -434,6 +438,9 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   const updateMentionsQueries = useEventCallback(
     (plainTextValue: string, carets: number | readonly number[], value?: string): void => {
       const activeQueries = readActiveQueries(plainTextValue, carets, value)
+      queryCaretsRef.current = new Map(
+        activeQueries.map(({ childIndex, caret }) => [childIndex, caret])
+      )
       const queryId = queryIdRef.current + 1
       queryIdRef.current = queryId
       clearPendingSuggestionRequests()
@@ -553,10 +560,11 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
   )
 
   // The hint applies at a collapsed caret where its query ends, as the control shows it, while
-  // the text still reads that query there: the same range and text. A value changed since,
-  // also only in line breaks the control doesn't show, may read another range there.
+  // the text still reads that query at the place it was read, shown at that caret: the same
+  // range and text. A value changed since, also only in line breaks the control doesn't show,
+  // may read another range there.
   const canApplyInlineSuggestion = useEventCallback(
-    (snapshot: MentionValueSnapshot<Extra>, singleLine: boolean): boolean => {
+    (plainTextValue: string, singleLine: boolean): boolean => {
       if (!argsRef.current.isInlineAutocomplete) {
         return false
       }
@@ -568,19 +576,20 @@ export const useSuggestionsQuery = <Extra extends Record<string, unknown>>(
 
       const { selectionStart, selectionEnd } = argsRef.current.stateRef.current
       const { queryInfo } = inlineSuggestion
+      const caret = queryCaretsRef.current.get(queryInfo.childIndex)
       if (
+        caret === undefined ||
         selectionStart === null ||
         selectionStart !== selectionEnd ||
-        toControlOffset(snapshot.plainText, queryInfo.querySequenceEnd, singleLine) !==
-          selectionStart
+        toControlOffset(plainTextValue, caret, singleLine) !== selectionStart ||
+        toControlOffset(plainTextValue, queryInfo.querySequenceEnd, singleLine) !== selectionStart
       ) {
         return false
       }
 
-      const current = readActiveQueries(
-        snapshot.plainText,
-        getQueryCarets(snapshot, selectionStart, singleLine)
-      ).find((activeQuery) => activeQuery.childIndex === queryInfo.childIndex)?.queryInfo
+      const current = getActiveSuggestionQueries(plainTextValue, caret).find(
+        (activeQuery) => activeQuery.childIndex === queryInfo.childIndex
+      )?.queryInfo
       return (
         current?.querySequenceStart === queryInfo.querySequenceStart &&
         current.querySequenceEnd === queryInfo.querySequenceEnd &&

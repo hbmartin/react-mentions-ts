@@ -130,7 +130,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     const inputElementRef = React.useRef<InputElement | null>(null)
     // The harness renders a textarea.
     const canApplyInlineSuggestion = (): boolean =>
-      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot(), false)
+      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot().plainText, false)
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
