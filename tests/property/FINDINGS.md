@@ -2,7 +2,7 @@
 
 This suite was written against the `6.0.0` tag as a bug-hunt benchmark. 6.1.0 fixed a number of bugs in 6.0.0, and the question was how many of them property-based testing finds without being told where to look. It records what it finds and fixes nothing: no file under `src/` was changed.
 
-The suite has since been ported to master's 7.0.0 API and rerun there. See [On master (7.0.0)](#on-master-700): 21 of the 23 bugs are fixed (4 in 6.1.0, 17 in 7.0.0), one is still present (PBT-009), one became the documented contract (PBT-014), and the port found four new ones (PBT-024 to PBT-027).
+The suite has since been ported to master's 7.0.0 API and rerun there. See [On master (7.0.0)](#on-master-700): 21 of the 23 bugs are fixed (4 in 6.1.0, 17 in 7.0.0), one was still present and is now fixed (PBT-009), one became the documented contract (PBT-014), and the port found four new ones (PBT-024 to PBT-027).
 
 To keep the benchmark honest:
 
@@ -53,7 +53,7 @@ A model-based failure (L2 or L3) replays only as its command list, never by seed
 | PBT-006 | Cut with nothing selected, caret inside a mention, removes the mention                                                     | L1                       | Fixed in 7.0.0                                        |
 | PBT-007 | After an edit that removes a mention, the caret can land past the inserted text                                            | L1                       | Fixed in 7.0.0                                        |
 | PBT-008 | After cutting from inside a mention, the caret is not where the text was                                                   | L1                       | Fixed in 7.0.0                                        |
-| PBT-009 | `mergeDeep` and `omit` drop an own `__proto__` key and set the prototype instead                                           | L1                       | **Present in 7.0.0**                                  |
+| PBT-009 | `mergeDeep` and `omit` drop an own `__proto__` key and set the prototype instead                                           | L1                       | Fixed after 7.0.0                                     |
 | PBT-010 | `getSubstringIndex` returns `undefined` with `ignoreAccents` when both texts fold to empty                                 | L1                       | Fixed in 7.0.0                                        |
 | PBT-011 | Case-insensitive `getSubstringIndex` counts in the lowercased text, so `İ` shifts a match                                  | L1                       | Fixed in 7.0.0, except PBT-024                        |
 | PBT-012 | With `ignoreAccents`, a highlight spans the query's length, not the matched text                                           | L1                       | Fixed in 7.0.0                                        |
@@ -130,6 +130,7 @@ A model-based failure (L2 or L3) replays only as its command list, never by seed
 - **Property.** `helpers.property.spec.ts`: "mergeDeep merges like the reference" (seed 1150030917, path `0:0:1:1`) and "omit …" (seed 441336333, path `41:1:1:1`).
 - **Counterexample.** `mergeDeep({}, { ['__proto__']: … })` and `omit({ ['__proto__']: false })` lose the own key and set the result's prototype instead.
 - **Pins.** "mergeDeep keeps an own **proto** key from the source" and "omit keeps an own **proto** key".
+- **Fix (after 7.0.0).** `omit` writes each kept key with `Object.defineProperty`, so an own `__proto__` stays an own key. Nothing used `mergeDeep`, so it and its properties are gone. The omit pin is an ordinary example now, and the key generator includes `__proto__` again.
 
 ### PBT-010 `getSubstringIndex` returns `undefined`
 

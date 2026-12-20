@@ -54,9 +54,9 @@ export const KNOWN_BUGS = {
     'PBT-008',
     'after cutting a selection that starts inside a mention the caret is not where the text was'
   ),
-  protoKey: bug(
+  protoKey: fixed(
     'PBT-009',
-    'mergeDeep and omit drop an own __proto__ key and set the prototype of the result instead'
+    'omit drops an own __proto__ key and sets the prototype of the result instead (mergeDeep, unused, is removed)'
   ),
   undefinedSubstringIndex: fixed(
     'PBT-010',

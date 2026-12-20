@@ -20,6 +20,15 @@ describe('#omit', () => {
     })
   }
 
+  it('keeps an own __proto__ key as an own key, without changing the prototype', () => {
+    const input = JSON.parse('{"__proto__": {"polluted": true}, "a": 1}') as Record<string, unknown>
+    const result = omit(input, 'a')
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
+    expect(Object.hasOwn(result, '__proto__')).toBe(true)
+    expect(Object.keys(result)).toEqual(['__proto__'])
+    expect((result as { polluted?: boolean }).polluted).toBeUndefined()
+  })
+
   it(`should omit values from input with given multiple arguments`, () => {
     expect(omit({ a: 2, b: 3 }, 'style', ['someKey', 'otherKey', 'b'])).toEqual({ a: 2 })
   })
