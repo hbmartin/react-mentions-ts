@@ -189,6 +189,61 @@ it('PBT-026 empties a single-line input when select all and Delete remove its te
   expect(edits).toEqual([''])
 })
 
+describe('PBT-026 in a single-line input beside a mention it hides', () => {
+  const hidden = { ...person, displayTransform: () => '' }
+  const renderHiding = async (defaultValue: string, edits: string[]) => {
+    await renderBrowser(
+      <MentionsInput
+        singleLine
+        defaultValue={defaultValue}
+        onMentionsChange={(e) => edits.push(e.value)}
+      >
+        <Mention data={people} definition={hidden} />
+      </MentionsInput>
+    )
+    const input = await select(0, 3)
+    expect(input.value).toBe('old')
+    return input
+  }
+  const clipboard = (input: HTMLElement, type: 'cut' | 'paste', clipboardData: DataTransfer) =>
+    input.dispatchEvent(
+      new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true })
+    )
+
+  it('keeps the hidden mention and breaks when typing replaces all the text', async () => {
+    const edits: string[] = []
+    await renderHiding('@[Hidden](7)\nold\n', edits)
+    await userEvent.keyboard('x')
+    await paint()
+    expect(edits).toEqual(['@[Hidden](7)\nx\n'])
+  })
+
+  it('changes nothing when the selected text is pasted over itself', async () => {
+    const edits: string[] = []
+    const input = await renderHiding('@[Hidden](7)\nold\n', edits)
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'old')
+    clipboard(input, 'paste', clipboardData)
+    await paint()
+    expect(edits).toEqual([])
+    expect(input.value).toBe('old')
+  })
+
+  it('restores the exact value when a cut that empties it is pasted back', async () => {
+    const edits: string[] = []
+    const input = await renderHiding('@[Hidden](7)old', edits)
+    const clipboardData = new DataTransfer()
+    clipboard(input, 'cut', clipboardData)
+    await paint()
+    expect(edits).toEqual([''])
+    expect(clipboardData.getData('text/plain')).toBe('old')
+    clipboard(input, 'paste', clipboardData)
+    await paint()
+    expect(edits).toEqual(['', '@[Hidden](7)old'])
+    expect(input.value).toBe('old')
+  })
+})
+
 it('restores the proposed caret if the owner merely reorders the same definitions on echo', async () => {
   const ref = createRef<MentionsInputHandle>()
   function Composer() {
