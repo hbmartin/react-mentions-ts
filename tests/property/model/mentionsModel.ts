@@ -83,7 +83,7 @@ const openQuery = (text: string, rule: QueryRule): { start: number; query: strin
     const query = text.slice(start + rule.trigger.length)
     const stops = (char: string): boolean =>
       (!rule.allowSpaceInQuery && WHITESPACE.test(char)) || rule.trigger.includes(char)
-    if (![...query].some(stops)) {
+    if (![...query].some((char) => stops(char))) {
       return { start, query }
     }
   }

@@ -119,20 +119,23 @@ describe('getSubstringIndex properties', () => {
 
   // The pin needs `İ` to fold to two code units: under a Turkish locale there is no
   // expansion to misreport, so it would pass and turn its expected failure red.
-  describe.skipIf(!DOTTED_I_FOLD_EXPANDS)('in a locale where İ lowercases to two code units', () =>
-    knownBug(
-      KNOWN_BUGS.markNeedleAfterCaseFold,
-      'a combining-mark query after İ is reported at the base letter',
-      () => {
-        // 'İ' lowercases to two code units. The mark is at 2; it is reported at 1, the 'e'.
-        findsNeedle({
-          haystack: 'İe\u0301',
-          needle: '\u0301',
-          ignoreAccents: false,
-          caseInsensitive: undefined,
-        })
-      }
-    )
+  describe.skipIf(!DOTTED_I_FOLD_EXPANDS)(
+    'in a locale where İ lowercases to two code units',
+    () => {
+      knownBug(
+        KNOWN_BUGS.markNeedleAfterCaseFold,
+        'a combining-mark query after İ is reported at the base letter',
+        () => {
+          // 'İ' lowercases to two code units. The mark is at 2; it is reported at 1, the 'e'.
+          findsNeedle({
+            haystack: 'İe\u0301',
+            needle: '\u0301',
+            ignoreAccents: false,
+            caseInsensitive: undefined,
+          })
+        }
+      )
+    }
   )
 })
 
