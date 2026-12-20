@@ -218,20 +218,25 @@ const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => 
     expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
   }
 
-  const marker = highlighter.querySelector('[data-mentions-caret]')
-  if (marker === null) {
-    return
-  }
   const caret = input.selectionStart ?? 0
-  // The mirror shows where the caret really is. While the highlighter does not
-  // mirror the input (PBT-017) only the overlay's agreement with the
-  // highlighter's own marker is checked.
+  // The highlighter draws its caret marker for a collapsed selection, and only then, in
+  // any text (an empty one, where no list can open, has nothing to draw it in).
+  const marker = highlighter.querySelector('[data-mentions-caret]')
+  if (input.value !== '') {
+    expect(
+      marker !== null,
+      'the highlighter draws a caret marker exactly when the selection is collapsed'
+    ).toBe(input.selectionStart === input.selectionEnd)
+  }
+  // The mirror shows where the caret really is, whatever the highlighter draws. While the
+  // highlighter does not mirror the input (PBT-017) the overlay is checked against the
+  // highlighter's own marker instead.
   const oracle =
     input instanceof HTMLTextAreaElement && boxMirrored && isCollapsed(model)
       ? caretOracle(input)
       : null
 
-  if (oracle !== null && !isInsideMention(model.value, caret)) {
+  if (marker !== null && oracle !== null && !isInsideMention(model.value, caret)) {
     const actual = marker.getBoundingClientRect()
     const drift = { left: actual.left - oracle.caret.left, top: actual.top - oracle.caret.top }
     expect(
@@ -244,8 +249,20 @@ const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => 
   const overlay = container.ownerDocument.querySelector<HTMLElement>('[data-slot="suggestions"]')
   if (overlay !== null) {
     const overlayRect = overlay.getBoundingClientRect()
-    const caretRect = oracle?.caret ?? marker.getBoundingClientRect()
-    const lineBottom = oracle?.lineBottom ?? lineBottomOf(marker.previousElementSibling, marker)
+    const anchor =
+      oracle ??
+      (marker === null
+        ? null
+        : {
+            caret: marker.getBoundingClientRect(),
+            lineBottom: lineBottomOf(marker.previousElementSibling, marker),
+          })
+    // Suggestions open only at a collapsed caret, which the mirror or the marker places.
+    expect(anchor, 'an open overlay with no caret to anchor it').not.toBeNull()
+    if (anchor === null) {
+      return
+    }
+    const { caret: caretRect, lineBottom } = anchor
     const offset = { top: overlayRect.top - lineBottom }
     expect(
       Math.abs(offset.top) <= TOLERANCE,
