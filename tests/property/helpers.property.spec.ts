@@ -1,11 +1,10 @@
 import { fc, test } from '@fast-check/vitest'
 import { createElement, Fragment } from 'react'
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { SuggestionsMap } from '../../src/types'
 import countSuggestions from '../../src/utils/countSuggestions'
 import flattenSuggestions from '../../src/utils/flattenSuggestions'
 import getSubstringIndex from '../../src/utils/getSubstringIndex'
-import { mergeDeep } from '../../src/utils/mergeDeep'
 import omit from '../../src/utils/omit'
 import spliceString from '../../src/utils/spliceString'
 import { TRICKY_FRAGMENTS } from './arbitraries/text'
@@ -128,14 +127,12 @@ describe('getSubstringIndex properties', () => {
   )
 })
 
-// mergeDeep / omit: internal helpers for class names and styles.
+// omit: the internal helper that filters the input's passthrough props.
 
-const KEY = fc
-  .oneof(
-    { weight: 4, arbitrary: fc.string({ maxLength: 4 }) },
-    fc.constantFrom('__proto__', 'constructor', 'prototype', 'toString', 'valueOf')
-  )
-  .filter((key) => !(avoids(KNOWN_BUGS.protoKey) && key === '__proto__'))
+const KEY = fc.oneof(
+  { weight: 4, arbitrary: fc.string({ maxLength: 4 }) },
+  fc.constantFrom('__proto__', 'constructor', 'prototype', 'toString', 'valueOf')
+)
 
 const plainRecord = fc.letrec((tie) => ({
   record: fc.array(fc.tuple(KEY, tie('value')), { maxLength: 4 }).map((entries) => {
@@ -164,65 +161,6 @@ const plainRecord = fc.letrec((tie) => ({
   ),
 })).record
 
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-
-const referenceMerge = (
-  target: Record<string, unknown>,
-  source: Record<string, unknown>
-): Record<string, unknown> => {
-  const output: Record<string, unknown> = {}
-  const assign = (key: string, value: unknown): void => {
-    Object.defineProperty(output, key, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    })
-  }
-  for (const key of Object.keys(target)) {
-    assign(key, target[key])
-  }
-  for (const key of Object.keys(source)) {
-    const sourceValue = source[key]
-    const targetValue = Object.hasOwn(target, key) ? target[key] : undefined
-    assign(
-      key,
-      isPlainRecord(sourceValue)
-        ? referenceMerge(isPlainRecord(targetValue) ? targetValue : {}, sourceValue)
-        : sourceValue
-    )
-  }
-  return output
-}
-
-const ownEntries = (value: unknown): unknown =>
-  isPlainRecord(value)
-    ? Object.keys(value)
-        .toSorted()
-        .map((key) => [key, ownEntries(value[key])])
-    : value
-
-describe('mergeDeep properties', () => {
-  test.prop([plainRecord, plainRecord])(
-    'merges like a plain recursive merge where the source wins, keeping every key as an own key',
-    (target, source) => {
-      expect(ownEntries(mergeDeep(target, source))).toEqual(
-        ownEntries(referenceMerge(target, source))
-      )
-    }
-  )
-
-  test.prop([plainRecord, plainRecord])('does not change its inputs', (target, source) => {
-    const targetBefore = structuredClone(ownEntries(target))
-    const sourceBefore = structuredClone(ownEntries(source))
-    mergeDeep(target, source)
-
-    expect(ownEntries(target)).toEqual(targetBefore)
-    expect(ownEntries(source)).toEqual(sourceBefore)
-  })
-})
-
 const withOwnProto = (value: unknown): Record<string, unknown> => {
   const record: Record<string, unknown> = {}
   Object.defineProperty(record, '__proto__', {
@@ -234,12 +172,11 @@ const withOwnProto = (value: unknown): Record<string, unknown> => {
   return record
 }
 
-knownBug(KNOWN_BUGS.protoKey, 'mergeDeep keeps an own __proto__ key from the source', () => {
-  expect(Object.keys(mergeDeep({}, withOwnProto({ color: 'red' })))).toEqual(['__proto__'])
-})
-
-knownBug(KNOWN_BUGS.protoKey, 'omit keeps an own __proto__ key', () => {
-  expect(Object.keys(omit(withOwnProto(false)))).toEqual(['__proto__'])
+// PBT-009, fixed: omit defines each kept key, so an own __proto__ stays an own key.
+it('omit keeps an own __proto__ key', () => {
+  const result = omit(withOwnProto(false))
+  expect(Object.keys(result)).toEqual(['__proto__'])
+  expect(Object.getPrototypeOf(result)).toBe(Object.prototype)
 })
 
 describe('omit properties', () => {
