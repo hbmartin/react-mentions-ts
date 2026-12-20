@@ -147,6 +147,7 @@ describe('query sessions', () => {
       expect(accept(initial.context, ready, row)).toEqual({
         type: 'rejected',
         reason: 'unreadable-pick',
+        error: expect.any(TypeError),
       })
       expect(insert).toHaveBeenCalledOnce()
     }

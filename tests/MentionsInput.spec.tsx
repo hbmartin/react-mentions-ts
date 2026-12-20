@@ -1147,30 +1147,39 @@ describe('MentionsInput', () => {
       return textarea
     }
 
-    it('changes nothing for a pick that would run into the next word', async () => {
+    it('changes nothing for a pick that would run into the next word, and reports it', async () => {
       const onMentionsChange = vi.fn()
-      render(
-        <PickInput initialValue="#topic @alice" onMentionsChange={onMentionsChange}>
-          <Mention
-            definition={{ kind: 'mention', serializer: createPlainTextSerializer('#') }}
-            trigger={/(#([^#]*))$/}
-            data={() => [{ id: 'news', display: 'News' }]}
-          />
-          <Mention
-            definition={{ kind: '@', serializer: defaultHandles }}
-            trigger="@"
-            data={plainTextData}
-          />
-        </PickInput>
-      )
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        render(
+          <PickInput initialValue="#topic @alice" onMentionsChange={onMentionsChange}>
+            <Mention
+              definition={{ kind: 'mention', serializer: createPlainTextSerializer('#') }}
+              trigger={/(#([^#]*))$/}
+              data={() => [{ id: 'news', display: 'News' }]}
+            />
+            <Mention
+              definition={{ kind: '@', serializer: defaultHandles }}
+              trigger="@"
+              data={plainTextData}
+            />
+          </PickInput>
+        )
 
-      // `#news` + `ice` would read back as `#newsice`.
-      const textarea = await pickFirstAt(10)
-      await waitFor(() => {
-        expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
-      })
-      expect(textarea.value).toBe('#topic @alice')
-      expect(onMentionsChange).not.toHaveBeenCalled()
+        // `#news` + `ice` would read back as `#newsice`.
+        const textarea = await pickFirstAt(10)
+        await waitFor(() => {
+          expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
+        })
+        expect(textarea.value).toBe('#topic @alice')
+        expect(onMentionsChange).not.toHaveBeenCalled()
+        expect(reportError).toHaveBeenCalledOnce()
+        expect(reportError).toHaveBeenCalledWith(expect.any(TypeError))
+        expect(String(reportError.mock.calls[0][0])).toContain('"#news"')
+      } finally {
+        vi.unstubAllGlobals()
+      }
     })
 
     it('reports an id the serializer refuses instead of throwing', async () => {
