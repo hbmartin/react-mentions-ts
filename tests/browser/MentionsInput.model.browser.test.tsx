@@ -314,6 +314,16 @@ class KeysCommand implements BrowserCommand {
       model.selectionStart = end
       typed = this.text.slice(first.length)
     }
+    if (typed === '') {
+      // Nothing else was typed: replacing nothing at a caret inside a mention would
+      // grow to the whole mention and remove it, which the browser does not do.
+      setCaret(model, end, true)
+      refreshed(model)
+      real.anchor = null
+      await settle()
+      check(model, real, this.toString())
+      return
+    }
     const next = replaceSelection(model, typed)
     const touches = typingTouchesMention(model)
     model.value = next.value
@@ -815,6 +825,41 @@ describe('MentionsInput model (browser)', () => {
     },
     BROWSER_NUM_RUNS * 6000
   )
+
+  // Found in review: a key that re-types the selected character of a mention is a no-op.
+  const retypeInsideBob = (keys: string, after: (model: EditorModel, real: Real) => void) =>
+    withFixture({ scenario: SCENARIOS[0], style: 'default', autoResize: false }, async (setup) => {
+      const { model, real } = setup()
+      await fc.asyncModelRun(
+        () => ({ model, real }),
+        [
+          new QueryKeysCommand(0, 1, 2),
+          new PickCommand([], 'Enter'),
+          new ArrowCommand('left', false),
+          new ArrowCommand('left', false),
+          new ArrowCommand('right', true),
+          new KeysCommand(keys),
+        ]
+      )
+      after(model, real)
+    })
+
+  it('re-typing the selected o of the mention Bob keeps it, with the caret after the o', () =>
+    retypeInsideBob('o', (model, real) => {
+      expect(real.recorder.value).toBe('@[Bob](bob)')
+      expect([real.input.value, real.input.selectionStart, real.input.selectionEnd]).toEqual([
+        'Bob',
+        2,
+        2,
+      ])
+      expect(model.value.mentions).toHaveLength(1)
+    }))
+
+  it('a key after the re-typed o of the mention Bob edits it as a key at that caret does', () =>
+    retypeInsideBob('ox', (model, real) => {
+      expect(real.recorder.value).toBe(model.value.value)
+      expect(real.input.value).toBe(model.value.plain)
+    }))
 
   // PBT-015, -017, -018, -019, -020, -021 and -023 are fixed in v7: their pinned
   // reproductions pass in Chromium, and the property above runs without their exclusions.
