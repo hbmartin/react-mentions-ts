@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode, Ref } from 'react'
-import { useLayoutEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from 'react'
 import { cva } from 'class-variance-authority'
 import { createPortal } from 'react-dom'
 import { resolveRange } from './engine/document'
@@ -158,7 +158,9 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     setUncontrolledValue(baseProps.defaultValue ?? '')
   })
 
-  useLayoutEffect(() => {
+  // Suspense disconnects layout effects while the hidden field still belongs
+  // to the form. Keep reset observation alive for the field's whole lifetime.
+  useEffect(() => {
     if (isControlled) {
       return undefined
     }
@@ -181,10 +183,13 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     currentSnapshot,
   })
 
+  // React batches a callback ref's detach/reattach in the same commit.
+  // Only a change of committed node or loss of visibility ends interaction.
+  useLayoutEffect(() => {
+    return mounted ? editing.endInteraction : undefined
+  }, [mounted, editing.endInteraction])
+
   const setInputRef = useEventCallback((element: InputElement | null): void => {
-    if (inputElementRef.current && inputElementRef.current !== element) {
-      editing.endInteraction()
-    }
     caretLayout.setInputRef(element)
     setMounted(element)
   })
