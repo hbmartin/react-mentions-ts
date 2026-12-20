@@ -7,6 +7,8 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - Use a shared document and control projection for rendering, selection, clipboard edits and suggestions. Triggers see visible text. Stale requests and rows cannot commit a pick after the owner or provider changes.
 - Replace child markup and display props with `MentionDefinition`. Use explicit kinds and preserve existing storage markers. Saved-text helpers take `definitions`. Writers return the markup, occurrence range and decoded ID.
 - Receive one synchronous change with `cause`, splice ranges, occurrences and `removedAtomic`. Remove child add/remove callbacks and serializer IDs. Restore the caret only when the owner accepts the proposed edit.
+- A pick that doesn't read back as that mention where it was inserted, such as one running into the next word, still changes nothing, and now passes a `TypeError` to `reportError`.
+- A paste or `insertText` of the selected text puts the caret after it, as a native paste does, and calls no `onMentionsChange`.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
 ## 6.1.0

@@ -67,7 +67,8 @@ export type EditResult<Extra extends Record<string, unknown>> =
       restoreSelection: boolean
       queries: 'refresh' | 'close' | 'suspend'
     }
-  | { type: 'unchanged'; queries?: 'close' }
+  // A paste or insertText of the selected text changes nothing but still moves the caret.
+  | { type: 'unchanged'; queries?: 'close'; selection?: Selection }
   | {
       type: 'rejected'
       reason: 'invalid-range' | 'unreadable-pick' | 'serializer' | 'stale'
@@ -248,6 +249,15 @@ function apply<Extra extends Record<string, unknown>>(
   const value = prefix + retained + text + suffix
   const unchanged = value === doc.value
   if (unchanged && origin.type !== 'pick') {
+    // Pasting the selected text over itself still puts the caret after it, as a
+    // native paste does.
+    if (origin.type === 'paste' || origin.type === 'insert-text') {
+      const end = (start + retained.length + text.length) as Stored
+      const caret = toControl(before.view, toPlain(doc, end, 'end'))
+      if (caret !== before.selection.start || caret !== before.selection.end) {
+        return { type: 'unchanged', selection: selection(caret) }
+      }
+    }
     return { type: 'unchanged' }
   }
   let next = unchanged ? doc : parse(value, before.config)
@@ -279,7 +289,13 @@ function apply<Extra extends Record<string, unknown>>(
         item.id === expectedId
     )
     if (!found || mention.start < 0 || mention.end > markup.length) {
-      return { type: 'rejected', reason: 'unreadable-pick' }
+      return {
+        type: 'rejected',
+        reason: 'unreadable-pick',
+        error: new TypeError(
+          `The ${JSON.stringify(origin.kind)} serializer stored ${JSON.stringify(markup)} for the id ${JSON.stringify(expectedId)}, which doesn't read back as that mention where it was inserted.`
+        ),
+      }
     }
     if (unchanged) {
       return { type: 'unchanged', queries: 'close' }

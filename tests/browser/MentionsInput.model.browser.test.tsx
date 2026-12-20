@@ -7,12 +7,7 @@ import type { MentionsInputClassNames, MentionsInputHandle } from '../../src/typ
 import { deletionLosesCaret, isInsideMention, touchesMention } from '../property/arbitraries/edits'
 import { BROWSER_NUM_RUNS } from '../property/fcConfig'
 import { KNOWN_BUGS } from '../property/knownBugs'
-import {
-  Harness,
-  checkInvariants,
-  relaxFor,
-  sameTextKeepsSelection,
-} from '../property/model/harness'
+import { Harness, checkInvariants, relaxFor } from '../property/model/harness'
 import type { HarnessControls, Recorder, View } from '../property/model/harness'
 import {
   afterUnrefreshedEdit,
@@ -309,7 +304,17 @@ class KeysCommand implements BrowserCommand {
 
   async run(model: EditorModel, real: Real): Promise<void> {
     await userEvent.keyboard(this.text)
-    const next = replaceSelection(model, this.text)
+    // v7 reads a native change before growing it to whole mentions, and allows a no-op
+    // (docs/architecture/v7/README.md section 3, step 1): a first key that re-types the
+    // selected text changes nothing, even inside a mention, and leaves the caret after it.
+    const first = [...this.text][0] ?? ''
+    const { selectionStart: start, selectionEnd: end } = model
+    let typed = this.text
+    if (end - start === first.length && model.value.plain.slice(start, end) === first) {
+      model.selectionStart = end
+      typed = this.text.slice(first.length)
+    }
+    const next = replaceSelection(model, typed)
     const touches = typingTouchesMention(model)
     model.value = next.value
     setCaret(model, next.caret, !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)))
@@ -620,9 +625,8 @@ class InsertTextCommand implements BrowserCommand {
   async run(model: EditorModel, real: Real): Promise<void> {
     real.handle.current?.insertText(this.text)
     const next = replaceSelection(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, !keepsSelection)
+    setCaret(model, next.caret, true)
     refreshed(model)
     real.anchor = null
     await settle()
@@ -677,13 +681,8 @@ class PasteCommand implements BrowserCommand {
     )
     const touches = typingTouchesMention(model)
     const next = replaceSelectionWithText(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(
-      model,
-      next.caret,
-      !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)) && !keepsSelection
-    )
+    setCaret(model, next.caret, !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)))
     model.suggestionsCheck = relaxFor(KNOWN_BUGS.staleSuggestionsAfterPaste)
       ? 'unchecked'
       : afterUnrefreshedEdit(model)

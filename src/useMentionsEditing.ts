@@ -138,7 +138,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         if (result.reason !== 'stale') {
           clearSuggestions()
         }
-        if (result.reason === 'serializer') {
+        if (result.reason === 'serializer' || result.reason === 'unreadable-pick') {
           ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
         }
         return false
@@ -146,6 +146,19 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (result.type === 'unchanged') {
         if (result.queries === 'close') {
           dismiss()
+          return true
+        }
+        const input = inputElementRef.current
+        if (result.selection && input) {
+          // The value stays, so no proposal reaches the owner: place the caret here,
+          // and read the queries as any other paste or insertText does.
+          const { start, end } = result.selection
+          release()
+          dismissedRef.current = null
+          input.focus()
+          input.setSelectionRange(start, end)
+          setState({ selectionStart: start, selectionEnd: end })
+          updateMentionsQueries(before.view, end, 'edit')
           return true
         }
         return false

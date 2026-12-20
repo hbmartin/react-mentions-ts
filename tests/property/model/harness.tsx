@@ -97,15 +97,6 @@ export const whileReplaying = async (body: () => Promise<void>): Promise<void> =
 /** Whether a step leaves out, or stops checking, what a known bug breaks. */
 export const relaxFor = (entry: KnownBug): boolean => !replaying && avoids(entry)
 
-/**
- * Whether a paste or insertText leaves its caret where PBT-025 puts it: its text equals
- * the selected text, so v7 finds nothing to change and leaves the range selected.
- */
-export const sameTextKeepsSelection = (model: EditorModel, nextValue: string): boolean =>
-  model.selectionStart !== model.selectionEnd &&
-  nextValue === model.value.value &&
-  relaxFor(KNOWN_BUGS.sameTextInsertKeepsSelection)
-
 // PBT_STATS=1 prints how often each step ran and which states the runs reached,
 // to check that the generators reach picks, open lists and stored mentions.
 export const showStats = isEnabled('PBT_STATS')
