@@ -68,13 +68,14 @@ const validateUniqueSerializerIds = <Extra extends Record<string, unknown>>(
   const seenSerializerIds = new Set<string>()
 
   for (const childConfig of config) {
-    if (seenSerializerIds.has(childConfig.serializer.id)) {
+    const kind = childConfig.definition?.kind ?? childConfig.serializer.id
+    if (kind === '' || seenSerializerIds.has(kind)) {
       throw new Error(
         `MentionsInput does not support Mention children with duplicate serializer ids: ${childConfig.serializer.id}.`
       )
     }
 
-    seenSerializerIds.add(childConfig.serializer.id)
+    seenSerializerIds.add(kind)
   }
 }
 
@@ -105,7 +106,10 @@ export const areMentionConfigsEqual = <Extra extends Record<string, unknown>>(
 
     return (
       getTriggerIdentity(leftConfig.trigger) === getTriggerIdentity(rightConfig.trigger) &&
-      leftConfig.serializer.id === rightConfig.serializer.id &&
+      leftConfig.definition?.kind === rightConfig.definition?.kind &&
+      (leftConfig.definition === undefined
+        ? leftConfig.serializer.id === rightConfig.serializer.id
+        : leftConfig.serializer === rightConfig.serializer) &&
       leftConfig.displayTransform === rightConfig.displayTransform &&
       getQueryIdentity(leftConfig) === getQueryIdentity(rightConfig)
     )

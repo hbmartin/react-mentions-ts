@@ -5,9 +5,9 @@ import {
   highlighterCaretStructuralStyle,
   highlighterSubstringStructuralStyle,
 } from './structuralStyles'
-import { iterateMentionsMarkup, isNumber, cn } from './utils'
-import { toControlParts } from './utils/controlText'
-import isStoredAsShown from './utils/isStoredAsShown'
+import { isNumber, cn } from './utils'
+import { parse, project, toControl } from './engine/document'
+import type { Projection } from './engine/document'
 import readConfigFromChildren, { collectMentionElements } from './utils/readConfigFromChildren'
 import { useEventCallback } from './utils/useEventCallback'
 import type {
@@ -30,6 +30,7 @@ interface HighlighterProps<Extra extends Record<string, unknown> = Record<string
   /** The selection as the control holds it, whose line breaks the highlighter draws alike. */
   readonly selectionStart: number | null
   readonly selectionEnd: number | null
+  readonly projection?: Projection
   readonly value?: string
   readonly onCaretPositionChange: (position: CaretCoordinates) => void
   readonly containerRef?: (node: HTMLDivElement | null) => void
@@ -70,10 +71,6 @@ interface MentionHighlighterSegment {
 }
 
 type HighlighterSegment = TextHighlighterSegment | MentionHighlighterSegment
-type ParsedHighlighterSegment =
-  | Omit<TextHighlighterSegment, 'shownIndex'>
-  | Omit<MentionHighlighterSegment, 'shownIndex'>
-
 // Alignment, clipping, colour and white space are structural styles; the layout pass
 // gives the highlighter the input's border box, typography, padding and border widths.
 
@@ -240,60 +237,38 @@ const HighlighterMentionSegment = React.memo(function HighlighterMentionSegment(
   return React.cloneElement(child, { id, display, selectionState })
 })
 
-const buildHighlighterSegments = <Extra extends Record<string, unknown>>(
-  value: string,
-  config: ReadonlyArray<MentionChildConfig<Extra>>,
-  singleLine: boolean
-): HighlighterSegment[] => {
-  const parsed: ParsedHighlighterSegment[] = []
-  const componentKeys: Record<string, number> = {}
-
-  const textIteratee = (substr: string, index: number) => {
-    parsed.push({
-      type: 'text',
-      key: `text:${index.toString()}:${substr.length.toString()}`,
-      index,
-      value: substr,
-    })
-  }
-
-  const mentionIteratee = (
-    markup: string,
-    index: number,
-    plainTextIndex: number,
-    id: string,
-    display: string,
-    mentionChildIndex: number
-  ) => {
-    parsed.push({
+const buildHighlighterSegments = (view: Projection): HighlighterSegment[] => {
+  const keys: Record<string, number> = {}
+  const result: HighlighterSegment[] = []
+  for (const span of view.doc.spans) {
+    const shownIndex = toControl(view, span.plain.start)
+    const shown = view.text.slice(shownIndex, toControl(view, span.plain.end))
+    const index = span.stored.start
+    if (span.type === 'text' || result.at(-1)?.type !== 'text') {
+      result.push({
+        type: 'text',
+        key: `text:${index}`,
+        index,
+        shownIndex,
+        value: span.type === 'text' ? shown : '',
+      })
+    }
+    if (span.type === 'text') {
+      continue
+    }
+    result.push({
       type: 'mention',
-      key: `mention:${generateComponentKey(componentKeys, id)}`,
-      id,
+      key: generateComponentKey(keys, JSON.stringify([span.kind, span.id])),
+      id: span.id,
       index,
-      display,
-      mentionChildIndex,
-      plainTextIndex,
-      storedAsShown: isStoredAsShown(markup, display),
+      shownIndex,
+      display: shown,
+      mentionChildIndex: span.childIndex,
+      plainTextIndex: span.plain.start,
+      storedAsShown: span.editing === 'text',
     })
   }
-
-  iterateMentionsMarkup(value, config, mentionIteratee, textIteratee)
-
-  // Drawn with the line breaks the control holds, those of transformed displays included.
-  const shown = toControlParts(
-    parsed.map((segment) => (segment.type === 'text' ? segment.value : segment.display)),
-    singleLine
-  )
-  let shownIndex = 0
-  return parsed.map((segment, at) => {
-    const part = shown[at]
-    const placed: HighlighterSegment =
-      segment.type === 'text'
-        ? { ...segment, shownIndex, value: part }
-        : { ...segment, shownIndex, display: part }
-    shownIndex += part.length
-    return placed
-  })
+  return result
 }
 
 const getSelectionKey = (segment: MentionHighlighterSegment): string =>
@@ -356,6 +331,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
   selectionStart,
   selectionEnd,
   value = '',
+  projection,
   onCaretPositionChange,
   containerRef,
   children,
@@ -378,8 +354,9 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     [configProp, mentionChildren]
   )
   const segments = useMemo(
-    () => buildHighlighterSegments(value, config, controlDropsLineBreaks),
-    [config, controlDropsLineBreaks, value]
+    () =>
+      buildHighlighterSegments(projection ?? project(parse(value, config), controlDropsLineBreaks)),
+    [config, controlDropsLineBreaks, value, projection]
   )
 
   const rootClassName = cn(className)

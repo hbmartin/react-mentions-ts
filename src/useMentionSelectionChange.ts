@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { areMentionConfigsEqual } from './MentionsInputChildren'
-import { createMentionSelectionContext, deriveMentionValueSnapshot } from './MentionsInputDerived'
+import { createMentionSelectionContext } from './MentionsInputDerived'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import { computeMentionSelectionDetails, getMentionSelectionMap } from './MentionsInputSelection'
 import type { MentionSelectionState, MentionsInputProps, PreparedMentionChildConfig } from './types'
@@ -24,6 +24,7 @@ interface UseMentionSelectionChangeArgs<Extra extends Record<string, unknown>> {
 }
 
 interface PreviousSelectionCommit<Extra extends Record<string, unknown>> {
+  snapshot: MentionValueSnapshot<Extra>
   value: string
   config: PreparedMentionChildConfig<Extra>[]
   singleLine: boolean
@@ -43,6 +44,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
   getCurrentSnapshot,
 }: UseMentionSelectionChangeArgs<Extra>) => {
   const previousCommitRef = useRef<PreviousSelectionCommit<Extra>>({
+    snapshot: currentSnapshot,
     value: props.value ?? '',
     config: [...config],
     singleLine,
@@ -83,10 +85,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
       let shouldEmit = selectionPositionsChanged
 
       if (!shouldEmit && valueChanged) {
-        const previousSnapshot = deriveMentionValueSnapshot<Extra>(
-          previousCommit.value,
-          previousCommit.config
-        )
+        const previousSnapshot = previousCommit.snapshot
         const previousSelection = computeMentionSelectionDetails<Extra>(
           previousSnapshot.mentions,
           previousCommit.config,
@@ -111,6 +110,7 @@ export const useMentionSelectionChange = <Extra extends Record<string, unknown>>
     }
 
     previousCommitRef.current = {
+      snapshot: currentSnapshot,
       value: currentValue,
       config: [...config],
       singleLine,

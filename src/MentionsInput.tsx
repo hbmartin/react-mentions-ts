@@ -1,11 +1,13 @@
 import type { KeyboardEvent, ReactElement, ReactNode, Ref } from 'react'
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { cva } from 'class-variance-authority'
 import { createPortal } from 'react-dom'
+import { project, resolveRange } from './engine/document'
+import type { Control } from './engine/document'
 import Highlighter from './Highlighter'
 import { buildMentionsInputInputProps, defaultMentionsInputProps } from './MentionsInputInputProps'
 import MeasurementBridge from './MeasurementBridge'
-import { findStoredAsShownMentionAround, toPlainTextSelection } from './MentionsInputDerived'
+import { findStoredAsShownMentionAround } from './MentionsInputDerived'
 import MentionsInputView from './MentionsInputView'
 import SuggestionsOverlay from './SuggestionsOverlay'
 import {
@@ -113,12 +115,20 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   // The state holds the selection as the control does, and the highlighter draws the text
   // so; the mentions and the queries count the plain text's own offsets, which differ where
   // the control holds some line breaks otherwise.
-  const [selectionStart, selectionEnd] = toPlainTextSelection(
-    currentSnapshot,
-    state.selectionStart,
-    state.selectionEnd,
-    singleLineControl
+  const projection = useMemo(
+    () => project(currentSnapshot, singleLineControl),
+    [currentSnapshot, singleLineControl]
   )
+  const selection =
+    state.selectionStart === null || state.selectionEnd === null
+      ? null
+      : resolveRange(
+          projection,
+          { start: state.selectionStart as Control, end: state.selectionEnd as Control },
+          'selection'
+        )
+  const selectionStart = selection?.plain.start ?? null
+  const selectionEnd = selection?.plain.end ?? null
 
   // Inside a mention stored as shown (`@al|ice`) an inline hint would be drawn over the rest
   // of it, so there the suggestions show as a list, picked with the keyboard as usual.
@@ -443,6 +453,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       caretClassName={props.classNames?.highlighterCaret}
       mentionChildren={mentionChildren}
       config={config}
+      projection={projection}
       value={props.value}
       singleLine={singleLine}
       controlDropsLineBreaks={singleLineControl}

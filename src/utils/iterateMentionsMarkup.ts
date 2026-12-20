@@ -33,6 +33,11 @@ const iterateMentionsMarkup = <Extra extends Record<string, unknown> = Record<st
   collectedMatches.sort((a, b) => {
     if (a.match.index === b.match.index) {
       if (a.match.markup.length === b.match.markup.length) {
+        const left = config[a.childIndex].definition?.kind
+        const right = config[b.childIndex].definition?.kind
+        if (left !== undefined && right !== undefined && left !== right) {
+          return left < right ? -1 : 1
+        }
         return a.childIndex - b.childIndex
       }
       return b.match.markup.length - a.match.markup.length
@@ -45,6 +50,15 @@ const iterateMentionsMarkup = <Extra extends Record<string, unknown> = Record<st
   let currentPlainTextIndex = 0
 
   for (const { match, childIndex } of collectedMatches) {
+    if (
+      !Number.isInteger(match.index) ||
+      match.index < 0 ||
+      match.markup.length === 0 ||
+      match.id.length === 0 ||
+      !value.startsWith(match.markup, match.index)
+    ) {
+      throw new TypeError('Serializer returned an invalid mention range or id')
+    }
     const key = `${match.index}:${match.markup}`
     if (seen.has(key)) {
       continue

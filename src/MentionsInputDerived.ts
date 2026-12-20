@@ -10,15 +10,9 @@ import type { AtomicRanges } from './utils/controlText'
 import { holdsHiddenLineBreaks, toTextOffset, toTextRange } from './utils/controlText'
 import isStoredAsShown from './utils/isStoredAsShown'
 
-export interface MentionValueSnapshot<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  mentions: MentionOccurrence<Extra>[]
-  plainText: string
-  idValue: string
-  /** The `index` of each mention stored exactly as it is shown; these are edited as text. */
-  storedAsShown: ReadonlySet<number>
-}
+import type { Document } from './engine/document'
+export type MentionValueSnapshot<Extra extends Record<string, unknown> = Record<string, unknown>> =
+  Document<Extra>
 
 export const deriveMentionValueSnapshot = <Extra extends Record<string, unknown>>(
   value: string,

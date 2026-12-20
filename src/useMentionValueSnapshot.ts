@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useLayoutEffect } from 'react'
 import type { PreparedMentionsInputChildren } from './MentionsInputChildren'
 import { areMentionConfigsEqual, prepareMentionsInputChildren } from './MentionsInputChildren'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
@@ -31,6 +31,14 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
 
     return deriveMentionValueSnapshot<Extra>(currentValue, preparedChildren.config)
   }, [currentValue, preparedChildren.config])
+
+  useLayoutEffect(() => {
+    snapshotCacheRef.current = {
+      value: currentValue,
+      config: preparedChildren.config,
+      snapshot: currentSnapshot,
+    }
+  }, [currentValue, currentSnapshot, preparedChildren.config])
 
   const getPreparedChildren = useEventCallback(
     (
