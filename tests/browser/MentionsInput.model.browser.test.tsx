@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { commands, userEvent } from 'vitest/browser'
 import type { MentionsInputClassNames, MentionsInputHandle } from '../../src/types'
 import { deletionLosesCaret, isInsideMention, touchesMention } from '../property/arbitraries/edits'
-import { BROWSER_NUM_RUNS } from '../property/fcConfig'
+import { BROWSER_NUM_RUNS, commandsConstraints } from '../property/fcConfig'
 import { KNOWN_BUGS } from '../property/knownBugs'
 import { Harness, checkInvariants, relaxFor } from '../property/model/harness'
 import type { HarnessControls, Recorder, View } from '../property/model/harness'
@@ -22,7 +22,7 @@ import {
   setCaret,
 } from '../property/model/mentionsModel'
 import type { EditorModel } from '../property/model/mentionsModel'
-import { SCENARIOS, usableItems } from '../property/model/scenarios'
+import { SCENARIOS, queryRuleOf, usableItems } from '../property/model/scenarios'
 import type { Scenario } from '../property/model/scenarios'
 import { renderBrowser } from './render'
 import { TAILWIND_LAYOUT_CSS } from './tailwindLayoutCss'
@@ -218,20 +218,25 @@ const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => 
     expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
   }
 
-  const marker = highlighter.querySelector('[data-mentions-caret]')
-  if (marker === null) {
-    return
-  }
   const caret = input.selectionStart ?? 0
-  // The mirror shows where the caret really is. While the highlighter does not
-  // mirror the input (PBT-017) only the overlay's agreement with the
-  // highlighter's own marker is checked.
+  // The highlighter draws its caret marker for a collapsed selection, and only then, in
+  // any text (an empty one, where no list can open, has nothing to draw it in).
+  const marker = highlighter.querySelector('[data-mentions-caret]')
+  if (input.value !== '') {
+    expect(
+      marker !== null,
+      'the highlighter draws a caret marker exactly when the selection is collapsed'
+    ).toBe(input.selectionStart === input.selectionEnd)
+  }
+  // The mirror shows where the caret really is, whatever the highlighter draws. While the
+  // highlighter does not mirror the input (PBT-017) the overlay is checked against the
+  // highlighter's own marker instead.
   const oracle =
     input instanceof HTMLTextAreaElement && boxMirrored && isCollapsed(model)
       ? caretOracle(input)
       : null
 
-  if (oracle !== null && !isInsideMention(model.value, caret)) {
+  if (marker !== null && oracle !== null && !isInsideMention(model.value, caret)) {
     const actual = marker.getBoundingClientRect()
     const drift = { left: actual.left - oracle.caret.left, top: actual.top - oracle.caret.top }
     expect(
@@ -244,8 +249,20 @@ const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => 
   const overlay = container.ownerDocument.querySelector<HTMLElement>('[data-slot="suggestions"]')
   if (overlay !== null) {
     const overlayRect = overlay.getBoundingClientRect()
-    const caretRect = oracle?.caret ?? marker.getBoundingClientRect()
-    const lineBottom = oracle?.lineBottom ?? lineBottomOf(marker.previousElementSibling, marker)
+    const anchor =
+      oracle ??
+      (marker === null
+        ? null
+        : {
+            caret: marker.getBoundingClientRect(),
+            lineBottom: lineBottomOf(marker.previousElementSibling, marker),
+          })
+    // Suggestions open only at a collapsed caret, which the mirror or the marker places.
+    expect(anchor, 'an open overlay with no caret to anchor it').not.toBeNull()
+    if (anchor === null) {
+      return
+    }
+    const { caret: caretRect, lineBottom } = anchor
     const offset = { top: overlayRect.top - lineBottom }
     expect(
       Math.abs(offset.top) <= TOLERANCE,
@@ -314,6 +331,16 @@ class KeysCommand implements BrowserCommand {
       model.selectionStart = end
       typed = this.text.slice(first.length)
     }
+    if (typed === '') {
+      // Nothing else was typed: replacing nothing at a caret inside a mention would
+      // grow to the whole mention and remove it, which the browser does not do.
+      setCaret(model, end, true)
+      refreshed(model)
+      real.anchor = null
+      await settle()
+      check(model, real, this.toString())
+      return
+    }
     const next = replaceSelection(model, typed)
     const touches = typingTouchesMention(model)
     model.value = next.value
@@ -341,8 +368,7 @@ class QueryKeysCommand implements BrowserCommand {
 
   private textFor(model: EditorModel): string {
     const childIndex = this.child % model.scenario.children.length
-    const { trigger } = model.scenario.children[childIndex]
-    const triggerText = typeof trigger === 'string' ? trigger : '@'
+    const triggerText = queryRuleOf(model.scenario.children[childIndex]).trigger
     const items = usableItems(model.scenario, childIndex)
     const name = items.length === 0 ? '' : displayOf(items[this.item % items.length])
     const prefix = /^[a-z]*/i.exec(name.slice(0, this.letters))?.[0] ?? ''
@@ -738,7 +764,7 @@ const commandSequences: fc.Arbitrary<Iterable<BrowserCommand>> = fc.commands(
     keys.map((text) => new DictateCommand(text)),
     fc.constantFrom('a\r\nb', 'c\rd', 'e\nf', '@', 'li').map((text) => new PasteCommand(text)),
   ],
-  { maxCommands: 20, size: '+1' }
+  commandsConstraints({ maxCommands: 20, size: '+1' })
 )
 
 const fixture: fc.Arbitrary<Fixture> = fc
@@ -815,6 +841,41 @@ describe('MentionsInput model (browser)', () => {
     },
     BROWSER_NUM_RUNS * 6000
   )
+
+  // Found in review: a key that re-types the selected character of a mention is a no-op.
+  const retypeInsideBob = (keys: string, after: (model: EditorModel, real: Real) => void) =>
+    withFixture({ scenario: SCENARIOS[0], style: 'default', autoResize: false }, async (setup) => {
+      const { model, real } = setup()
+      await fc.asyncModelRun(
+        () => ({ model, real }),
+        [
+          new QueryKeysCommand(0, 1, 2),
+          new PickCommand([], 'Enter'),
+          new ArrowCommand('left', false),
+          new ArrowCommand('left', false),
+          new ArrowCommand('right', true),
+          new KeysCommand(keys),
+        ]
+      )
+      after(model, real)
+    })
+
+  it('re-typing the selected o of the mention Bob keeps it, with the caret after the o', () =>
+    retypeInsideBob('o', (model, real) => {
+      expect(real.recorder.value).toBe('@[Bob](bob)')
+      expect([real.input.value, real.input.selectionStart, real.input.selectionEnd]).toEqual([
+        'Bob',
+        2,
+        2,
+      ])
+      expect(model.value.mentions).toHaveLength(1)
+    }))
+
+  it('a key after the re-typed o of the mention Bob edits it as a key at that caret does', () =>
+    retypeInsideBob('ox', (model, real) => {
+      expect(real.recorder.value).toBe(model.value.value)
+      expect(real.input.value).toBe(model.value.plain)
+    }))
 
   // PBT-015, -017, -018, -019, -020, -021 and -023 are fixed in v7: their pinned
   // reproductions pass in Chromium, and the property above runs without their exclusions.

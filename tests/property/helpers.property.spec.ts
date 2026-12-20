@@ -51,9 +51,14 @@ const fold = (
   ignoreAccents: boolean,
   caseInsensitive: boolean | undefined
 ): string => {
-  const stripped = ignoreAccents ? text.normalize('NFD').replaceAll(/\p{M}/gu, '') : text
-  return caseInsensitive === false ? stripped : stripped.toLowerCase()
+  // getSubstringIndex folds case in the runtime's locale, then strips accents, as this does.
+  const cased = caseInsensitive === false ? text : text.toLocaleLowerCase()
+  return ignoreAccents ? cased.normalize('NFD').replaceAll(/\p{M}/gu, '') : cased
 }
+
+// Whether the runtime's locale lowercases `İ` to two code units (`i` and a combining
+// dot), the length change PBT-024 needs. A Turkish locale lowercases it to one, `i`.
+const DOTTED_I_FOLD_EXPANDS = 'İ'.toLocaleLowerCase().length === 2
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff
 const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff
@@ -97,7 +102,7 @@ describe('getSubstringIndex properties', () => {
     !ignoreAccents &&
     caseInsensitive !== false &&
     /^\p{M}/u.test(needle) &&
-    [...haystack].some((char) => char.toLowerCase().length !== char.length)
+    [...haystack].some((char) => char.toLocaleLowerCase().length !== char.length)
 
   test.prop([
     searchCase.filter(
@@ -112,17 +117,24 @@ describe('getSubstringIndex properties', () => {
     findsNeedle
   )
 
-  knownBug(
-    KNOWN_BUGS.markNeedleAfterCaseFold,
-    'a combining-mark query after İ is reported at the base letter',
+  // The pin needs `İ` to fold to two code units: under a Turkish locale there is no
+  // expansion to misreport, so it would pass and turn its expected failure red.
+  describe.skipIf(!DOTTED_I_FOLD_EXPANDS)(
+    'in a locale where İ lowercases to two code units',
     () => {
-      // 'İ' lowercases to two code units. The mark is at 2; it is reported at 1, the 'e'.
-      findsNeedle({
-        haystack: 'İe\u0301',
-        needle: '\u0301',
-        ignoreAccents: false,
-        caseInsensitive: undefined,
-      })
+      knownBug(
+        KNOWN_BUGS.markNeedleAfterCaseFold,
+        'a combining-mark query after İ is reported at the base letter',
+        () => {
+          // 'İ' lowercases to two code units. The mark is at 2; it is reported at 1, the 'e'.
+          findsNeedle({
+            haystack: 'İe\u0301',
+            needle: '\u0301',
+            ignoreAccents: false,
+            caseInsensitive: undefined,
+          })
+        }
+      )
     }
   )
 })

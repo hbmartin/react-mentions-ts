@@ -109,10 +109,12 @@ describe('array data provider properties', () => {
     })(query)
 
     for (const item of page.items) {
-      for (const { start, end } of (item.highlights ?? []) as Array<{
-        start: number
-        end: number
-      }>) {
+      const highlights = (item.highlights ?? []) as Array<{ start: number; end: number }>
+      // A returned item matched the query, so a nonempty query highlights it.
+      if (query !== '') {
+        expect(highlights.length).toBeGreaterThan(0)
+      }
+      for (const { start, end } of highlights) {
         expect(fold((item.display ?? '').slice(start, end), ignoreAccents)).toBe(
           fold(query, ignoreAccents)
         )
@@ -127,11 +129,14 @@ describe('array data provider properties', () => {
   )
 
   // Formerly the PBT-012 pin; kept as a regular example of the fixed behaviour.
-  it('a decomposed ç in the display, a composed one in the query', () =>
-    highlightsMatch({
-      displays: ['Franc\u0327ois'],
+  it('a decomposed ç in the display, a composed one in the query', async () => {
+    const page = await getDataProvider([{ id: 0, display: 'Franc\u0327ois' }], {
       ignoreAccents: true,
-      maxSuggestions: undefined,
-      query: 'ço',
-    }))
+      signal: new AbortController().signal,
+      getSubstringIndex,
+    })('ço')
+    expect(page.items.map(({ id, highlights }) => ({ id, highlights }))).toEqual([
+      { id: 0, highlights: [{ start: 4, end: 7 }] },
+    ])
+  })
 })

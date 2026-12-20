@@ -152,8 +152,10 @@ it('PBT-012 maps both highlight boundaries back to the decomposed display', asyn
     getSubstringIndex,
   })
   const { items } = await provider('ço')
-  const highlight = items[0].highlights![0]
-  expect(display.slice(highlight.start, highlight.end)).toBe('c\u0327o')
+  expect(items.map(({ id, highlights }) => ({ id, highlights }))).toEqual([
+    { id: '1', highlights: [{ start: 4, end: 7 }] },
+  ])
+  expect(display.slice(4, 7)).toBe('c\u0327o')
 })
 
 describe('PBT-025 a paste or insertText of the selected text', () => {

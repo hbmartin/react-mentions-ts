@@ -1,7 +1,7 @@
 import { fc, test } from '@fast-check/vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, vi } from 'vitest'
+import { afterAll, describe, expect, vi } from 'vitest'
 import { Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionSearchContext } from '../../../src/types'
 import { propertyTimeout, scaledRuns } from '../fcConfig'
@@ -20,6 +20,10 @@ import { propertyTimeout, scaledRuns } from '../fcConfig'
 //   responses arrive (tests/MentionsInput.spec.tsx: "keeps suggestions cleared
 //   when a late page result resolves after escape")
 // - nothing is logged through console.error, aborted requests included
+//
+// The model keeps its own text and query: each edit must send exactly one
+// request, for the query the edit produced, and every case starts with
+// competing requests so that responses can settle out of order.
 
 const PEOPLE: MentionDataItem[] = [
   { id: 'alice', display: 'Alice' },
@@ -37,8 +41,6 @@ interface Request {
   readonly query: string
   readonly results: MentionDataItem[]
   settled: boolean
-  /** Whether it was still the latest request when its response arrived. */
-  latestWhenSettled: boolean
 }
 
 type Step =
@@ -47,10 +49,12 @@ type Step =
   | { readonly kind: 'respond'; readonly count: number }
   | { readonly kind: 'escape' }
 
+const typeStep = fc
+  .constantFrom('a', 'l', 'i', 'e', 'o', 'n', 'b', 'x')
+  .map((text) => ({ kind: 'type', text }) as const)
+
 const step: fc.Arbitrary<Step> = fc.oneof(
-  fc
-    .constantFrom('a', 'l', 'i', 'e', 'o', 'n', 'b', 'x')
-    .map((text) => ({ kind: 'type', text }) as const),
+  typeStep,
   fc.constant({ kind: 'backspace' } as const),
   fc.constant({ kind: 'escape' } as const),
   fc.integer({ min: 1, max: 3 }).map((count) => ({ kind: 'respond', count }) as const)
@@ -70,33 +74,51 @@ const optionTexts = (): string[] =>
 const displays = (items: ReadonlyArray<MentionDataItem>): string[] =>
   items.map(({ display, id }) => display ?? String(id))
 
+// Two letters before anything else: with the request for `@`, three are in
+// flight at once, and the scheduler can settle them in any order.
+const steps: fc.Arbitrary<Step[]> = fc
+  .tuple(typeStep, typeStep, fc.array(step, { maxLength: 12 }))
+  .map(([first, second, rest]) => [first, second, ...rest])
+
 describe('async suggestions under any response order', () => {
-  test.prop([fc.scheduler(), fc.array(step, { minLength: 1, maxLength: 14 }), fc.boolean()], {
+  // Cases where a response arrived after a newer request had already been answered.
+  let outOfOrder = 0
+  let cases = 0
+  afterAll(() => {
+    if (cases > 0) {
+      expect(outOfOrder).toBeGreaterThan(0)
+    }
+  })
+
+  test.prop([fc.scheduler(), steps, fc.boolean()], {
     numRuns: scaledRuns(0.5, 20),
   })(
     'shows the latest query’s results, keeps the last ones while loading, and never shows stale ones',
     async (scheduler, steps, rejectOnAbort) => {
+      cases += 1
       const consoleError = vi.spyOn(console, 'error')
       const requests: Request[] = []
-      // The last response that arrived while it was the latest: what the list should show.
+      // What the model expects: the text, the request for its query, and the last
+      // response that arrived while its request was the live one.
+      let text = '@'
+      let live: Request | null = null
       let lastApplied: MentionDataItem[] = []
       // Escape closed the list; the next edit opens it again.
       let dismissed = false
+      let answeredNewer = false
 
       const provider = (query: string, { signal }: MentionSearchContext) => {
-        const request: Request = {
-          query,
-          results: resultsFor(query),
-          settled: false,
-          latestWhenSettled: false,
-        }
+        const request: Request = { query, results: resultsFor(query), settled: false }
         requests.push(request)
         const response = scheduler
           .schedule(Promise.resolve(request.results), `respond(${JSON.stringify(query)})`)
           .then((results) => {
             request.settled = true
-            request.latestWhenSettled = requests.at(-1) === request && !signal.aborted
-            if (request.latestWhenSettled) {
+            const newer = requests.slice(requests.indexOf(request) + 1)
+            if (newer.some(({ settled }) => settled)) {
+              answeredNewer = true
+            }
+            if (request === live) {
               lastApplied = results
             }
             return results
@@ -141,38 +163,44 @@ describe('async suggestions under any response order', () => {
       }
 
       const check = (): void => {
-        const latest = requests.at(-1)
         if (dismissed) {
           expect(document.querySelector('[data-slot="suggestions"]')).toBeNull()
-        } else if (latest?.settled === true) {
-          expect(optionTexts()).toEqual(displays(latest.results))
+        } else if (live?.settled === true) {
+          expect(optionTexts()).toEqual(displays(live.results))
         } else {
           expect(optionTexts()).toEqual(displays(lastApplied))
         }
         expect(consoleError).not.toHaveBeenCalled()
       }
 
-      try {
-        typeValue('@', '@')
+      // An edit sends exactly one request, for the query after the trigger.
+      const edit = async (next: string, key: string): Promise<void> => {
+        const sent = requests.length
+        text = next
+        dismissed = false
+        typeValue(next, key)
         await flush()
+        expect(requests.map(({ query }) => query).slice(sent)).toEqual([text.slice(1)])
+        live = requests[sent]
+      }
+
+      try {
+        await edit('@', '@')
         check()
         for (const current of steps) {
           if (current.kind === 'type') {
-            dismissed = false
-            typeValue(`${input.value}${current.text}`, current.text)
+            await edit(`${text}${current.text}`, current.text)
           } else if (current.kind === 'backspace') {
-            if (input.value.length > 1) {
-              dismissed = false
-              typeValue(input.value.slice(0, -1), 'Backspace')
+            if (text.length > 1) {
+              await edit(text.slice(0, -1), 'Backspace')
             }
           } else if (current.kind === 'escape') {
-            // PBT-022 (Escape ignored while only the loading status shows) is fixed in v7.
-            const open = document.querySelector('[data-slot="suggestions"]') !== null
+            // The text always holds an open `@` query, so Escape always closes the list
+            // (PBT-022, Escape ignored while only the loading status shows, is fixed in v7).
             fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 })
-            if (open) {
-              dismissed = true
-              lastApplied = []
-            }
+            dismissed = true
+            live = null
+            lastApplied = []
           } else {
             await act(async () => {
               for (let index = 0; index < current.count && scheduler.count() > 0; index += 1) {
@@ -189,6 +217,9 @@ describe('async suggestions under any response order', () => {
         })
         await flush()
         check()
+        if (answeredNewer) {
+          outOfOrder += 1
+        }
         expect(
           document.querySelector('[data-slot="suggestions"]')?.getAttribute('aria-busy') ?? 'false'
         ).toBe('false')

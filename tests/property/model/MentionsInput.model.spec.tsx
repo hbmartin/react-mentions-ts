@@ -12,7 +12,7 @@ import {
 } from '../arbitraries/edits'
 import { buildValueModel, createMentionSegment } from '../arbitraries/value'
 import type { Segment } from '../arbitraries/value'
-import { propertyTimeout, scaledRuns } from '../fcConfig'
+import { commandsConstraints, propertyTimeout, scaledRuns } from '../fcConfig'
 import { KNOWN_BUGS } from '../knownBugs'
 import {
   Harness,
@@ -37,7 +37,7 @@ import {
   setCaret,
 } from './mentionsModel'
 import type { EditorModel } from './mentionsModel'
-import { SCENARIOS, scenarioConfigCase, usableItems } from './scenarios'
+import { SCENARIOS, queryRuleOf, scenarioConfigCase, usableItems } from './scenarios'
 import type { Scenario } from './scenarios'
 
 // Model-based test of the component in jsdom (plan, Layer 2). Each run renders
@@ -207,8 +207,7 @@ class TypeQueryCommand implements MentionsCommand {
 
   private textFor(model: EditorModel): string {
     const childIndex = this.child % model.scenario.children.length
-    const { trigger } = model.scenario.children[childIndex]
-    const triggerText = typeof trigger === 'string' ? trigger : '@'
+    const triggerText = queryRuleOf(model.scenario.children[childIndex]).trigger
     const items = usableItems(model.scenario, childIndex)
     const name = items.length === 0 ? '' : displayOf(items[this.item % items.length])
     const before = model.value.plain.slice(0, model.selectionStart)
@@ -528,7 +527,7 @@ const commands: fc.Arbitrary<Iterable<MentionsCommand>> = fc.commands(
       )
       .map((parts) => new ExternalResetCommand(parts)),
   ],
-  { maxCommands: 30, size: '+1' }
+  commandsConstraints({ maxCommands: 30, size: '+1' })
 )
 
 type Setup = () => { model: EditorModel; real: Real }

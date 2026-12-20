@@ -25,7 +25,7 @@ To keep the benchmark honest:
 | Command                                                   | What it does                                                                                                                                                                                                                         |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pnpm test:property`                                      | L1 and L2 at 100 runs per property (`FC_NUM_RUNS` changes that).                                                                                                                                                                     |
-| `pnpm test:property:deep`                                 | The same at 5000 runs.                                                                                                                                                                                                               |
+| `pnpm test:property:deep`                                 | The same at 5000 runs, on 4 workers, with a 60 s test timeout that `propertyTimeout` never goes below.                                                                                                                               |
 | `pnpm test:browser:property`                              | L3, at 25 runs (`FC_BROWSER_NUM_RUNS` changes that).                                                                                                                                                                                 |
 | `pnpm test:bombadil [--fixture id]... [--fuzz] [--smoke]` | Bombadil, 2 minutes per fixture (`BOMBADIL_TIME` changes that). It starts `pnpm demo` unless something already serves port 3033. Traces go to `report/bombadil/<time>/`. Open one with `pnpm exec bombadil browser inspect <trace>`. |
 | `pnpm typecheck:bombadil`                                 | Typechecks the Bombadil specs and the harness page. The specs import `.ts` files, so they have their own `bombadil/tsconfig.json`.                                                                                                   |
@@ -34,12 +34,13 @@ Every known bug is pinned by a `knownBug(...)` test. That is an expected failure
 
 | Switch                              | Effect                                                                                                                                                                                            |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PBT_SHOW_KNOWN_BUGS=1`             | Runs the pins as ordinary tests, so each shows its failure. Example: `PBT_SHOW_KNOWN_BUGS=1 pnpm test:property -t PBT-012`.                                                                       |
+| `PBT_SHOW_KNOWN_BUGS=1`             | Runs the pins as ordinary tests, so each shows its failure. Example: `PBT_SHOW_KNOWN_BUGS=1 pnpm test:property -t PBT-024`.                                                                       |
 | `PBT_INCLUDE_KNOWN_BUGS=1`          | Turns off every exclusion, so the general properties search the known bugs' input classes too. It also opens Bombadil's page with `strict=1`, which turns off any known-bug gate (none on 7.0.0). |
 | `FC_SEED`, `FC_PATH`, `FC_NUM_RUNS` | Replay an L1 failure. A seed and path replay only with the same run count and the same generators. Some generators changed after a seed below was found, so the pin is the reliable replay.       |
+| `FC_REPLAY_PATH`                    | Also replays an L2 or L3 failure with them: copy the replayPath from the `/*replayPath="…"*/` comment after the counterexample's command list.                                                    |
 | `FC_VERBOSE=1`, `PBT_STATS=1`       | Print fast-check's run details, and the L2 step mix.                                                                                                                                              |
 
-A model-based failure (L2 or L3) replays only as its command list, never by seed. Each such pin calls `replay(fixture, ...commands)`, which runs the steps directly and skips their `check()` guards.
+A model-based failure (L2 or L3) replays by seed only with `FC_REPLAY_PATH` as well, and only while the commands and generators stay the same. Each pin calls `replay(fixture, ...commands)`, which runs the steps directly and skips their `check()` guards.
 
 ## Findings
 

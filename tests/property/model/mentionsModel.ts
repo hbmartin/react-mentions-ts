@@ -4,8 +4,8 @@ import { applyEditToModel, isInsideMention, snapOutOfMentions } from '../arbitra
 import { normalizeNewlines } from '../arbitraries/text'
 import { buildValueModel, createMentionSegment } from '../arbitraries/value'
 import type { Segment, ValueModel } from '../arbitraries/value'
-import { scenarioConfigCase, usableItems } from './scenarios'
-import type { Scenario } from './scenarios'
+import { queryRuleOf, scenarioConfigCase, usableItems } from './scenarios'
+import type { QueryRule, Scenario } from './scenarios'
 
 /**
  * How closely the suggestions list can be predicted after a step:
@@ -66,12 +66,40 @@ export interface ExpectedQuery {
   readonly start: number
 }
 
+const WHITESPACE = /\s/u
+
 /**
- * The open queries at a collapsed caret (README "Triggers"): each child's
- * trigger regex runs on the text between the end of the last mention before
- * the caret and the caret. A caret inside a mention opens nothing.
+ * Where a trigger's rule opens a query in `text`, which ends at the caret (README
+ * "Mention props", makeTriggerRegex JSDoc): at the first trigger that starts the text or
+ * follows white space, and whose query, the rest of the text, holds no white space
+ * (unless allowed) and no character of the trigger. Written from the rule, not from the
+ * regex the component builds, so a regex that stops matching cannot go unnoticed.
  */
-export const expectedQueries = (value: ValueModel, caret: number): ExpectedQuery[] => {
+const openQuery = (text: string, rule: QueryRule): { start: number; query: string } | null => {
+  for (let start = 0; start + rule.trigger.length <= text.length; start += 1) {
+    if (!text.startsWith(rule.trigger, start) || (start > 0 && !WHITESPACE.test(text[start - 1]))) {
+      continue
+    }
+    const query = text.slice(start + rule.trigger.length)
+    const stops = (char: string): boolean =>
+      (!rule.allowSpaceInQuery && WHITESPACE.test(char)) || rule.trigger.includes(char)
+    if (![...query].some((char) => stops(char))) {
+      return { start, query }
+    }
+  }
+  return null
+}
+
+/**
+ * The open queries at a collapsed caret: each child's declared rule runs on the
+ * text between the end of the last mention before the caret and the caret. A
+ * caret inside a mention opens nothing.
+ */
+export const expectedQueries = (
+  scenario: Scenario,
+  value: ValueModel,
+  caret: number
+): ExpectedQuery[] => {
   if (isInsideMention(value, caret)) {
     return []
   }
@@ -80,18 +108,11 @@ export const expectedQueries = (value: ValueModel, caret: number): ExpectedQuery
     .filter((end) => end <= caret)
     .reduce((latest, end) => Math.max(latest, end), 0)
   const substring = value.plain.slice(lastMentionEnd, caret)
-  return value.configCase.config.flatMap((child, childIndex) => {
-    const match = child.query?.regex.exec(substring)
-    if (!match || typeof match[1] !== 'string' || typeof match[2] !== 'string') {
-      return []
-    }
-    return [
-      {
-        childIndex,
-        query: match[2],
-        start: lastMentionEnd + substring.indexOf(match[1], match.index),
-      },
-    ]
+  return scenario.children.flatMap((child, childIndex) => {
+    const open = openQuery(substring, queryRuleOf(child))
+    return open === null
+      ? []
+      : [{ childIndex, query: open.query, start: lastMentionEnd + open.start }]
   })
 }
 
@@ -109,15 +130,15 @@ const fold = (text: string, ignoreAccents: boolean): string =>
 /**
  * The suggestions at a caret (README "Data"): for each open query, the child's
  * items whose display contains the query, ignoring case (and accents when the
- * trigger regex is Unicode-aware), in data order, children in order.
+ * rule ignores them), in data order, children in order.
  */
 export const suggestionsAt = (
   scenario: Scenario,
   value: ValueModel,
   caret: number
 ): ExpectedSuggestion[] =>
-  expectedQueries(value, caret).flatMap((query) => {
-    const ignoreAccents = value.configCase.config[query.childIndex].query?.ignoreAccents ?? false
+  expectedQueries(scenario, value, caret).flatMap((query) => {
+    const { ignoreAccents } = queryRuleOf(scenario.children[query.childIndex])
     const needle = fold(query.query, ignoreAccents)
     return usableItems(scenario, query.childIndex)
       .filter((item) => fold(displayOf(item), ignoreAccents).includes(needle))

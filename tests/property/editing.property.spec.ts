@@ -504,37 +504,45 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
     // single-line input hides the line breaks the value keeps. Hidden is not undeletable:
     // once the person deletes everything the input shows, nothing should be left behind.
     const config = atConfig
-    const deleteBackward = (frame: Frame): EditResult<Record<string, unknown>> => {
-      const caret = frame.selection.end
+    /** Backspace, or Delete with `forward`: a collapsed caret removes one character. */
+    const deleteKey = (frame: Frame, forward = false): EditResult<Record<string, unknown>> => {
+      const { start, end } = frame.selection
       const { text } = frame.view
-      const collapsed = frame.selection.start === caret
-      const from = collapsed ? caret - 1 : frame.selection.start
+      const from = start === end && !forward ? start - 1 : start
+      const to = start === end && forward ? end + 1 : end
       return edit(frame, {
         type: 'input',
-        textAfter: text.slice(0, from) + text.slice(caret),
+        textAfter: text.slice(0, from) + text.slice(to),
         selectionAfter: selection(from),
-        inputType: 'deleteContentBackward',
+        inputType: forward ? 'deleteContentForward' : 'deleteContentBackward',
         composing: false,
       })
     }
 
     // PBT-026, fixed: a deletion that leaves no visible text takes the whole value.
-    it('Backspace over every character of "ac\\nd" empties it', () => {
+    it('three Backspaces over "ac\\nd" (shown "acd") empty it', () => {
       let frame = frameFor('ac\nd', config, 3, 3, true)
-      while (frame.view.text.length > 0) {
-        const result = deleteBackward(frame)
+      const steps: Array<{ shown: string; value: string }> = []
+      for (let press = 0; press < 3; press += 1) {
+        const result = deleteKey(frame)
         expect(result.type).toBe('changed')
         if (result.type !== 'changed') {
           return
         }
         frame = { view: result.view, config, selection: result.selection }
+        steps.push({ shown: frame.view.text, value: frame.view.doc.value })
       }
-      expect(frame.view.doc.value).toBe('')
+      // Each press removes one shown character; the last also takes the hidden break.
+      expect(steps).toEqual([
+        { shown: 'ac', value: 'ac\n' },
+        { shown: 'a', value: 'a\n' },
+        { shown: '', value: '' },
+      ])
     })
 
     it('select all and Delete on "ab\\n" empties it', () => {
       const frame = frameFor('ab\n', config, 0, 2, true)
-      const result = deleteBackward(frame)
+      const result = deleteKey(frame, true)
 
       expect(result.type === 'changed' ? result.doc.value : frame.view.doc.value).toBe('')
     })
