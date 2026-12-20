@@ -54,7 +54,7 @@ it.each(['cut', 'paste', 'insert-text'] as const)(
     expect(result).toMatchObject({
       type: 'changed',
       removedAtomic: [],
-      doc: { value: 'x' + text + hidden + 'Z' },
+      doc: { value: 'x' + hidden + text + 'Z' },
       selection: selection(1 + text.length),
       splice: {
         replaced: { start: 1, end: 3 + hidden.length },
@@ -63,3 +63,17 @@ it.each(['cut', 'paste', 'insert-text'] as const)(
     })
   }
 )
+
+it('does not guard a CR and transformed LF already folded before an invisible insertion', () => {
+  const config = [
+    { ...person, displayTransform: (id: string | number) => (id === '7' ? '\nAda' : '') },
+  ]
+  const before = frame('x\r@[Ada](7)', 2, 2, config)
+  expect(edit(before, { type: 'insert-text', text: '@[H](9)' })).toMatchObject({
+    type: 'changed',
+    doc: { value: 'x\r@[H](9)@[Ada](7)' },
+    view: { text: 'x\nAda' },
+    selection: selection(2),
+    removedAtomic: [],
+  })
+})

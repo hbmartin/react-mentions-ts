@@ -7,7 +7,7 @@ import type {
   SyntheticEvent,
 } from 'react'
 import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
-import type { Projection } from './engine/document'
+import { toControl, toPlain, type Projection } from './engine/document'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import type {
@@ -238,8 +238,15 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const input = argsRef.current.inputElementRef.current
     if (input && event.target === input) {
       const before = frame()
-      captured.current =
-        before && before.view.text === input.value ? { input, before, event } : null
+      const snapshot = before && before.view.text === input.value ? { input, before, event } : null
+      captured.current = snapshot
+      // A no-op has no matching input. Keep the range through native default
+      // processing, but never lend it to a later task or a newer capture.
+      setTimeout(() => {
+        if (captured.current === snapshot) {
+          captured.current = null
+        }
+      }, 0)
     }
   })
 
@@ -252,7 +259,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     }
     const native = event.nativeEvent as NativeInputEvent
     const input = event.target
-    const change = composition.resolveChange(native, input, input.value)
+    const change = composition.resolveChange(native, input)
     const range =
       snapshot?.input === input &&
       snapshot.before.view === before.view &&
@@ -275,8 +282,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
     )
     if (change.isCompositionInput && result.type === 'changed') {
-      const { start, end } = result.selection
-      composition.updateSelection(change, start, end)
+      const start = toControl(
+        result.view,
+        toPlain(result.doc, result.splice.inserted.start, 'start')
+      )
+      composition.updateSelection(start, result.selection.end)
     }
     commit(before, result, event.nativeEvent)
     argsRef.current.props.onChange?.(event)
@@ -305,6 +315,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
       const selectionStart = input.selectionStart ?? null
       const selectionEnd = input.selectionEnd ?? null
+      const pending = captured.current?.before.selection
+      if (
+        pending &&
+        input.value === projection.text &&
+        (pending.start !== selectionStart || pending.end !== selectionEnd)
+      ) {
+        captured.current = null
+      }
       const selectionChanged =
         selectionStart !== stateRef.current.selectionStart ||
         selectionEnd !== stateRef.current.selectionEnd
@@ -348,6 +366,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const handleBlur = useEventCallback((event: ReactFocusEvent<InputElement>): void => {
+    captured.current = null
     const clickedSuggestion = press.current !== null
     release()
 
@@ -404,11 +423,13 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   const handleCompositionStart = useEventCallback(
     (event?: React.CompositionEvent<InputElement>) => {
+      captured.current = null
       composition.handleCompositionStart(event)
       clearSuggestions()
     }
   )
   const handleCompositionEnd = useEventCallback(() => {
+    captured.current = null
     composition.handleCompositionEnd()
     syncSelectionFromInput('select')
   })

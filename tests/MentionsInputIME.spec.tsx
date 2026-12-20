@@ -234,3 +234,47 @@ describe('mobile-style input events', () => {
     expect(change.mentions).toHaveLength(1)
   })
 })
+
+it('tracks only the applied IME range when the composition data includes the preceding mention', () => {
+  const changed = vi.fn()
+  render(<ControlledHarness initialValue="@[Ada](7)" onMentionsChange={changed} />)
+  const input = getTextarea()
+  input.setSelectionRange(3, 3)
+  fireEvent.compositionStart(input)
+  for (const value of ['Adam', 'Adams', 'AdaM']) {
+    fireCompositionInput(input, { value, data: value, caret: value.length })
+    expect(lastChange(changed)).toMatchObject({
+      value: '@[Ada](7)' + value.slice(3),
+      removedAtomic: [],
+    })
+    expect(input.selectionStart).toBe(value.length)
+  }
+  fireEvent.compositionEnd(input)
+})
+
+it('allows composition to replace a deliberately selected label', () => {
+  const changed = vi.fn()
+  render(<ControlledHarness initialValue="@[Ada](7)" onMentionsChange={changed} />)
+  const input = getTextarea()
+  input.setSelectionRange(0, 3)
+  fireEvent.compositionStart(input)
+  fireCompositionInput(input, { value: 'Adam', data: 'Adam', caret: 4 })
+  expect(lastChange(changed)).toMatchObject({ value: 'Adam', removedAtomic: [{ id: '7' }] })
+  fireEvent.compositionEnd(input)
+})
+
+it.each(['selection', 'task'])('expires a no-op beforeinput after a new %s', async (boundary) => {
+  const changed = vi.fn()
+  render(<ControlledHarness initialValue="@[Ada](7)!" onMentionsChange={changed} />)
+  const input = getTextarea()
+  fireEvent.select(input, { target: { selectionStart: 3, selectionEnd: 3 } })
+  input.setSelectionRange(0, 3)
+  fireEvent(input, new InputEvent('beforeinput', { bubbles: true, inputType: 'insertText' }))
+  input.setSelectionRange(3, 3)
+  if (boundary === 'task') await new Promise((resolve) => setTimeout(resolve, 0))
+  else fireEvent(document, new Event('selectionchange'))
+  setNativeValue(input, 'AdaX!')
+  input.setSelectionRange(4, 4)
+  fireEvent(input, new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+  expect(lastChange(changed)).toMatchObject({ value: '@[Ada](7)X!', removedAtomic: [] })
+})
