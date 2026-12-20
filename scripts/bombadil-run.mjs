@@ -24,6 +24,9 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
+// Run the tools' own scripts with this Node, so nothing is looked up on PATH.
+const VITE = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
+const BOMBADIL = path.join(ROOT, 'node_modules', '@antithesishq', 'bombadil', 'bin', 'bombadil.js')
 const PORT = 3033
 const ORIGIN = `http://localhost:${PORT}`
 
@@ -102,7 +105,11 @@ const startServer = async () => {
     console.log(`Using the server already at ${ORIGIN}`)
     return () => {}
   }
-  const server = spawn('pnpm', ['demo', '--strictPort'], { cwd: ROOT, stdio: 'ignore' })
+  const server = spawn(
+    process.execPath,
+    [VITE, '--config', 'demo/vite.config.ts', '--strictPort'],
+    { cwd: ROOT, stdio: 'ignore' }
+  )
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (await serverResponds()) {
       return () => server.kill()
@@ -114,7 +121,7 @@ const startServer = async () => {
 }
 
 const bombadil = (args, chrome) =>
-  spawnSync('pnpm', ['exec', 'bombadil', ...args], {
+  spawnSync(process.execPath, [BOMBADIL, ...args], {
     cwd: ROOT,
     // Bombadil warns on every reload it makes; RUST_LOG=warn shows those again.
     env: { RUST_LOG: 'error', ...process.env, CHROME: chrome.path },
@@ -127,7 +134,7 @@ const bombadil = (args, chrome) =>
 const violatedProperties = (traces) => {
   const names = new Set()
   for (const trace of traces) {
-    const output = spawnSync('pnpm', ['exec', 'bombadil', 'trace', trace], {
+    const output = spawnSync(process.execPath, [BOMBADIL, 'trace', trace], {
       cwd: ROOT,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
@@ -138,7 +145,7 @@ const violatedProperties = (traces) => {
       }
     }
   }
-  return [...names].sort()
+  return [...names].toSorted((left, right) => left.localeCompare(right))
 }
 
 const runFixture = (fixture, spec, chrome, outputDirectory) => {

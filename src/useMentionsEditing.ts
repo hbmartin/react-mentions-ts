@@ -148,6 +148,19 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           dismiss()
           return true
         }
+        const input = inputElementRef.current
+        if (result.selection && input) {
+          // The value stays, so no proposal reaches the owner: place the caret here,
+          // and read the queries as any other paste or insertText does.
+          const { start, end } = result.selection
+          release()
+          dismissedRef.current = null
+          input.focus()
+          input.setSelectionRange(start, end)
+          setState({ selectionStart: start, selectionEnd: end })
+          updateMentionsQueries(before.view, end, 'edit')
+          return true
+        }
         return false
       }
       const { doc, view, selection: range, cause, queries } = result
