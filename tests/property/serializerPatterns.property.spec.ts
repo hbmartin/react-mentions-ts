@@ -59,16 +59,14 @@ const PATTERN_CASES: ReadonlyArray<PatternCase> = [
     name: 'ids holding ) and ]',
     markup: '@[__display__](__id__)',
     options: { idPattern: /[a-z]+(?:[)\]][a-z]+)*/ },
-    id: fc
-      .array(letters(LOWER, 3), { minLength: 1, maxLength: 3 })
-      .chain((parts) =>
-        fc
-          .array(fc.constantFrom(')', ']'), {
-            minLength: parts.length - 1,
-            maxLength: parts.length - 1,
-          })
-          .map((joins) => parts.map((part, index) => `${part}${joins[index] ?? ''}`).join(''))
-      ),
+    id: fc.array(letters(LOWER, 3), { minLength: 1, maxLength: 3 }).chain((parts) =>
+      fc
+        .array(fc.constantFrom(')', ']'), {
+          minLength: parts.length - 1,
+          maxLength: parts.length - 1,
+        })
+        .map((joins) => parts.map((part, index) => `${part}${joins[index] ?? ''}`).join(''))
+    ),
     display: letters('Abc d'),
     text: SAFE_TEXT,
   },
