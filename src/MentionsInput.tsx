@@ -139,6 +139,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     composition,
     ownerDocument: mounted?.ownerDocument,
     propose: owner.propose,
+    advanceSelection: owner.advanceSelection,
     nextCommand: owner.nextCommand,
     projection,
     props,

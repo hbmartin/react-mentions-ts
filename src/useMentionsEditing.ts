@@ -29,6 +29,7 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   ownerDocument: Document | undefined
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
+  advanceSelection: (range: Proposal['selection'], target: InputElement) => () => boolean
   nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
@@ -151,14 +152,21 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const input = inputElementRef.current
         if (result.selection && input) {
           // The value stays, so no proposal reaches the owner: place the caret here,
-          // and read the queries as any other paste or insertText does.
+          // and read the queries as any other paste or insertText does. Like a
+          // change, only insertText takes focus, and only once the caret is placed,
+          // so an onFocus handler's command reads it.
           const { start, end } = result.selection
           release()
           dismissedRef.current = null
-          input.focus()
+          const isCurrent = argsRef.current.advanceSelection(result.selection, input)
           input.setSelectionRange(start, end)
           setState({ selectionStart: start, selectionEnd: end })
-          updateMentionsQueries(before.view, end, 'edit')
+          if (result.cause?.type === 'insert-text') {
+            input.focus()
+          }
+          if (isCurrent()) {
+            updateMentionsQueries(before.view, end, 'edit')
+          }
           return true
         }
         return false

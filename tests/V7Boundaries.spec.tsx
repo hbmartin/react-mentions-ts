@@ -191,6 +191,80 @@ describe('PBT-025 a paste or insertText of the selected text', () => {
       edit({ view, config: [], selection: selection(2) }, { type: 'insert-text', text: '' })
     ).toEqual({ type: 'unchanged' })
   })
+
+  const paste = (input: HTMLElement, text: string) =>
+    fireEvent(
+      input,
+      Object.assign(new Event('paste', { bubbles: true, cancelable: true }), {
+        clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') },
+      })
+    )
+
+  it('leaves focus where onPaste moved it', () => {
+    render(
+      <>
+        <MentionsInput defaultValue="abcde" onPaste={() => screen.getByLabelText('next').focus()}>
+          <Mention data={people} definition={person} />
+        </MentionsInput>
+        <input aria-label="next" />
+      </>
+    )
+    paste(select(1, 3), 'bc')
+    expect(document.activeElement).toBe(screen.getByLabelText('next'))
+  })
+
+  it('places the caret before focusing, so an onFocus command reads it', () => {
+    const ref = createRef<MentionsInputHandle>()
+    const onMentionsChange = vi.fn()
+    render(
+      <MentionsInput
+        ref={ref}
+        defaultValue="abcde"
+        onFocus={() => ref.current?.insertText('X')}
+        onMentionsChange={onMentionsChange}
+      >
+        <Mention data={people} definition={person} />
+      </MentionsInput>
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+    input.setSelectionRange(1, 3)
+    act(() => ref.current?.insertText('bc'))
+    expect(onMentionsChange.mock.calls.map(([change]) => change.value)).toEqual(['abcXde'])
+    expect([input.value, input.selectionStart]).toEqual(['abcXde', 4])
+  })
+
+  it('moves the caret of a pending change, so the next command in the batch reads it', () => {
+    const ref = createRef<MentionsInputHandle>()
+    const values: string[] = []
+    render(
+      <MentionsInput
+        ref={ref}
+        defaultValue="aXde"
+        onMentionsChange={(change) => {
+          values.push(change.value)
+          if ((change.nativeEvent as InputEvent | undefined)?.inputType === 'historyUndo') {
+            ref.current?.insertText('bc')
+            ref.current?.insertText('Y')
+          }
+        }}
+      >
+        <Mention data={people} definition={person} />
+      </MentionsInput>
+    )
+    // A native undo restores "abcde" with "bc" selected.
+    const input = select(2)
+    fireEvent(input, new InputEvent('beforeinput', { bubbles: true, inputType: 'historyUndo' }))
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      input,
+      'abcde'
+    )
+    input.setSelectionRange(1, 3)
+    act(() => {
+      fireEvent(input, new InputEvent('input', { bubbles: true, inputType: 'historyUndo' }))
+    })
+    expect(values).toEqual(['abcde', 'abcYde'])
+    expect([input.value, input.selectionStart]).toEqual(['abcYde', 4])
+  })
 })
 
 describe('PBT-026 a single-line input that shows nothing holds nothing', () => {

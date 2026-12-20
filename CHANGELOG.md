@@ -9,6 +9,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - Receive one synchronous change with `cause`, splice ranges, occurrences and `removedAtomic`. Remove child add/remove callbacks and serializer IDs. Restore the caret only when the owner accepts the proposed edit.
 - A pick that doesn't read back as that mention where it was inserted, such as one running into the next word, still changes nothing, and now passes a `TypeError` to `reportError`.
 - A paste or `insertText` of the selected text puts the caret after it, as a native paste does, and calls no `onMentionsChange`.
+- That paste leaves focus where an `onPaste` handler moved it. `insertText` places the caret before it focuses the input, so an `onFocus` handler's command reads the new caret. The next command in the same batch also reads it, for example one issued from `onMentionsChange` during a native undo.
 - In a single-line input, a deletion that leaves no visible text, such as select-all and Delete, a cut, or Backspace over the last character or mention, also removes the line breaks and mentions the input hides, so an input that shows nothing holds nothing. Such a cut puts all it removes on the clipboard, so pasting it back restores the value. Typing, a paste or `insertText` over all the text keeps them, and so does a deletion that leaves some text.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 

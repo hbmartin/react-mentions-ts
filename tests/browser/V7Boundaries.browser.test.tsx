@@ -175,6 +175,82 @@ it('PBT-025 puts the caret after a paste of the selected text', async () => {
   expect(edits).toEqual(['x@zy'])
 })
 
+describe('PBT-025 the caret of a paste or insertText of the selected text', () => {
+  it.each(['bc', 'Y'])(
+    'leaves focus where onPaste moved it, pasting %s over "bc"',
+    async (text) => {
+      const next = createRef<HTMLInputElement>()
+      await renderBrowser(
+        <>
+          <MentionsInput defaultValue="abcde" onPaste={() => next.current?.focus()}>
+            <Mention data={people} />
+          </MentionsInput>
+          <input ref={next} aria-label="next" />
+        </>
+      )
+      const input = await select(1, 3)
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', text)
+      input.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+      )
+      await paint()
+      expect(document.activeElement).toBe(next.current)
+    }
+  )
+
+  it('places the caret before focusing, so an onFocus command reads it', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const edits: string[] = []
+    await renderBrowser(
+      <MentionsInput
+        ref={ref}
+        defaultValue="abcde"
+        onFocus={() => ref.current?.insertText('X')}
+        onMentionsChange={(e) => edits.push(e.value)}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+    const input = document.querySelector('textarea')!
+    input.setSelectionRange(1, 3)
+    ref.current?.insertText('bc')
+    await paint()
+    expect([edits, input.value, input.selectionStart]).toEqual([['abcXde'], 'abcXde', 4])
+  })
+
+  it('moves the caret of a pending change, so the next command in the batch reads it', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const edits: string[] = []
+    await renderBrowser(
+      <MentionsInput
+        ref={ref}
+        defaultValue="abcde"
+        onMentionsChange={(e) => {
+          edits.push(e.value)
+          if ((e.nativeEvent as InputEvent | undefined)?.inputType === 'historyUndo') {
+            ref.current?.insertText('bc')
+            ref.current?.insertText('Y')
+          }
+        }}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+    const input = await select(1, 3)
+    await userEvent.keyboard('X')
+    await paint()
+    // Native undo restores "abcde" with "bc" selected.
+    expect(document.execCommand('undo')).toBe(true)
+    await paint()
+    expect([edits, input.value, input.selectionStart]).toEqual([
+      ['aXde', 'abcde', 'abcYde'],
+      'abcYde',
+      4,
+    ])
+  })
+})
+
 it('PBT-026 empties a single-line input when select all and Delete remove its text', async () => {
   const edits: string[] = []
   await renderBrowser(

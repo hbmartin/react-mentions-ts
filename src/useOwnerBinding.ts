@@ -34,6 +34,22 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
       inputRef.current === target &&
       (pending.current?.change === change || committed.current?.view === change.view)
   })
+  // A command that changes no text still moves the caret of the batch awaiting the
+  // owner, so the next command reads it and the echo restores it. No proposal is
+  // made. The check reports whether a later edit was made since.
+  const advanceSelection = useEventCallback(
+    (range: Proposal['selection'], target: InputElement) => {
+      const last = pending.current
+      if (last?.target === target && last.base === frame.view) {
+        pending.current = {
+          ...last,
+          change: { ...last.change, selection: range, restoreSelection: true },
+        }
+      }
+      const current = pending.current
+      return () => pending.current === current
+    }
+  )
   useLayoutEffect(() => {
     committed.current = frame
     if (pending.current !== observed) {
@@ -76,5 +92,5 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
       setState({ selectionStart: actual?.start ?? null, selectionEnd: actual?.end ?? null })
     }
   })
-  return { frame, committed, propose, nextCommand, rejected: type === 'reject' }
+  return { frame, committed, propose, advanceSelection, nextCommand, rejected: type === 'reject' }
 }

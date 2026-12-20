@@ -68,7 +68,12 @@ export type EditResult<Extra extends Record<string, unknown>> =
       queries: 'refresh' | 'close' | 'suspend'
     }
   // A paste or insertText of the selected text changes nothing but still moves the caret.
-  | { type: 'unchanged'; queries?: 'close'; selection?: Selection }
+  | {
+      type: 'unchanged'
+      queries?: 'close'
+      selection?: Selection
+      cause?: { type: 'paste' | 'insert-text' }
+    }
   | {
       type: 'rejected'
       reason: 'invalid-range' | 'unreadable-pick' | 'serializer' | 'stale'
@@ -255,7 +260,7 @@ function apply<Extra extends Record<string, unknown>>(
       const end = (start + retained.length + text.length) as Stored
       const caret = toControl(before.view, toPlain(doc, end, 'end'))
       if (caret !== before.selection.start || caret !== before.selection.end) {
-        return { type: 'unchanged', selection: selection(caret) }
+        return { type: 'unchanged', selection: selection(caret), cause: { type: origin.type } }
       }
     }
     return { type: 'unchanged' }
