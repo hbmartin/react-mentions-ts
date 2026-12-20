@@ -95,6 +95,11 @@ interface InlineSuggestionPositionArgs {
   highlighter: HTMLDivElement | null
 }
 
+interface InlineSuggestionMeasurement {
+  caretOffset: CaretCoordinates
+  position: InlineSuggestionPosition
+}
+
 const INLINE_TYPOGRAPHY_STYLE_PROPS = [
   'fontFamily',
   'fontSize',
@@ -448,20 +453,22 @@ export const calculateSuggestionsPosition = ({
 
 export const calculateInlineSuggestionPosition = ({
   highlighter,
-}: InlineSuggestionPositionArgs): InlineSuggestionPosition | null => {
+}: InlineSuggestionPositionArgs): InlineSuggestionMeasurement | null => {
   if (!highlighter) {
     return null
   }
 
   const caretElement = highlighter.querySelector<HTMLSpanElement>('[data-mentions-caret]')
   const controlElement = highlighter.parentElement
-  const caretRect = caretElement?.getBoundingClientRect()
-  const previousInlineBoxRect = getLastClientRect(caretElement?.previousElementSibling ?? null)
-
-  if (!caretRect || !controlElement) {
+  if (!caretElement || !controlElement) {
     return null
   }
 
+  // Compare the highlighter's later sample in layout pixels. The hint itself
+  // uses fractional client rects relative to the control's padding edge.
+  const caretOffset = measureCaretOffset(caretElement)
+  const caretRect = caretElement.getBoundingClientRect()
+  const previousInlineBoxRect = getLastClientRect(caretElement.previousElementSibling)
   const space = getElementSpace(controlElement)
   const controlBorderLeft = getComputedStyleLengthProp(controlElement, 'border-left-width')
   const controlBorderTop = getComputedStyleLengthProp(controlElement, 'border-top-width')
@@ -482,12 +489,15 @@ export const calculateInlineSuggestionPosition = ({
   }
 
   return {
-    left: (caretRect.left - space.left) / space.scaleX - controlBorderLeft,
-    top:
-      ((previousInlineBoxRect?.top ?? caretRect.top) - space.top) / space.scaleY -
-      controlBorderTop -
-      inlineLeadingOffset,
-    ...typographyStyle,
+    caretOffset,
+    position: {
+      left: (caretRect.left - space.left) / space.scaleX - controlBorderLeft,
+      top:
+        ((previousInlineBoxRect?.top ?? caretRect.top) - space.top) / space.scaleY -
+        controlBorderTop -
+        inlineLeadingOffset,
+      ...typographyStyle,
+    },
   }
 }
 

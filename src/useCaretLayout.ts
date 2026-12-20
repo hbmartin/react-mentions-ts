@@ -318,13 +318,17 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
     const frame = argsRef.current
     const highlighter = highlighterElementRef.current
-    const nextPosition = frame.getHasInlineSuggestion()
-      ? calculateInlineSuggestionPosition({ highlighter: highlighterElementRef.current })
+    const measurement = frame.getHasInlineSuggestion()
+      ? calculateInlineSuggestionPosition({ highlighter })
       : null
 
+    if (frame !== argsRef.current || highlighter !== highlighterElementRef.current) {
+      return false
+    }
+
+    measuredCaret.current = measurement?.caretOffset ?? null
+    const nextPosition = measurement?.position ?? null
     if (
-      frame !== argsRef.current ||
-      highlighter !== highlighterElementRef.current ||
       areInlineSuggestionPositionsEqual(stateRef.current.inlineSuggestionPosition, nextPosition)
     ) {
       return false
@@ -450,11 +454,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     // The highlighter may detect a later font or box change. This sample
     // only invalidates geometry; placement always reads the live marker.
     const measured = measuredCaret.current
-    if (
-      measured?.left === position.left &&
-      measured.top === position.top &&
-      !argsRef.current.isInlineAutocomplete
-    ) {
+    if (measured?.left === position.left && measured.top === position.top) {
       return
     }
     requestViewSync({

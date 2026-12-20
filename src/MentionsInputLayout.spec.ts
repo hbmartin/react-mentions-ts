@@ -670,9 +670,11 @@ describe('MentionsInputLayout', () => {
       }),
     })
 
+    Object.defineProperty(caret, 'offsetLeft', { value: 15 })
+    Object.defineProperty(caret, 'offsetTop', { value: 10 })
     expect(calculateInlineSuggestionPosition({ highlighter })).toMatchObject({
-      left: 22,
-      top: 18,
+      caretOffset: { left: 15, top: 10 },
+      position: { left: 22, top: 18 },
     })
     expect(areInlineSuggestionPositionsEqual({ left: 22, top: 18 }, { left: 22, top: 18 })).toBe(
       true
@@ -720,7 +722,7 @@ describe('MentionsInputLayout', () => {
       }),
     })
 
-    expect(calculateInlineSuggestionPosition({ highlighter })).toMatchObject({
+    expect(calculateInlineSuggestionPosition({ highlighter })?.position).toMatchObject({
       left: 22,
       top: 18,
     })
@@ -789,7 +791,7 @@ describe('MentionsInputLayout', () => {
       }),
     })
 
-    expect(calculateInlineSuggestionPosition({ highlighter })).toMatchObject({
+    expect(calculateInlineSuggestionPosition({ highlighter })?.position).toMatchObject({
       left: 54,
       top: 38,
     })
@@ -843,7 +845,7 @@ describe('MentionsInputLayout', () => {
       }),
     })
 
-    expect(calculateInlineSuggestionPosition({ highlighter })).toEqual({
+    expect(calculateInlineSuggestionPosition({ highlighter })?.position).toEqual({
       left: 22,
       top: 13,
       fontFamily: 'Inter, sans-serif',
@@ -904,7 +906,7 @@ describe('MentionsInputLayout', () => {
       }),
     })
 
-    expect(calculateInlineSuggestionPosition({ highlighter })).toEqual({
+    expect(calculateInlineSuggestionPosition({ highlighter })?.position).toEqual({
       left: 20,
       top: 17,
     })
