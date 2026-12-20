@@ -255,7 +255,7 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
 
 ### DOC-1 The README's rendering example
 
-README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?`)". With the default markup and display, the input shows `Hey Walter White, are you there?`, without the `@`: the example test at `tests/MentionsInput.spec.tsx:1653` expects `plainTextValue` to be `'Alpha'` for `@[Alpha](alpha)`, and every Bombadil trace agrees. The code matches the tests, so the README is the thing to correct.
+README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?`)". With the default markup and display, the input shows `Hey Walter White, are you there?`, without the `@`: the example test at `tests/MentionsInput.spec.tsx:1653` expects `plainTextValue` to be `'Alpha'` for `@[Alpha](alpha)`, and every Bombadil trace agrees. The code matches the tests, so the README is the thing to correct. Corrected after 7.0.0.
 
 ### PBT-024 A combining-mark query after a length-changing case fold
 
@@ -410,9 +410,9 @@ The port to master's 7.0.0 API changed no file under `src/`.
 
 **Concerns that are not pinned as bugs.**
 
-- **A trailing placeholder absorbs a following word.** With `#__id__`, typing `x` right after `#news` stores `#newsx`: a different mention, reported in `removedAtomic`. Deleting the space in `:alice bob` gives `:alicebob`. README documents the word rule but not this effect on editing.
+- **A trailing placeholder absorbs a following word.** With `#__id__`, typing `x` right after `#news` stores `#newsx`: a different mention, reported in `removedAtomic`. Deleting the space in `:alice bob` gives `:alicebob`. README documents the word rule but not this effect on editing. _Documented after 7.0.0_ in README's `createMarkupSerializer` section, with the ways to keep the next word apart.
 - **An unreadable pick fails silently.** `createMarkupSerializer(':__id__').insert({ id: 'a-b' })` writes markup that reads back as `a`. `accept()` rejects the pick (`unreadable-pick`), and `useMentionsEditing` only closes the list: nothing is inserted and nothing is reported. The `idPattern` JSDoc says "letters, digits and underscores", while the code also takes marks and connector punctuation.
-- **DOC-1 is still in README** (line 341).
+- **DOC-1 is still in README** (line 341). _Fixed after 7.0.0._
 - **The L2 and L3 models never store a CR.** Their pastes fold to LF and their scenarios start without one; teaching their caret logic the textarea projection is left for later. L1 covers CR. The general edit properties also still leave out mentions stored as shown; only native edits of plain-text mentions have a property.
 
 **Gaps closed in the port.** The edit properties no longer skip values with CR: their reference model folds CRLF and CR to one control unit, as the textarea does, without calling the engine's projection, and adds the guard LF. 27% of generated values hold a CR, 12% a lone one. A property checks that every stored CR outside an edit's range survives it byte for byte, and one aims edits right after a lone CR, where 59% need the guard. Only a CRLF split across a mention edge (0.03% of values, a documented ambiguity) and PBT-027's case stay out. `serializerPatterns.property.spec.ts` adds properties for `idPattern` and `displayPattern` (ids holding `)` or `]`, displays holding `]`, and the README's patterns), for invalid patterns, for `createPlainTextSerializer`'s insert, read-back and start rule, and for native edits of mentions stored as shown. Bombadil's gates for the fixed bugs are gone, and the relaxed and strict runs check the same properties.

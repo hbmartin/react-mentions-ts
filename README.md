@@ -338,7 +338,7 @@ The default markup template is `@[__display__](__id__)`, so a value containing a
 Hey @[Walter White](walter), are you there?
 ```
 
-The `__display__` placeholder stores the visible text and `__id__` stores the mention identifier. When rendered, the user sees plain text (`Hey @Walter White, are you there?`) while the underlying value preserves the structured mention data.
+The `__display__` placeholder stores the visible text and `__id__` stores the mention identifier. When rendered, the user sees plain text (`Hey Walter White, are you there?`) while the underlying value preserves the structured mention data.
 
 For a custom format, create a `MentionDefinition` with a stable kind, serializer and optional `displayTransform`. Reuse the same definition in the editor and when displaying stored values.
 
@@ -463,7 +463,7 @@ serializer.findAll('Hello :wave and :smile')
 // ]
 ```
 
-A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, digits and underscores. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
+A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, digits, connector punctuation such as `_`, and the zero-width joiners. Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
 
 ```ts
 createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
