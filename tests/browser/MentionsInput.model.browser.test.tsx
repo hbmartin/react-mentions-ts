@@ -22,7 +22,7 @@ import {
   setCaret,
 } from '../property/model/mentionsModel'
 import type { EditorModel } from '../property/model/mentionsModel'
-import { SCENARIOS, usableItems } from '../property/model/scenarios'
+import { SCENARIOS, queryRuleOf, usableItems } from '../property/model/scenarios'
 import type { Scenario } from '../property/model/scenarios'
 import { renderBrowser } from './render'
 import { TAILWIND_LAYOUT_CSS } from './tailwindLayoutCss'
@@ -351,8 +351,7 @@ class QueryKeysCommand implements BrowserCommand {
 
   private textFor(model: EditorModel): string {
     const childIndex = this.child % model.scenario.children.length
-    const { trigger } = model.scenario.children[childIndex]
-    const triggerText = typeof trigger === 'string' ? trigger : '@'
+    const triggerText = queryRuleOf(model.scenario.children[childIndex]).trigger
     const items = usableItems(model.scenario, childIndex)
     const name = items.length === 0 ? '' : displayOf(items[this.item % items.length])
     const prefix = /^[a-z]*/i.exec(name.slice(0, this.letters))?.[0] ?? ''

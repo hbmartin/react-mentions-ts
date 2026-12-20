@@ -25,12 +25,35 @@ export interface Scenario {
 
 export interface MentionChildSpec {
   readonly trigger: string | RegExp
+  /**
+   * For a RegExp trigger, the rule it was built with: what the models expect it to
+   * open. A string trigger opens a query with the default rule.
+   */
+  readonly rule?: QueryRule
   readonly data: ReadonlyArray<MentionDataItem>
   /** v7: a template other than the trigger's default goes in a `definition`. */
   readonly markup?: string
   /** v7: distinct kinds are required; set one with `markup` for children sharing a trigger. */
   readonly kind?: string
   readonly appendSpaceOnAdd?: boolean
+}
+
+/** A trigger's query rule, as the README and the makeTriggerRegex JSDoc describe it. */
+export interface QueryRule {
+  readonly trigger: string
+  readonly allowSpaceInQuery: boolean
+  readonly ignoreAccents: boolean
+}
+
+/** The rule a child declares: its string trigger with the defaults, or its `rule`. */
+export const queryRuleOf = (child: MentionChildSpec): QueryRule => {
+  if (typeof child.trigger === 'string') {
+    return { trigger: child.trigger, allowSpaceInQuery: false, ignoreAccents: false }
+  }
+  if (child.rule === undefined) {
+    throw new Error('A scenario child with a RegExp trigger must declare its rule')
+  }
+  return child.rule
 }
 
 const definitionCache = new Map<MentionChildSpec, MentionDefinition>()
@@ -120,6 +143,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     children: [
       {
         trigger: makeTriggerRegex('@', { allowSpaceInQuery: true }),
+        rule: { trigger: '@', allowSpaceInQuery: true, ignoreAccents: false },
         data: PEOPLE,
         kind: '@',
         markup: '@[__display__](__id__)',
