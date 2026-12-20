@@ -197,8 +197,8 @@ export function readQueries<Extra extends Fields>({
   }
   return result
 }
-function pending(phase: Phase) {
-  return 'request' in phase ? phase.request : null
+export function pending(phase?: Phase) {
+  return phase && 'request' in phase ? phase.request : null
 }
 function unique<Extra extends Fields>(items: SuggestionDataItem<Extra>[]) {
   const ids = new Set<string | number>()

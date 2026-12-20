@@ -138,6 +138,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       suggestionsLayoutKey: suggestionsQuery.layoutKey,
     })
     const editing = useMentionsEditing({
+      ownerDocument: document,
       composition,
       propose: owner.propose,
       nextCommand: owner.nextCommand,
@@ -6612,7 +6613,7 @@ describe('MentionsInput', () => {
 
       act(() => {
         instance.setState({ selectionStart: 1, selectionEnd: 1 })
-        instance.handleSuggestionsMouseDown({})
+        instance.handleSuggestionsMouseDown({ currentTarget: document.body })
       })
       fireEvent.blur(input)
 

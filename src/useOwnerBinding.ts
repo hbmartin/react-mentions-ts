@@ -30,7 +30,9 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
   })
   const propose = useEventCallback((change: Proposal, target: InputElement) => {
     pending.current = { base: frame.view, change, target }
-    return () => pending.current?.change === change || committed.current?.view === change.view
+    return () =>
+      inputRef.current === target &&
+      (pending.current?.change === change || committed.current?.view === change.view)
   })
   useLayoutEffect(() => {
     committed.current = frame

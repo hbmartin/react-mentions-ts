@@ -1,9 +1,7 @@
-import { useEffect } from 'react'
-import type React from 'react'
-import type { InputElement } from './types'
+import { useLayoutEffect } from 'react'
 
 interface UseMentionsDocumentEventsArgs {
-  inputElementRef: React.RefObject<InputElement | null>
+  ownerDocument: Document | undefined
   onBeforeInput: (event: Event) => void
   onCopy: (event: ClipboardEvent) => void
   onCut: (event: ClipboardEvent) => void
@@ -11,19 +9,15 @@ interface UseMentionsDocumentEventsArgs {
   onSelectionChange: () => void
 }
 
-const getGlobalDocument = (): Document | undefined => Reflect.get(globalThis, 'document')
-
 export const useMentionsDocumentEvents = ({
-  inputElementRef,
+  ownerDocument,
   onBeforeInput,
   onCopy,
   onCut,
   onPaste,
   onSelectionChange,
 }: UseMentionsDocumentEventsArgs): void => {
-  useEffect(() => {
-    const ownerDocument = inputElementRef.current?.ownerDocument ?? getGlobalDocument()
-
+  useLayoutEffect(() => {
     if (ownerDocument === undefined) {
       return undefined
     }
@@ -41,5 +35,5 @@ export const useMentionsDocumentEvents = ({
       ownerDocument.removeEventListener('paste', onPaste)
       ownerDocument.removeEventListener('selectionchange', onSelectionChange)
     }
-  }, [inputElementRef, onBeforeInput, onCopy, onCut, onPaste, onSelectionChange])
+  }, [ownerDocument, onBeforeInput, onCopy, onCut, onPaste, onSelectionChange])
 }

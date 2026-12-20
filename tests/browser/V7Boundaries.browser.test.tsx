@@ -1,4 +1,4 @@
-import { createRef, useState } from 'react'
+import { createRef, forwardRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -7,6 +7,7 @@ import {
   type MentionsInputHandle,
   type MentionsInputChangeEvent,
 } from '../../src'
+import type { InputComponentProps } from '../../src/types'
 import { renderBrowser } from './render'
 
 const people = [{ id: 7, display: 'Ada' }]
@@ -171,4 +172,110 @@ it('restores the proposed caret if the owner merely reorders the same definition
   await paint()
   expect(input.value).toBe('aXb')
   expect(input.selectionStart).toBe(2)
+})
+
+const CustomTextarea = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => (
+  <textarea {...props} ref={ref} />
+))
+
+it('closes the old query when an unfocused textarea replaces the focused textarea', async () => {
+  const field = (replace: boolean) => (
+    <MentionsInput defaultValue="@a" inputComponent={replace ? CustomTextarea : undefined}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const { rerender } = await renderBrowser(field(false))
+  const old = await select(2)
+  expect(old.getAttribute('aria-expanded')).toBe('true')
+  await rerender(field(true))
+  await paint()
+  const current = document.querySelector('textarea')!
+  expect(current).not.toBe(old)
+  expect(document.activeElement).not.toBe(current)
+  expect({
+    expanded: current.getAttribute('aria-expanded'),
+    rows: document.querySelectorAll('[role=option]').length,
+  }).toEqual({
+    expanded: 'false',
+    rows: 0,
+  })
+})
+
+it('cancels a suggestion press that never clicks before focus leaves the editor', async () => {
+  await renderBrowser(
+    <>
+      <MentionsInput defaultValue="@a">
+        <Mention data={people} />
+      </MentionsInput>
+      <button>Outside</button>
+    </>
+  )
+  const input = await select(2)
+  const option = document.querySelector('[role=option]')!
+  option.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+  option.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))
+  document.querySelector('button')!.focus()
+  await paint()
+  expect(document.activeElement?.tagName).toBe('BUTTON')
+  expect(input.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('closes the current session when resetting an unchanged uncontrolled field', async () => {
+  await renderBrowser(
+    <form>
+      <MentionsInput defaultValue="@a">
+        <Mention data={people} />
+      </MentionsInput>
+    </form>
+  )
+  const input = await select(2)
+  expect(input.getAttribute('aria-expanded')).toBe('true')
+  input.form!.reset()
+  await paint()
+  expect(input.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('ends composition tracking when the composing input is detached', async () => {
+  const field = (replace: boolean) => (
+    <MentionsInput defaultValue="@a" inputComponent={replace ? CustomTextarea : undefined}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const { rerender } = await renderBrowser(field(false))
+  const old = await select(2)
+  old.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  await paint()
+  expect(old.getAttribute('aria-expanded')).toBe('false')
+  // Detached controls need not send a matching compositionend.
+  await rerender(field(true))
+  const current = await select(1)
+  expect(current).not.toBe(old)
+  expect(document.activeElement).toBe(current)
+  expect(current.getAttribute('aria-expanded')).toBe('true')
+})
+
+it('resets against the currently associated form after a form prop change', async () => {
+  const field = (form: string) => (
+    <>
+      <form id="oldForm" />
+      <form id="newForm" />
+      <MentionsInput form={form} defaultValue="@">
+        <Mention data={people} />
+      </MentionsInput>
+    </>
+  )
+  const { rerender } = await renderBrowser(field('oldForm'))
+  await rerender(field('newForm'))
+  const input = await select(1)
+  await userEvent.keyboard('a')
+  await paint()
+  expect(input.value).toBe('@a')
+  expect(input.form!.id).toBe('newForm')
+  input.form!.reset()
+  await paint()
+  expect({ value: input.value, expanded: input.getAttribute('aria-expanded') }).toEqual({
+    value: '@',
+    expanded: 'false',
+  })
 })

@@ -4,6 +4,7 @@ import type React from 'react'
 import {
   contextAt,
   matches,
+  pending as pendingRequest,
   transition,
   type Request,
   type Action,
@@ -102,8 +103,15 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
       if (type === 'cancel') {
         pending.current.get(request)?.()
         pending.current.delete(request)
-      } else if (next) {
-        launch(request, next.context)
+      } else {
+        // A prior provider (or abort listener) may have reentered dispatch.
+        const current = live.current
+        if (
+          current &&
+          pendingRequest(current.sessions.get(request.query.kind)?.phase) === request
+        ) {
+          launch(request, current.context)
+        }
       }
     }
   })

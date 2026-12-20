@@ -1,5 +1,12 @@
+import { createRef } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { Mention, MentionsInput, createMarkupSerializer } from '../src'
+import {
+  Mention,
+  MentionsInput,
+  createMarkupSerializer,
+  type MentionsInputHandle,
+  type MentionSearchContext,
+} from '../src'
 import { parse, project } from '../src/engine/document'
 import { edit, selection } from '../src/engine/edits'
 
@@ -65,4 +72,54 @@ it('distinguishes two occurrences at the same plain offset when highlighting a r
   expect(selected).toMatchObject([{ id: '7', selection: 'full' }])
   const spans = Array.from(document.querySelectorAll('[data-slot=mention]'))
   expect(spans.map((node) => node.getAttribute('data-mention-selection'))).toEqual([null, 'full'])
+})
+
+it('leaves no superseded sibling request live after a provider edits synchronously', async () => {
+  const ref = createRef<MentionsInputHandle>()
+  const calls: { query: string; signal: AbortSignal }[] = []
+  function first(q: string) {
+    if (q === 'a') ref.current!.insertText('b')
+    return people
+  }
+  function second(query: string, { signal }: MentionSearchContext) {
+    calls.push({ query, signal })
+    return new Promise<typeof people>(() => {})
+  }
+  render(
+    <MentionsInput ref={ref}>
+      <Mention definition={person} data={first} />
+      <Mention definition={team} data={second} />
+    </MentionsInput>
+  )
+  const input = select(0)
+  act(() => ref.current!.insertText('@a'))
+  await act(async () => {
+    await Promise.resolve()
+  })
+  expect(input.value).toBe('@ab')
+  expect(calls.filter((call) => !call.signal.aborted).map((call) => call.query)).toEqual(['ab'])
+})
+
+it('prevents an abandoned request from mutating a newer query after Escape', async () => {
+  let release!: (result: typeof people) => void
+  const data = vi.fn(
+    () =>
+      new Promise<typeof people>((resolve) => {
+        release = resolve
+      })
+  )
+  render(
+    <MentionsInput defaultValue="@a">
+      <Mention data={data} />
+    </MentionsInput>
+  )
+  const input = select(2)
+  const stale = release
+  fireEvent.keyDown(input, { key: 'Escape' })
+  select(1)
+  expect(data).toHaveBeenCalledTimes(2)
+  await act(async () => stale(people))
+  expect(screen.queryByRole('option')).toBeNull()
+  await act(async () => release(people))
+  expect(screen.getByRole('option')).toHaveTextContent('Ada')
 })

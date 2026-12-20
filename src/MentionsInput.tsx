@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode, Ref } from 'react'
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from 'react'
 import { cva } from 'class-variance-authority'
 import { createPortal } from 'react-dom'
 import { resolveRange } from './engine/document'
@@ -91,9 +91,9 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
   const inputElementRef = useRef<InputElement | null>(null)
-  // Whether the mounted control is an input, which drops line breaks, rather than a
-  // textarea; a custom `inputComponent` may render either, whatever `singleLine` says.
-  const [singleLineControl, setSingleLineControl] = useState(singleLine)
+  // Same-type replacements still change focus, subscriptions and composition ownership.
+  const [mounted, setMounted] = useState<InputElement | null>(null)
+  const singleLineControl = mounted ? isSingleLineControl(mounted) : singleLine
 
   const owner = useOwnerBinding(
     currentSnapshot,
@@ -137,6 +137,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const editing = useMentionsEditing<Extra>({
     composition,
+    ownerDocument: mounted?.ownerDocument,
     propose: owner.propose,
     nextCommand: owner.nextCommand,
     projection,
@@ -153,23 +154,25 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
 
   const handleFormReset = useEventCallback((): void => {
-    suggestionsQuery.clearSuggestions({ selectionStart: null, selectionEnd: null })
+    editing.endInteraction()
     setUncontrolledValue(baseProps.defaultValue ?? '')
   })
 
+  // Suspense disconnects layout effects while the hidden field still belongs
+  // to the form. Keep reset observation alive for the field's whole lifetime.
   useEffect(() => {
     if (isControlled) {
       return undefined
     }
 
-    const form = caretLayout.inputElementRef.current?.form ?? null
+    const form = mounted?.form
     if (!form) {
       return undefined
     }
 
     form.addEventListener('reset', handleFormReset)
     return () => form.removeEventListener('reset', handleFormReset)
-  }, [isControlled, handleFormReset, caretLayout.inputElementRef])
+  }, [isControlled, handleFormReset, mounted, baseProps.form])
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({
     inputElementRef,
@@ -180,12 +183,15 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     currentSnapshot,
   })
 
-  // The control's ref, which also reads what kind of control mounted.
+  // React batches a callback ref's detach/reattach in the same commit.
+  // Only a change of committed node or loss of visibility ends interaction.
+  useLayoutEffect(() => {
+    return mounted ? editing.endInteraction : undefined
+  }, [mounted, editing.endInteraction])
+
   const setInputRef = useEventCallback((element: InputElement | null): void => {
     caretLayout.setInputRef(element)
-    if (element !== null) {
-      setSingleLineControl(isSingleLineControl(element))
-    }
+    setMounted(element)
   })
 
   const handleKeyDown = useSuggestionKeys(
@@ -352,7 +358,14 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     }
 
     return (
-      <input type="hidden" name={props.name} value={value} readOnly disabled={props.disabled} />
+      <input
+        type="hidden"
+        form={props.form}
+        name={props.name}
+        value={value}
+        readOnly
+        disabled={props.disabled}
+      />
     )
   }
 
@@ -360,7 +373,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     <MeasurementBridge
       container={caretLayout.containerElementRef.current}
       highlighter={caretLayout.highlighterElementRef.current}
-      input={caretLayout.inputElementRef.current}
+      input={mounted}
       suggestions={caretLayout.suggestionsElementRef.current}
       requestViewSync={caretLayout.requestViewSync}
     />
