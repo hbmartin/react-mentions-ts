@@ -44,13 +44,29 @@ _Avoid_: cn, class joiner
 
 ## Values
 
+**Markup value**:
+The complete string the app stores, including the text written by each **Serializer**.
+_Avoid_: raw text, source text
+
+**Plain-text value**:
+The **Markup value** with each mention replaced by its display, including any display transformation and line breaks.
+_Avoid_: visible value, input text
+
+**Control text**:
+The **Plain-text value** as the input or textarea holds it. A single-line input drops line breaks, so several places in the **Plain-text value** can share one caret position.
+_Avoid_: plain text, rendered value
+
 **Serializer**:
 The rule that writes a chosen mention into the stored value and finds mentions in it again.
 _Avoid_: markup parser, formatter
 
 **Mention stored as shown**:
-A mention whose stored text is exactly the text the person sees, such as `@alice`, whichever **Serializer** wrote it. It is edited like any other text: the caret can sit inside it, deleting removes one character, and editing it suggests again. Changing or deleting it is input, not a mention removal.
+A mention whose stored text exactly equals its display in the **Plain-text value**, such as `@alice`, whichever **Serializer** wrote it. Editing or deleting it character by character counts as ordinary input, and suggestions can appear inside it.
 _Avoid_: handle, raw mention
+
+**Atomic mention**:
+A mention whose stored text differs from its display in the **Plain-text value**. An edit through part of it replaces the whole mention.
+_Avoid_: token, chip
 
 **Plain-text serializer**:
 A **Serializer** that writes every mention as a **Mention stored as shown**, with nothing hidden around it.
