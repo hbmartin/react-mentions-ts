@@ -2,6 +2,8 @@ import React from 'react'
 import { getByText, render, waitFor } from '@testing-library/react'
 import Highlighter from './Highlighter'
 import { Mention, createPlainTextSerializer } from './index'
+import createMarkupSerializer from './utils/createMarkupSerializer'
+const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)')
 
 const setFrameApi = (
   property: 'requestAnimationFrame' | 'cancelAnimationFrame',
@@ -20,12 +22,13 @@ describe('Highlighter', () => {
 
     render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -46,12 +49,13 @@ describe('Highlighter', () => {
 
     const { rerender } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -62,12 +66,13 @@ describe('Highlighter', () => {
     // Change selection position to a different location that will change the caret element
     rerender(
       <Highlighter
+        singleLine={false}
         selectionStart={15}
         selectionEnd={15}
         value="Hello @[John](user1) more text"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -95,12 +100,17 @@ describe('Highlighter', () => {
     try {
       const { container } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="Hello @[John](user1) and more"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -142,13 +152,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -168,12 +178,17 @@ describe('Highlighter', () => {
     try {
       const { container } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="Hello world"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -213,13 +228,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -227,12 +242,13 @@ describe('Highlighter', () => {
   it('should render the current matched mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1) and @[Jane](user2)!"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -246,12 +262,13 @@ describe('Highlighter', () => {
   it('should only show the matched mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Text @[John](user1) more text"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -269,15 +286,17 @@ describe('Highlighter', () => {
   it('should be possible to style the mentions.', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="Hello @[John](user1)"
         onCaretPositionChange={vi.fn()}
       >
         <Mention
+          definition={{ kind: '@', serializer: mentionSerializer1 }}
           trigger="@"
           data={[]}
-          markup="@[__display__](__id__)"
+
           style={{ backgroundColor: 'red' }}
         />
       </Highlighter>
@@ -313,18 +332,22 @@ describe('Highlighter', () => {
         return this instanceof HTMLSpanElement && this.dataset.mentionsCaret !== undefined ? 9 : 0
       },
     })
-    delete (globalThis as typeof globalThis & { requestAnimationFrame?: unknown })
-      .requestAnimationFrame
+    delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
 
     try {
       render(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -353,12 +376,13 @@ describe('Highlighter', () => {
   it('renders repeated mentions without collapsing duplicate keys', () => {
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={0}
         selectionEnd={0}
         value="@[John](user1) and @[John](user1)"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -372,12 +396,13 @@ describe('Highlighter', () => {
     const onCaretPositionChange = vi.fn()
     const { container } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={5}
         selectionEnd={5}
         value="@[Alice](alice)"
         onCaretPositionChange={onCaretPositionChange}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -405,12 +430,17 @@ describe('Highlighter', () => {
     try {
       const { container, rerender } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="@[Alice](alice)"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -440,12 +470,17 @@ describe('Highlighter', () => {
 
       rerender(
         <Highlighter
+          singleLine={false}
           selectionStart={5}
           selectionEnd={5}
           value="@[Margo](margo)"
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -463,13 +498,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -483,12 +518,13 @@ describe('Highlighter', () => {
 
     const { container, rerender } = render(
       <Highlighter
+        singleLine={false}
         selectionStart={1}
         selectionEnd={1}
         value={value}
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -497,12 +533,13 @@ describe('Highlighter', () => {
 
     rerender(
       <Highlighter
+        singleLine={false}
         selectionStart={3}
         selectionEnd={3}
         value={value}
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+        <Mention definition={{ kind: '@', serializer: mentionSerializer1 }} trigger="@" data={[]} />
       </Highlighter>
     )
 
@@ -524,13 +561,18 @@ describe('Highlighter', () => {
     try {
       const { container, rerender } = render(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
           recomputeVersion={0}
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -546,13 +588,18 @@ describe('Highlighter', () => {
 
       rerender(
         <Highlighter
+          singleLine={false}
           selectionStart={0}
           selectionEnd={0}
           value="Hello world"
           recomputeVersion={1}
           onCaretPositionChange={onCaretPositionChange}
         >
-          <Mention trigger="@" data={[]} markup="@[__display__](__id__)" />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1 }}
+            trigger="@"
+            data={[]}
+          />
         </Highlighter>
       )
 
@@ -565,13 +612,13 @@ describe('Highlighter', () => {
       if (originalRAF) {
         setFrameApi('requestAnimationFrame', originalRAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).requestAnimationFrame
+        delete (globalThis as Record<string, unknown>).requestAnimationFrame
       }
 
       if (originalCAF) {
         setFrameApi('cancelAnimationFrame', originalCAF)
       } else {
-        delete (globalThis as typeof globalThis & Record<string, unknown>).cancelAnimationFrame
+        delete (globalThis as Record<string, unknown>).cancelAnimationFrame
       }
     }
   })
@@ -580,12 +627,13 @@ describe('Highlighter', () => {
     const plainText = createPlainTextSerializer('@')
     const renderAt = (caret: number) => (
       <Highlighter
+        singleLine={false}
         selectionStart={caret}
         selectionEnd={caret}
         value="hi @alice ok"
         onCaretPositionChange={vi.fn()}
       >
-        <Mention trigger="@" data={[]} markup={plainText} />
+        <Mention definition={{ kind: '@', serializer: plainText }} trigger="@" data={[]} />
       </Highlighter>
     )
     const { container, rerender } = render(renderAt(6))
@@ -640,7 +688,15 @@ describe('Highlighter', () => {
           '@[Ada](ada)',
           true,
           null,
-          <Mention trigger="@" data={[]} displayTransform={(_id, display) => `\n${display}`} />
+          <Mention
+            definition={{
+              kind: '@',
+              serializer: mentionSerializer1,
+              displayTransform: (_id, display) => `\n${display}`,
+            }}
+            trigger="@"
+            data={[]}
+          />
         )
       )
       expect(container.querySelector('[data-slot="mention"]')?.textContent).toBe('Ada')
@@ -676,7 +732,11 @@ describe('Highlighter', () => {
           'ab@[x](x)cd',
           true,
           2,
-          <Mention trigger="@" data={[]} displayTransform={() => '\n'} />
+          <Mention
+            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => '\n' }}
+            trigger="@"
+            data={[]}
+          />
         )
       )
 

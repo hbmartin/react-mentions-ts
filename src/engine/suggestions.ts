@@ -7,6 +7,7 @@ import {
   type Stored,
 } from './document'
 import type {
+  MentionIdentifier,
   MentionPageCursor,
   NormalizedMentionDataPage,
   PreparedMentionChildConfig,
@@ -90,7 +91,6 @@ function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
     left.query.regex.source === right.query.regex.source &&
     left.query.regex.flags === right.query.regex.flags &&
     left.definition?.kind === right.definition?.kind &&
-    left.serializer.id === right.serializer.id &&
     left.displayTransform === right.displayTransform &&
     left.definition?.serializer === right.definition?.serializer
   )
@@ -163,7 +163,7 @@ export function readQueries<Extra extends Fields>({
     if (!extent || rule.serializer.canStart?.(doc.value, extent.stored.start) === false) {
       continue
     }
-    const kind = rule.definition?.kind ?? rule.serializer.id
+    const kind = rule.definition?.kind ?? String(rule.trigger)
     const replace =
       inside?.kind === kind && inside.stored.start === extent.stored.start && end === caret
         ? inside.stored
@@ -307,6 +307,22 @@ export function transition<Extra extends Fields>(
   return { next: { ...state, sessions }, effects }
 }
 
+export const getSuggestionData = <Extra extends Record<string, unknown>>(
+  suggestion: SuggestionDataItem<Extra>
+): {
+  id: MentionIdentifier
+  display: string
+} => {
+  if (typeof suggestion === 'string') {
+    return { id: suggestion, display: suggestion }
+  }
+
+  return {
+    id: suggestion.id,
+    display: suggestion.display ?? String(suggestion.id),
+  }
+}
+
 export function currentRow<Extra extends Fields>(
   context: Context<Extra>,
   state: Suggestions<Extra>,
@@ -320,6 +336,6 @@ export function currentRow<Extra extends Fields>(
   if (!child) {
     return null
   }
-  const session = state.sessions.get(child.definition?.kind ?? child.serializer.id)
+  const session = state.sessions.get(child.definition?.kind ?? String(child.trigger))
   return session?.query === queryInfo && session.items.includes(item) ? session.query : null
 }

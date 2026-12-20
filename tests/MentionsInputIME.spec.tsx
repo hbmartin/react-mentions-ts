@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Mention, MentionsInput } from '../src/index'
 import type { MentionsInputChangeEvent, MentionsInputChangeHandler } from '../src/types'

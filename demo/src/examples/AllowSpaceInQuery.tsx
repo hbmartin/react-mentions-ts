@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
 import { makeTriggerRegex } from '../../../src/utils/makeTriggerRegex'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, singleLineMentionsClassNames } from './mentionsClassNames'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 export default function AllowSpaceInQuery({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState('')
@@ -28,6 +30,7 @@ export default function AllowSpaceInQuery({ data }: { data: MentionDataItem[] })
         a11ySuggestionsListLabel="Suggested mentions"
       >
         <Mention
+          definition={{ kind: 'mention', serializer: personSerializer }}
           trigger={makeTriggerRegex('@', { allowSpaceInQuery: true })}
           data={data}
           className={mentionPillClass}

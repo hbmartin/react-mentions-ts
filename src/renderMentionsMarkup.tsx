@@ -1,73 +1,35 @@
 import { Fragment, type ReactNode } from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import type {
-  DisplayTransform,
-  MentionChildConfig,
-  MentionSerializer,
-  MentionDefinition,
-} from './types'
+import type { MentionChildConfig, MentionDefinition, MentionOccurrence } from './types'
 import createMarkupSerializer from './utils/createMarkupSerializer'
 import { parse } from './engine/document'
+import { mentionFor } from './engine/adapter'
 
-export interface MentionsTextMention {
-  kind?: string
-  id: string
-  display: string
-  /** Index of the mention's markup within the raw markup value */
+export interface MentionsTextMention extends MentionOccurrence {
   index: number
-  /** Index of the mention's display text within the rendered plain text */
   plainTextIndex: number
-  /** Id of the serializer (markup template) that matched this mention */
-  serializerId: string
 }
-
 export type MentionsTextSegment =
   | { type: 'text'; text: string; index: number; plainTextIndex: number }
   | ({ type: 'mention'; markup: string } & MentionsTextMention)
-
 export interface ParseMentionsMarkupOptions {
-  /**
-   * Markup template(s) or serializer(s) used when the value was created.
-   * Defaults to the library's default markup `@[__display__](__id__)`.
-   */
   definitions?: readonly MentionDefinition[]
-  markup?: string | MentionSerializer | ReadonlyArray<string | MentionSerializer>
-  /** Same transform passed to `Mention` when the value was created */
-  displayTransform?: DisplayTransform
 }
 
-const toSerializer = (markup: string | MentionSerializer): MentionSerializer =>
-  typeof markup === 'string' ? createMarkupSerializer(markup) : markup
-
-const buildRenderConfig = ({
-  definitions,
-  markup = DEFAULT_MENTION_PROPS.markup,
-  displayTransform = DEFAULT_MENTION_PROPS.displayTransform,
-}: ParseMentionsMarkupOptions): MentionChildConfig[] => {
-  if (definitions !== undefined) {
-    if (
-      new Set(definitions.map((item) => item.kind)).size !== definitions.length ||
-      definitions.some((item) => item.kind.length === 0)
-    ) {
-      throw new TypeError('Expected distinct nonempty mention kinds')
-    }
-    return definitions.map((definition) => ({
-      ...DEFAULT_MENTION_PROPS,
-      definition,
-      serializer: definition.serializer,
-      displayTransform: definition.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
-      data: [],
-    }))
+function buildRenderConfig({
+  definitions = [{ kind: '@', serializer: createMarkupSerializer(DEFAULT_MENTION_PROPS.markup) }],
+}: ParseMentionsMarkupOptions): MentionChildConfig[] {
+  if (
+    new Set(definitions.map((item) => item.kind)).size !== definitions.length ||
+    definitions.some((item) => item.kind.trim().length === 0)
+  ) {
+    throw new TypeError('Expected distinct nonempty mention kinds')
   }
-  const markups: ReadonlyArray<string | MentionSerializer> = Array.isArray(markup)
-    ? markup
-    : [markup as string | MentionSerializer]
-
-  return markups.map((entry) => ({
-    ...DEFAULT_MENTION_PROPS,
+  return definitions.map((definition) => ({
+    definition,
     data: [],
-    displayTransform,
-    serializer: toSerializer(entry),
+    serializer: definition.serializer,
+    displayTransform: definition.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
   }))
 }
 
@@ -92,10 +54,7 @@ export const parseMentionsMarkup = (
       index,
       plainTextIndex,
       markup,
-      id: span.id,
-      display: span.display,
-      serializerId: config[span.childIndex].serializer.id,
-      ...(options.definitions ? { kind: span.kind } : {}),
+      ...mentionFor(span),
     }
   })
 }
@@ -117,13 +76,17 @@ export const renderMentionsToReact = (
 ): ReactNode[] => {
   const { renderMention, mentionClassName, ...parseOptions } = options
 
+  const counts = new Map<string, number>()
   return parseMentionsMarkup(value, parseOptions).map((segment) => {
     if (segment.type === 'text') {
       return segment.text
     }
 
     const { type: _type, markup: _markup, ...mention } = segment
-    const key = `${segment.index.toString()}-${segment.id}`
+    const identity = JSON.stringify([segment.kind, segment.id])
+    const ordinal = counts.get(identity) ?? 0
+    counts.set(identity, ordinal + 1)
+    const key = `${identity}-${String(ordinal)}`
 
     if (renderMention) {
       return <Fragment key={key}>{renderMention(mention)}</Fragment>

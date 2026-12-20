@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput, createPlainTextSerializer } from '../../src'
 import type { MentionSerializer, MentionsInputChangeEvent } from '../../src'
@@ -39,7 +39,7 @@ const PlainTextFixture = ({
       aria-label="Composer"
       suggestionsDisplay={suggestionsDisplay}
     >
-      <Mention trigger="@" data={data} markup={serializer} />
+      <Mention definition={{ kind: '@', serializer: serializer }} trigger="@" data={data} />
     </MentionsInput>
   )
 }

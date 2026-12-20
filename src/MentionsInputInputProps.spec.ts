@@ -17,7 +17,7 @@ const inlineSuggestion: InlineSuggestionDetails = {
 }
 
 const createBuildArgs = (overrides: Partial<BuildInputPropsArgs> = {}): BuildInputPropsArgs => ({
-  props: {},
+  props: { children: [] },
   inputClassName: 'mentions-input',
   plainTextValue: 'Hello',
   singleLine: false,
@@ -39,8 +39,8 @@ describe('MentionsInputInputProps', () => {
   it('keeps default event handlers as no-op callbacks', async () => {
     const { defaultMentionsInputProps } = await import('./MentionsInputInputProps')
 
-    expect(defaultMentionsInputProps.onKeyDown?.(undefined)).toBeNull()
-    expect(defaultMentionsInputProps.onSelect?.(undefined)).toBeNull()
+    expect(defaultMentionsInputProps.onKeyDown?.()).toBeNull()
+    expect(defaultMentionsInputProps.onSelect?.()).toBeNull()
   })
 
   it('omits aria-describedby for inline suggestions when there is no description source', async () => {
@@ -64,7 +64,7 @@ describe('MentionsInputInputProps', () => {
 
     const inputProps = buildMentionsInputInputProps(
       createBuildArgs({
-        props: { 'aria-describedby': 'existing-description' },
+        props: { children: [], 'aria-describedby': 'existing-description' },
         isInlineAutocomplete: true,
         inlineSuggestion,
         inlineAutocompleteLiveRegionId: 'inline-live',

@@ -1,6 +1,6 @@
 import React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import type { MentionChildConfig, MentionComponentProps, PreparedMentionChildConfig } from './types'
+import type { MentionComponentProps, PreparedMentionChildConfig } from './types'
 import { isMentionElement } from './utils/isMentionElement'
 import { stripStatefulRegexFlags } from './utils/regexFlags'
 import readConfigFromChildren, { collectMentionElements } from './utils/readConfigFromChildren'
@@ -62,30 +62,12 @@ export const validateMentionChildTree = <Extra extends Record<string, unknown>>(
   })
 }
 
-const validateUniqueSerializerIds = <Extra extends Record<string, unknown>>(
-  config: ReadonlyArray<MentionChildConfig<Extra>>
-): void => {
-  const seenSerializerIds = new Set<string>()
-
-  for (const childConfig of config) {
-    const kind = childConfig.definition?.kind ?? childConfig.serializer.id
-    if (kind === '' || seenSerializerIds.has(kind)) {
-      throw new Error(
-        `MentionsInput does not support Mention children with duplicate serializer ids: ${childConfig.serializer.id}.`
-      )
-    }
-
-    seenSerializerIds.add(kind)
-  }
-}
-
 export const prepareMentionsInputChildren = <Extra extends Record<string, unknown>>(
   children: React.ReactNode
 ): PreparedMentionsInputChildren<Extra> => {
   validateMentionChildTree<Extra>(children)
   const mentionChildren = collectMentionElements<Extra>(children)
   const config = readConfigFromChildren<Extra>(mentionChildren)
-  validateUniqueSerializerIds(config)
 
   return {
     mentionChildren,
@@ -107,9 +89,7 @@ export const areMentionConfigsEqual = <Extra extends Record<string, unknown>>(
     return (
       getTriggerIdentity(leftConfig.trigger) === getTriggerIdentity(rightConfig.trigger) &&
       leftConfig.definition?.kind === rightConfig.definition?.kind &&
-      (leftConfig.definition === undefined
-        ? leftConfig.serializer.id === rightConfig.serializer.id
-        : leftConfig.serializer === rightConfig.serializer) &&
+      leftConfig.definition?.serializer === rightConfig.definition?.serializer &&
       leftConfig.displayTransform === rightConfig.displayTransform &&
       getQueryIdentity(leftConfig) === getQueryIdentity(rightConfig)
     )

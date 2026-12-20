@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { edit, selection, copy, accept } from '../src/engine/edits'
+import { edit, selection, copy } from '../src/engine/edits'
 import { parse, project } from '../src/engine/document'
 import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
@@ -28,21 +28,6 @@ it('treats a collapsed copy or cut within an atom as a no-op', () => {
   const before = frame('@[Ada](7)', 1)
   expect(copy(before)).toBeNull()
   expect(edit(before, { type: 'cut' })).toEqual({ type: 'unchanged' })
-})
-it('rejects a writer that claims another decoded id or range', () => {
-  const choice = { id: '7', display: 'Ada' }
-  for (const change of [{ expectedId: '8' }, { mention: { start: 0, end: 8 } }]) {
-    const before = frame('@a', 2, 2, [
-      {
-        ...person,
-        serializer: { ...serializer, insert: () => ({ ...serializer.insert(choice), ...change }) },
-      },
-    ])
-    expect(accept(before, 0, { start: 0, end: 2 }, choice)).toEqual({
-      type: 'rejected',
-      reason: 'unreadable-pick',
-    })
-  }
 })
 it('keeps literal replacement tokens and placeholders in writer arguments', () => {
   expect(serializer.insert({ id: '__display__', display: '$&' }).markup).toBe('@[$&](__display__)')

@@ -1,7 +1,7 @@
-import React from 'react'
+import { contextAt, transition } from './engine/suggestions'
 import { Mention, createMarkupSerializer } from './index'
 import { parse, project } from './engine/document'
-import { accept, selection } from './engine/edits'
+import { accept } from './engine/edits'
 import readConfigFromChildren from './utils/readConfigFromChildren'
 
 describe('MentionsInputDerived', () => {
@@ -10,25 +10,27 @@ describe('MentionsInputDerived', () => {
     const findAll = vi.fn(base.findAll)
     const config = readConfigFromChildren([
       <Mention
+        definition={{ kind: '@', serializer: { ...base, findAll } }}
         key="mention"
         trigger="@"
         data={[]}
         appendSpaceOnAdd
-        markup={{ ...base, findAll }}
       />,
     ])
     const value = 'hi @[Ada](ada) '
 
     const view = project(parse('hi @a', config), false)
+    const context = contextAt(view, config, 5, false)
+    const launch = transition(null, { type: 'observe', context, reason: 'edit' })
+    const { request } = launch.effects[0]
+    const result = { id: 'ada', display: 'Ada' }
+    const session = transition(launch.next, {
+      type: 'resolved',
+      request,
+      page: { items: [result], hasMore: false, nextCursor: null, paginated: false },
+    })
     findAll.mockClear()
-    expect(
-      accept(
-        { view, config, selection: selection(5) },
-        0,
-        { start: 3, end: 5 },
-        { id: 'ada', display: 'Ada' }
-      )
-    ).toMatchObject({
+    expect(accept(context, session.next, { queryInfo: request.query, result })).toMatchObject({
       type: 'changed',
       doc: { value },
       selection: { start: 7, end: 7 },

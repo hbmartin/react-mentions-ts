@@ -29,7 +29,7 @@ A React component that enables Facebook/Twitter-style @mentions and tagging in t
 - [Accessibility](#accessibility)
 - [Testing](#testing)
 - [FAQ & Gotchas](#faq--gotchas)
-- [Migrating from react-mentions](#migrating-from-react-mentions)
+- [Upgrading to v7](#upgrading-to-v7)
 - [Contributing](#contributing)
 - [License](#license)
 - [Acknowledgments](#acknowledgments)
@@ -128,7 +128,7 @@ function CommentBox() {
         }}
       >
         <Mention trigger="@" data={users} appendSpaceOnAdd />
-        <Mention trigger="#" data={tags} markup="#[__display__](__id__)" appendSpaceOnAdd />
+        <Mention trigger="#" data={tags} appendSpaceOnAdd />
       </MentionsInput>
 
       <button type="button" onClick={() => submitComment({ body: value, mentionedIds })}>
@@ -159,39 +159,36 @@ See [Styling](#styling) for the Tailwind setup (optional; the component also wor
 
 The `MentionsInput` component supports the following props:
 
-| Prop name                  | Type                                                                                       | Default value  | Description                                                                                                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| value                      | string                                                                                     | `''`           | The value containing markup for mentions (omit for uncontrolled usage)                                                                                                                                                 |
-| defaultValue               | string                                                                                     | `''`           | Initial markup value for uncontrolled usage; ignored when `value` is provided                                                                                                                                          |
-| name                       | string                                                                                     | `undefined`    | Renders a hidden input with this name carrying the markup value, for native `<form>` submissions and form actions                                                                                                      |
-| onMentionsChange           | function ({ trigger, value, plainTextValue, idValue, mentionId, mentions, previousValue }) | `undefined`    | Called when the mention markup changes; receives the updated markup value, plain text, id-based text, the affected mention id (when applicable), active mentions, and the previous markup value                        |
-| onMentionSelectionChange   | function (selection, context)                                                              | `undefined`    | Called whenever the caret or selection overlaps one or more mentions; receives an ordered array of `MentionSelection` entries and a metadata context containing the current value, plain text, and mention identifiers |
-| onKeyDown                  | function (event)                                                                           | empty function | A callback that is invoked when the user presses a key in the mentions input                                                                                                                                           |
-| singleLine                 | boolean                                                                                    | `false`        | Renders a single line text input instead of a textarea, if set to `true`                                                                                                                                               |
-| autoResize                 | boolean                                                                                    | `false`        | When `true`, resizes the textarea to match its scroll height after each input change (ignored when `singleLine` is `true`)                                                                                             |
-| anchorMode                 | `'caret' \| 'left'`                                                                        | `'caret'`      | Controls whether the overlay follows the caret (`'caret'`) or pins to the control's leading edge (`'left'`)                                                                                                            |
-| onMentionBlur              | function (event, clickedSuggestion)                                                        | `undefined`    | Receives an extra `clickedSuggestion` flag when focus left via the suggestions list                                                                                                                                    |
-| suggestionsPortalHost      | DOM Element                                                                                | undefined      | Render suggestions into the DOM in the supplied host element.                                                                                                                                                          |
-| inputRef                   | React ref                                                                                  | undefined      | Accepts a React ref to forward to the underlying input element                                                                                                                                                         |
-| suggestionsPlacement       | `'auto' \| 'above' \| 'below'`                                                             | `'below'`      | Controls where the suggestion list renders relative to the caret (`'auto'` flips when space is limited)                                                                                                                |
-| a11ySuggestionsListLabel   | string                                                                                     | `''`           | This label would be exposed to screen readers when suggestion popup appears                                                                                                                                            |
-| customSuggestionsContainer | function(children)                                                                         | empty function | Allows customizing the container of the suggestions                                                                                                                                                                    |
-| inputComponent             | React component                                                                            | undefined      | Allows the use of a custom input component                                                                                                                                                                             |
-| suggestionsDisplay         | `'overlay' \| 'inline'`                                                                    | `'overlay'`    | Choose between the traditional suggestions overlay and inline autocomplete hints                                                                                                                                       |
-| spellCheck                 | boolean                                                                                    | `false`        | Controls browser spell checking on the underlying input (disabled by default)                                                                                                                                          |
-| onSelect                   | function (event)                                                                           | empty function | A callback that is invoked when the user selects a portion of the text in the input                                                                                                                                    |
+| Prop name                  | Type                                        | Default value  | Description                                                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| value                      | string                                      | `''`           | The value containing markup for mentions (omit for uncontrolled usage)                                                                                                                                                 |
+| defaultValue               | string                                      | `''`           | Initial markup value for uncontrolled usage; ignored when `value` is provided                                                                                                                                          |
+| name                       | string                                      | `undefined`    | Renders a hidden input with this name carrying the markup value, for native `<form>` submissions and form actions                                                                                                      |
+| onMentionsChange           | function (change: MentionsInputChangeEvent) | `undefined`    | Synchronous markup proposal for one edit.                                                                                                                                                                              |
+| onMentionSelectionChange   | function (selection, context)               | `undefined`    | Called whenever the caret or selection overlaps one or more mentions; receives an ordered array of `MentionSelection` entries and a metadata context containing the current value, plain text, and mention identifiers |
+| onKeyDown                  | function (event)                            | empty function | A callback that is invoked when the user presses a key in the mentions input                                                                                                                                           |
+| singleLine                 | boolean                                     | `false`        | Renders a single line text input instead of a textarea, if set to `true`                                                                                                                                               |
+| autoResize                 | boolean                                     | `false`        | When `true`, resizes the textarea to match its scroll height after each input change (ignored when `singleLine` is `true`)                                                                                             |
+| anchorMode                 | `'caret' \| 'left'`                         | `'caret'`      | Controls whether the overlay follows the caret (`'caret'`) or pins to the control's leading edge (`'left'`)                                                                                                            |
+| onMentionBlur              | function (event, clickedSuggestion)         | `undefined`    | Receives an extra `clickedSuggestion` flag when focus left via the suggestions list                                                                                                                                    |
+| suggestionsPortalHost      | DOM Element                                 | undefined      | Render suggestions into the DOM in the supplied host element.                                                                                                                                                          |
+| inputRef                   | React ref                                   | undefined      | Accepts a React ref to forward to the underlying input element                                                                                                                                                         |
+| suggestionsPlacement       | `'auto' \| 'above' \| 'below'`              | `'below'`      | Controls where the suggestion list renders relative to the caret (`'auto'` flips when space is limited)                                                                                                                |
+| a11ySuggestionsListLabel   | string                                      | `''`           | This label would be exposed to screen readers when suggestion popup appears                                                                                                                                            |
+| customSuggestionsContainer | function(children)                          | empty function | Allows customizing the container of the suggestions                                                                                                                                                                    |
+| inputComponent             | React component                             | undefined      | Allows the use of a custom input component                                                                                                                                                                             |
+| suggestionsDisplay         | `'overlay' \| 'inline'`                     | `'overlay'`    | Choose between the traditional suggestions overlay and inline autocomplete hints                                                                                                                                       |
+| spellCheck                 | boolean                                     | `false`        | Controls browser spell checking on the underlying input (disabled by default)                                                                                                                                          |
+| onSelect                   | function (event)                            | empty function | A callback that is invoked when the user selects a portion of the text in the input                                                                                                                                    |
 
 #### onMentionsChange payload
 
-`onMentionsChange` receives an object with the following fields:
+Each proposed edit calls `onMentionsChange` synchronously once. Accept a controlled edit by returning `change.value` on the next render. Retaining or transforming the old value discards the proposed caret. Perform durable side effects only for accepted changes. The native `onChange` still receives React’s input event.
 
-- `value`: the latest markup string containing mentions
-- `plainTextValue`: the same content without mention markup
-- `idValue`: the plain-text view with each mention display substituted for its identifier (useful for downstream parsing/search)
-- `mentionId`: the identifier of the mention that triggered the change when the `trigger.type` is mention-specific (e.g. `'mention-add'`); otherwise `undefined`
-- `mentions`: the mention occurrences extracted from the new value
-- `previousValue`: the markup string before the change
-- `trigger`: metadata about what caused the change. `trigger.type` is one of `'input'`, `'paste'`, `'cut'`, `'mention-add'`, `'mention-remove'`, or `'insert-text'`, and, when available, `trigger.nativeEvent` references the originating DOM event (optional; do not rely on its exact shape). Regular text edits (typing, Backspace/Delete) use `trigger.type: 'input'`.
+- `value` and `previousValue` are the proposed and previous markup strings. `plainTextValue` uses the display labels and `idValue` uses decoded IDs.
+- `cause.type` is `input`, `paste`, `cut`, `insert-text` or `pick`. On a pick, `cause.choice` holds the provider ID and display. `cause.mention` is the decoded occurrence in the new value. `nativeEvent` is present when available.
+- `replaced` indexes the old markup and `inserted` indexes the new markup, including appended space. Ranges are half-open UTF-16 offsets.
+- `mentions` lists all new occurrences. Each has a `kind`, string `id`, `display`, `editing` mode (`atomic` or `text`), and `stored` and `plain` ranges. `removedAtomic` lists removed atomic occurrences in the old value.
 
 #### Imperative API
 
@@ -234,47 +231,25 @@ function ImperativeApiExample() {
 
 #### onMentionSelectionChange payload
 
-`onMentionSelectionChange` receives an array of [`MentionSelection`](https://github.com/hbmartin/react-mentions-ts/blob/master/src/types.ts) entries. The array is ordered by the mention positions in the current value and is empty when the caret/selection does not intersect with any mentions. Each entry includes:
-
-- All fields from `MentionOccurrence` (`id`, `display`, `childIndex`, `index`, `plainTextIndex`, and the resolved `data` item when available)
-- `plainTextStart` / `plainTextEnd`: the inclusive/exclusive plain-text boundaries of the mention
-- `serializerId`: identifies which `Mention` child produced the selection (useful when multiple triggers share an `id`)
-- `selection`: one of:
-  - `'inside'` – the caret is collapsed somewhere between the mention boundaries
-  - `'boundary'` – the caret is collapsed exactly on the start or end boundary
-  - `'partial'` – a range selection overlaps the mention without covering it completely
-  - `'full'` – the selection fully covers the mention
-
-The callback fires on every selection change, so you can keep live state in sync with caret movement.
-
-The optional `context` argument includes:
-
-- `value` / `plainTextValue` / `idValue`: the latest markup, display-based plain text, and id-based plain text representations
-- `mentions`: the mentions found in the current value
-- `mentionIds`: the identifiers for the mentions covered by the current selection (ordered)
-- `mentionId`: the identifier when the selection maps to a single mention; otherwise `undefined`
+`onMentionSelectionChange(selection, context)` reports the selected occurrences, each with a `selection` field of `inside`, `boundary`, `partial` or `full`. Use `selection.map(item => item.id)` for the selected IDs. The context contains `value`, `plainTextValue`, `idValue` and all `mentions` in the current value.
 
 ### Mention Props
 
 Each data source is configured using a `Mention` component, which has the following props:
 
-| Prop name        | Type                                                         | Default value              | Description                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| trigger          | RegExp or string                                             | `'@'`                      | Defines the char sequence upon which to trigger querying the data source                                                                                                                    |
-| data             | array or function `(query, { signal, cursor, reason })`      | `null`                     | An array of mentionable entries, or a filtering function that returns matching entries or a cursor page. Async providers receive an `AbortSignal` so stale requests can be cancelled safely |
-| renderSuggestion | function (entry, search, highlightedDisplay, index, focused) | `null`                     | Allows customizing how mention suggestions are rendered (optional)                                                                                                                          |
-| renderEmpty      | function `(query) => ReactNode`                              | `null`                     | Renders custom empty-state content when a query completes without any suggestions                                                                                                           |
-| renderError      | function `(query, error) => ReactNode`                       | `null`                     | Renders custom error-state content when an async data provider rejects                                                                                                                      |
-| markup           | string \| `MentionSerializer`                                | `'@[__display__](__id__)'` | Template string for stored markup, or pass a `MentionSerializer` instance for full control                                                                                                  |
-| displayTransform | function (id, display)                                       | returns `display`          | Accepts a function for customizing the string that is displayed for a mention                                                                                                               |
-| onAdd            | function ({id, display, startPos, endPos, serializerId})     | empty function             | Callback invoked when a suggestion has been added (optional)                                                                                                                                |
-| appendSpaceOnAdd | boolean                                                      | `false`                    | Append a space when a suggestion has been added (optional)                                                                                                                                  |
-| debounceMs       | number                                                       | `0`                        | Debounces async provider calls to reduce network chatter while typing                                                                                                                       |
-| maxSuggestions   | number                                                       | unlimited                  | Caps the number of suggestions rendered from array results. Cursor page results own their page size and are not capped                                                                      |
+| Prop name        | Type                                                         | Default value                         | Description                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| trigger          | RegExp or string                                             | `'@'`                                 | Defines the char sequence upon which to trigger querying the data source                                                                                                                    |
+| data             | array or function `(query, { signal, cursor, reason })`      | `null`                                | An array of mentionable entries, or a filtering function that returns matching entries or a cursor page. Async providers receive an `AbortSignal` so stale requests can be cancelled safely |
+| renderSuggestion | function (entry, search, highlightedDisplay, index, focused) | `null`                                | Allows customizing how mention suggestions are rendered (optional)                                                                                                                          |
+| renderEmpty      | function `(query) => ReactNode`                              | `null`                                | Renders custom empty-state content when a query completes without any suggestions                                                                                                           |
+| renderError      | function `(query, error) => ReactNode`                       | `null`                                | Renders custom error-state content when an async data provider rejects                                                                                                                      |
+| definition       | `MentionDefinition`                                          | Derived from a unique literal trigger | Supplies `kind`, `serializer` and optional `displayTransform`. Required for regex triggers and shared formats.                                                                              |
+| appendSpaceOnAdd | boolean                                                      | `false`                               | Append a space when a suggestion has been added (optional)                                                                                                                                  |
+| debounceMs       | number                                                       | `0`                                   | Debounces async provider calls to reduce network chatter while typing                                                                                                                       |
+| maxSuggestions   | number                                                       | unlimited                             | Caps the number of suggestions rendered from array results. Cursor page results own their page size and are not capped                                                                      |
 
-> Need the legacy `markup` customization? Import `createMarkupSerializer` from `react-mentions` and pass `markup={createMarkupSerializer(':__id__')}` (or any other template) to keep markup/parse logic in sync without wiring a regex manually.
-
-> When passing a `RegExp` as `trigger`, omit the global `/g` flag. The component clones the pattern internally; global regexes maintain shared `lastIndex` state and will skip matches across renders. Your custom `RegExp` should also be anchored to the end of the string with `$` to match only at the current cursor position, and it must contain two capturing groups: the first for the trigger and query (e.g., `@mention`), and the second for just the query (e.g., `mention`).
+> Pair each regex trigger with a definition. End the match at the caret. Group 1 spans the text to replace and group 2 captures the search query. The editor strips global and sticky flags.
 
 > Want to allow spaces (or other advanced patterns) after a trigger? Pass a custom `RegExp`—for example `trigger={makeTriggerRegex('@', { allowSpaceInQuery: true })}`—instead of relying on a boolean flag. The `makeTriggerRegex` utility handles the regex construction for you.
 
@@ -365,7 +340,7 @@ Hey @[Walter White](walter), are you there?
 
 The `__display__` placeholder stores the visible text and `__id__` stores the mention identifier. When rendered, the user sees plain text (`Hey @Walter White, are you there?`) while the underlying value preserves the structured mention data.
 
-You can customize the template via the `markup` prop on `Mention`, or pass a `MentionSerializer` for full control (see below).
+For a custom format, create a `MentionDefinition` with a stable kind, serializer and optional `displayTransform`. Reuse the same definition in the editor and when displaying stored values.
 
 ### Uncontrolled Mode & Forms
 
@@ -411,12 +386,15 @@ import { MentionsText } from 'react-mentions-ts'
 
 `MentionsText` keeps line breaks with the `whitespace-pre-wrap` class; without Tailwind, set `white-space: pre-wrap` on it yourself (a `className` that sets `white-space` replaces it).
 
-`MentionsText` accepts the same `markup` (a template string, a `MentionSerializer`, or an array of either for multi-trigger values) and `displayTransform` you used when creating the value, plus a `renderMention` callback for custom mention elements:
+Pass your definitions to `MentionsText` in the same order as the editor. `renderMention` can customize each occurrence.
 
 ```tsx
 <MentionsText
   value={message.value}
-  markup={['@[__display__](__id__)', '#[__display__](__id__)']}
+  definitions={[
+    { kind: '@', serializer: createMarkupSerializer('@[__display__](__id__)') },
+    { kind: '#', serializer: createMarkupSerializer('#[__display__](__id__)') },
+  ]}
   mentionClassName="text-primary font-medium"
   renderMention={(mention) => <a href={`/users/${mention.id}`}>@{mention.display}</a>}
 />
@@ -477,7 +455,7 @@ Converts a markup template string into a `MentionSerializer` object. Use this wh
 import { createMarkupSerializer } from 'react-mentions-ts'
 
 const serializer = createMarkupSerializer(':__id__')
-serializer.insert({ id: 'wave', display: 'Wave' }) // ':wave'
+serializer.insert({ id: 'wave', display: 'Wave' }).markup // ':wave'
 serializer.findAll('Hello :wave and :smile')
 // [
 //   { markup: ':wave', index: 6, id: 'wave', display: null },
@@ -492,10 +470,10 @@ createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-
 createMarkupSerializer('@__display__', { displayPattern: /[A-Z][a-z]+/ })
 ```
 
-Pass the result as the `markup` prop on `Mention`:
+Keep the serializer stable and pass it in the definition.
 
 ```tsx
-<Mention trigger=":" data={emojis} markup={createMarkupSerializer(':__id__')} />
+<Mention trigger=":" data={emojis} definition={{ kind: 'emoji', serializer }} />
 ```
 
 ### `createPlainTextSerializer`
@@ -507,11 +485,11 @@ import { Mention, createPlainTextSerializer } from 'react-mentions-ts'
 
 const usernames = createPlainTextSerializer('@', { idPattern: /[A-Za-z0-9_]{1,25}/ })
 
-usernames.insert({ id: 'alice', display: 'Alice Liddell' }) // '@alice'
+usernames.insert({ id: 'alice', display: 'Alice Liddell' }).markup // '@alice'
 usernames.findAll('thanks @alice, mail bob@example.com')
 // [{ markup: '@alice', index: 7, id: 'alice', display: '@alice' }]
 
-<Mention trigger="@" data={searchUsers} markup={usernames} />
+<Mention trigger="@" data={searchUsers} definition={{ kind: 'user', serializer: usernames }} />
 ```
 
 A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), digits and underscores. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`. Picking a suggestion with such an id changes nothing, and the error goes to `reportError` (the console, and `window.onerror`).
@@ -525,7 +503,7 @@ Suggestions open when the text before the caret matches the `Mention`'s `trigger
 A mention whose stored text is exactly what the input shows, such as a plain-text `@alice`, is edited as ordinary text. This applies to any serializer that stores a mention as shown, including `createMarkupSerializer('@__id__')` with a `displayTransform` that puts the `@` back:
 
 - The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention. With `suggestionsDisplay="inline"`, the caret inside one shows the suggestions list rather than a hint, which would cover the rest of the mention.
-- Changing or deleting one reports `trigger.type: 'input'` to `onMentionsChange` and does not call `onRemove`; read the current mentions from `mentions`. Picking a suggestion still reports `'mention-add'` and calls `onAdd`. A serializer that needs `onRemove` for every deletion should store hidden markup around the display, as `@[__display__](__id__)` does.
+- Typing and deleting characters report `cause.type === 'input'` with no atomic removal. Picking reports `cause.type === 'pick'`.
 - While the caret is inside one, the highlighter draws it as plain text, so its classes and `data-mention-selection` are not applied until the caret leaves. `onMentionSelectionChange` still reports it as `inside`.
 
 ### `MentionSerializer` Interface
@@ -534,8 +512,12 @@ For cases where `createMarkupSerializer` is not flexible enough, you can impleme
 
 ```ts
 interface MentionSerializer {
-  id: string
-  insert: (input: { id: string | number; display: string }) => string
+  canStart?: (value: string, storedOffset: number) => boolean
+  insert: (input: { id: string | number; display: string }) => {
+    markup: string
+    mention: { start: number; end: number }
+    expectedId: string
+  }
   findAll: (value: string) => MentionSerializerMatch[]
 }
 
@@ -547,8 +529,8 @@ interface MentionSerializerMatch {
 }
 ```
 
-- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children). The library's own serializers put their patterns in it and carry their template with them, so wrap one by spreading it, as in `{ ...serializer, insert }`.
-- **`insert`** — given a mention's `id` and `display`, returns the markup string to splice into the value. It may add text around the mention. The returned text is stored as it is, line breaks included. A picked suggestion is kept only if, in the new value, that text holds this `Mention`'s mention with the picked id, or with the id `findAll` reads from the returned text alone, or with any id when `findAll` reads nothing from it alone; the caret goes after all of it.
+- `canStart` optionally checks whether a query can begin at the stored offset.
+- `insert` returns the replacement, the occurrence range relative to it and the expected decoded ID. The editor rejects a pick if the candidate value does not contain that exact occurrence.
 - **`findAll`** — scans a value string and returns every mention match with its position and extracted fields
 
 ### Custom serializer for IDs containing `)`
@@ -569,8 +551,10 @@ const encodeMentionId = (id: string): string =>
 const decodeMentionId = (encoded: string): string => decodeURIComponent(encoded)
 
 export const parenSafeSerializer: MentionSerializer = {
-  id: 'paren-safe-serializer',
-  insert: ({ id, display }) => `@[${display}](${encodeMentionId(String(id))})`,
+  insert: ({ id, display }) => {
+    const markup = `@[${display}](${encodeMentionId(String(id))})`
+    return { markup, mention: { start: 0, end: markup.length }, expectedId: String(id) }
+  },
   findAll: (value) => {
     const regex = /@\[([^\]]+)]\(([^)]+)\)/g
     const matches = []
@@ -593,7 +577,11 @@ export const parenSafeSerializer: MentionSerializer = {
 Use it on `Mention` like any other serializer:
 
 ```tsx
-<Mention trigger="@" data={users} markup={parenSafeSerializer} />
+<Mention
+  trigger="@"
+  data={users}
+  definition={{ kind: 'person', serializer: parenSafeSerializer }}
+/>
 ```
 
 For example, selecting a mention with `id: 'team)west'` stores `@[Team West](team%29west)` in `value`, and `findAll` decodes it back to `team)west`.
@@ -755,7 +743,7 @@ The highlighter behind the textarea copies the textarea's box, font, padding and
 In Next.js App Router, add `'use client'` to any file that imports `MentionsInput`. The component itself guards against missing browser globals, but the module must only execute on the client for event listeners to attach correctly.
 
 **My custom `trigger` RegExp isn't matching.**
-Three rules: (1) do not include the global `/g` flag — the internal clone shares `lastIndex` and will skip matches; (2) anchor with `$` so it only matches at the cursor position; (3) expose exactly two capture groups — the first for trigger + query (e.g. `@mention`), the second for the query alone (e.g. `mention`). If you just need spaces or accent-insensitivity, use `makeTriggerRegex` instead of rolling your own.
+Supply a definition. Anchor the match to the caret with `$`, capture the replacement in group 1 and the search query in group 2. Triggers see visible text after the last atomic mention.
 
 **Mention IDs containing `)` or `]` corrupt my markup.**
 The default template `@[__display__](__id__)` uses `)` as a terminator. Either switch to a template that can't collide with your IDs, or implement a custom `MentionSerializer` that encodes reserved characters. See [Custom serializer for IDs containing `)`](#custom-serializer-for-ids-containing-).
@@ -772,109 +760,48 @@ Copying or cutting a selection writes three clipboard flavors: `text/plain` (the
 **`onBlur` isn't firing with the expected signature.**
 The native `onBlur` is unchanged. For the library-specific callback that also reports whether focus moved to a suggestion, use `onMentionBlur(event, clickedSuggestion)`.
 
-## Migrating from react-mentions
+## Upgrading to v7
 
-This library is a TypeScript rewrite of [react-mentions](https://github.com/signavio/react-mentions). The API has been modernized — most changes are mechanical renames, but a few features work differently.
+The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
-### Package & Imports
+Start with representative **saved** values and the old child order. From your application, preview the change on a clean branch. Remove `--dry --print` to write it.
 
-```diff
-- npm install react-mentions
-+ npm install react-mentions-ts
-
-- import { MentionsInput, Mention } from 'react-mentions'
-+ import { MentionsInput, Mention } from 'react-mentions-ts'
+```sh
+pnpm dlx jscodeshift -t ./node_modules/react-mentions-ts/codemods/v7.cjs --extensions=tsx,jsx --dry --print src
 ```
 
-### Automated Codemod
+The transform handles named imports, literal templates and direct siblings. It hoists serializers and preserves automatic suffixes such as `|0` and `|1`. Review fragments, conditional children, dynamic formats, spreads, callback reports and custom writers manually. Keep the exact historical templates in the editor and when rendering saved text. Changing a kind alone cannot distinguish identical stored bytes.
 
-The package ships a [jscodeshift](https://github.com/facebook/jscodeshift) transform that handles most of the mechanical renames. After installing `react-mentions-ts`, run it against your source tree:
+```tsx
+import { Mention, MentionsInput, MentionsText, createMarkupSerializer } from 'react-mentions-ts'
 
-```bash
-npx jscodeshift \
-  --parser=tsx \
-  --extensions=tsx,ts,jsx,js \
-  --transform=node_modules/react-mentions-ts/codemods/react-mentions-to-react-mentions-ts.cjs \
-  src
+const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)|0') }
+const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](__id__)|1') }
+
+// Only use the suffixes above if v6 actually wrote them.
+function Editor({ value, setValue, people, teams }) {
+  return (
+    <>
+      <MentionsInput value={value} onMentionsChange={(change) => setValue(change.value)}>
+        <Mention definition={person} data={people} />
+        <Mention definition={team} data={teams} />
+      </MentionsInput>
+      <MentionsText value={value} definitions={[person, team]} />
+    </>
+  )
+}
 ```
 
-What the codemod rewrites automatically:
+| v6 usage                                        | v7 replacement                                                                                                                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `markup` and `displayTransform` props           | Put a serializer and optional transform in `definition`. Use stable references and a unique `kind`.                                                                                                      |
+| `serializer.id`, `serializerId`, child position | Use `mention.kind` for the family and `mention.id` for the decoded ID.                                                                                                                                   |
+| `insert(choice)` returning a string             | Return `{ markup, mention: { start: 0, end: markup.length }, expectedId: String(choice.id) }`. Adjust the range for surrounding text and the ID for display-only formats. Direct callers read `.markup`. |
+| `onAdd`, `trigger.type`, `mentionId`            | Inspect `change.cause` in `onMentionsChange`. A pick includes `choice` and the decoded `mention`.                                                                                                        |
+| `onRemove`                                      | Iterate `change.removedAtomic`. A single edit may remove several occurrences of the same ID.                                                                                                             |
+| Saved-text `markup` options                     | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                               |
 
-- Updates ESM `import` and CommonJS `require` statements (including namespace and destructured forms) from `react-mentions` to `react-mentions-ts`.
-- Renames `onChange` → `onMentionsChange` on `MentionsInput`. Inline arrow/function handlers have their positional parameters (`event`, `newValue`, `newPlainTextValue`, `mentions`) converted to the object payload; if the handler body references the event parameter, a `const event = trigger.nativeEvent` alias is prepended so existing code keeps working.
-- Renames `onBlur` → `onMentionBlur` on `MentionsInput`.
-- Rewrites `onAdd` on `Mention` from positional arguments (`id`, `display`, `startPos`, `endPos`) to the object payload.
-- Consolidates `allowSuggestionsAboveCursor` / `forceSuggestionsAboveCursor` into `suggestionsPlacement="auto"` / `"above"`.
-- Removes `allowSpaceInQuery` and `ignoreAccents` from `MentionsInput` and moves them onto each child `Mention`'s `trigger` via `makeTriggerRegex('@', { … })`, auto-importing the helper.
-- Removes the separate `regex` prop and wraps static `markup` strings with `createMarkupSerializer(...)`, auto-importing the helper.
-- When `onChange` or `onAdd` is passed as a bare identifier or member expression (e.g. `onChange={this.handleChange}`), wraps it in an adapter that calls the existing handler with the legacy positional arguments so the original implementation keeps working until you migrate it by hand.
-
-The following cases are reported via `api.report(...)` (printed by jscodeshift) and must be migrated by hand:
-
-- `data` providers that use the legacy `(query, callback) => …` signature must be rewritten to return an array or a promise (the codemod flags inline `data` functions that declare two or more parameters so you can confirm).
-- Dynamic values for `allowSpaceInQuery`, `ignoreAccents`, `allowSuggestionsAboveCursor`, or `forceSuggestionsAboveCursor` (e.g. `allowSpaceInQuery={someFlag}`) — these are removed with a warning and the equivalent trigger regex must be wired up manually.
-- `Mention` elements using `regex` when `markup` is missing or dynamic.
-- Callback attributes whose value is not an inline function, identifier, or member expression.
-
-Review the diff and run your test suite after applying it.
-
-### Renamed Props
-
-| react-mentions                                           | react-mentions-ts                                                                                   | Notes                                                                                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `onChange(event, newValue, newPlainTextValue, mentions)` | `onMentionsChange({ trigger, value, plainTextValue, idValue, mentionId, mentions, previousValue })` | Receives a single object instead of positional arguments. See [onMentionsChange payload](#onmentionschange-payload) for details |
-| `onBlur(event, clickedSuggestion)`                       | `onMentionBlur(event, clickedSuggestion)`                                                           | Renamed to avoid shadowing the native `onBlur` (which is also available)                                                        |
-| `allowSuggestionsAboveCursor`                            | `suggestionsPlacement="auto"`                                                                       | Use `'auto'`, `'above'`, or `'below'` instead of two separate booleans                                                          |
-| `forceSuggestionsAboveCursor`                            | `suggestionsPlacement="above"`                                                                      |                                                                                                                                 |
-| `allowSpaceInQuery` (on `MentionsInput`)                 | `trigger={makeTriggerRegex('@', { allowSpaceInQuery: true })}` (on `Mention`)                       | Moved from a top-level boolean to a per-trigger option via the `makeTriggerRegex` utility                                       |
-| `onAdd(id, display, startPos, endPos)`                   | `onAdd({ id, display, startPos, endPos, serializerId })`                                            | Receives a single object; adds `serializerId`                                                                                   |
-
-### Replaced Props
-
-| react-mentions              | react-mentions-ts                        | Notes                                                                                                                                                                                                                               |
-| --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `markup` (string) + `regex` | `markup` (string \| `MentionSerializer`) | The separate `regex` prop is removed. Pass a `MentionSerializer` for custom parsing, or use `createMarkupSerializer(template)` to convert a legacy template string. See [MentionSerializer Interface](#mentionserializer-interface) |
-
-### New Features (no react-mentions equivalent)
-
-| Feature                                    | Prop / API                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------- |
-| Async data via Promises with `AbortSignal` | `data` accepts `(query, { signal, cursor, reason }) => Promise<...>` |
-| Cursor-paginated async suggestions         | Return `{ items, nextCursor, hasMore }` from `data`                  |
-| Debounced async queries                    | `debounceMs` on `Mention`                                            |
-| Cap suggestion count                       | `maxSuggestions` on `Mention`                                        |
-| Caret-aware mention styling                | `onMentionSelectionChange`, `data-mention-selection` attribute       |
-| Inline ghost-text autocomplete             | `suggestionsDisplay="inline"`                                        |
-| Auto-resizing textarea                     | `autoResize`                                                         |
-| Left-anchored overlay                      | `anchorMode="left"`                                                  |
-| Empty/error state rendering                | `renderEmpty`, `renderError` on `Mention`                            |
-| Tailwind v4 styling out of the box         | Built-in utility classes                                             |
-
-### Styling
-
-react-mentions shipped no CSS and relied entirely on inline styles or manual class names. react-mentions-ts ships with Tailwind utility classes baked in. If you were using inline `style` props, they still work. If you were using `className` / `classNames`, those work too. See the [Styling](#-styling) section for setup.
-
-### Minimal Migration Example
-
-```diff
-  <MentionsInput
-    value={value}
--   onChange={(e, newValue) => setValue(newValue)}
-+   onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
--   allowSuggestionsAboveCursor
-+   suggestionsPlacement="auto"
-  >
-    <Mention
-      trigger="@"
-      data={users}
--     markup="@[__display__](__id__)"
--     regex={/@\[(.+?)]\((.+?)\)/}
-+     markup={createMarkupSerializer('@[__display__](__id__)')}
-    />
-  </MentionsInput>
-```
-
-> The default markup template `@[__display__](__id__)` is unchanged, so if you were using the default you can omit the `markup` prop entirely — no `createMarkupSerializer` call needed.
+Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.
 
 ## Contributing
 

@@ -1,8 +1,8 @@
+import { accept, type EditResult } from './engine/edits'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type React from 'react'
 import {
   contextAt,
-  currentRow,
   matches,
   transition,
   type Request,
@@ -32,6 +32,7 @@ import { useEventCallback } from './utils/useEventCallback'
 
 type Fields = Record<string, unknown>
 interface Args<Extra extends Fields> {
+  rejected?: boolean
   props: MentionsInputProps<Extra>
   state: MentionsInputState<Extra>
   setState: SetMentionsInputState<Extra>
@@ -85,7 +86,7 @@ function present<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Ext
             result.id === key.id &&
             key.kind ===
               (config[queryInfo.childIndex].definition?.kind ??
-                config[queryInfo.childIndex].serializer.id)
+                String(config[queryInfo.childIndex].trigger))
         )
       )
     : 0
@@ -116,10 +117,16 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const { config, props, projection, state } = args
   const inline = props.suggestionsDisplay === 'inline'
   const context =
-    state.selectionStart !== null && state.selectionStart === state.selectionEnd
+    props.readOnly !== true &&
+    props.disabled !== true &&
+    state.selectionStart !== null &&
+    state.selectionStart === state.selectionEnd
       ? contextAt(projection, config, state.selectionStart, inline)
       : null
-  const valid = context && sessions && matches(context, sessions.context) ? sessions : null
+  const valid =
+    args.rejected !== true && context && sessions && matches(context, sessions.context)
+      ? sessions
+      : null
   const presentation = present(args, valid)
 
   const dispatch = useEventCallback((action: Action<Extra>): void => {
@@ -181,7 +188,11 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   })
   useLayoutEffect(() => {
     if (sessions && !valid && live.current === sessions) {
-      dispatch(context ? { type: 'observe', context, reason: 'external' } : { type: 'close' })
+      dispatch(
+        context && args.rejected !== true
+          ? { type: 'observe', context, reason: 'external' }
+          : { type: 'close' }
+      )
     }
   })
   useLayoutEffect(
@@ -197,7 +208,9 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
 
   const updateMentionsQueries = useEventCallback(
     (view: Projection, caret: number, reason: 'edit' | 'move') => {
-      dispatch({ type: 'observe', context: contextAt(view, config, caret, inline), reason })
+      if (props.disabled !== true && props.readOnly !== true) {
+        dispatch({ type: 'observe', context: contextAt(view, config, caret, inline), reason })
+      }
     }
   )
   const clearSuggestions = useEventCallback((patch?: MentionsInputStatePatch<Extra>) => {
@@ -221,7 +234,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     const rule = config[row.queryInfo.childIndex]
     dispatch({
       type: 'focus',
-      key: { kind: rule.definition?.kind ?? rule.serializer.id, id: row.result.id },
+      key: { kind: rule.definition?.kind ?? String(rule.trigger), id: row.result.id },
     })
     args.setState({ scrollFocusedIntoView: scroll })
   })
@@ -236,22 +249,25 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     () => presentation.visible.at(presentation.focusIndex) ?? null
   )
   const getInlineSuggestionDetails = useEventCallback(() => presentation.inlineSuggestionDetails)
-  const validateRow = useEventCallback(
-    (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => {
-      if (!valid) {
-        return null
-      }
+  const acceptRow = useEventCallback(
+    (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number): EditResult<Extra> => {
       const hint = presentation.inlineSuggestionDetails
-      if (valid.context.inline && (hint?.suggestion !== item || hint.queryInfo !== queryInfo)) {
-        return null
+      if (
+        !valid ||
+        (valid.context.inline && (hint?.suggestion !== item || hint.queryInfo !== queryInfo))
+      ) {
+        return { type: 'rejected', reason: 'stale' }
       }
-      return currentRow(contextAt(projection, config, caret, inline), live.current, queryInfo, item)
+      return accept(contextAt(projection, config, caret, inline), live.current, {
+        queryInfo,
+        result: item,
+      })
     }
   )
   return {
     ...presentation,
     active: valid !== null,
-    validateRow,
+    acceptRow,
     updateMentionsQueries,
     clearSuggestions,
     loadMoreSuggestions,

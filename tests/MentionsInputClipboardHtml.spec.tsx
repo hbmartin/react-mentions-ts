@@ -1,4 +1,3 @@
-import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { Mock } from 'vitest'
 import { Mention, MentionsInput } from '../src/index'
@@ -61,7 +60,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     })
 
     const change = getLastMentionsChange(onMentionsChange)
-    expect(change.trigger.type).toBe('paste')
+    expect(change.cause.type).toBe('paste')
     expect(change.value).toBe(`${copiedMarkup}${value}`)
     expect(change.mentions.map((mention) => mention.id)).toEqual(['second', 'third', 'first'])
   })
@@ -86,7 +85,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     })
 
     const change = getLastMentionsChange(onMentionsChange)
-    expect(change.trigger.type).toBe('paste')
+    expect(change.cause.type).toBe('paste')
     expect(change.value).toBe(`${copiedMarkup}${value}`)
     expect(change.mentions.map((mention) => mention.id)).toEqual(['second', 'third', 'first'])
   })

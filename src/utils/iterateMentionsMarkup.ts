@@ -29,13 +29,15 @@ const iterateMentionsMarkup = <Extra extends Record<string, unknown> = Record<st
     }))
   })
 
+  const kind = (index: number) =>
+    config[index].definition?.kind ?? String(config[index].trigger ?? '@')
   // eslint-disable-next-line code-complete/enforce-meaningful-names
   collectedMatches.sort((a, b) => {
     if (a.match.index === b.match.index) {
       if (a.match.markup.length === b.match.markup.length) {
-        const left = config[a.childIndex].definition?.kind
-        const right = config[b.childIndex].definition?.kind
-        if (left !== undefined && right !== undefined && left !== right) {
+        const left = kind(a.childIndex)
+        const right = kind(b.childIndex)
+        if (left !== right) {
           return left < right ? -1 : 1
         }
         return a.childIndex - b.childIndex
@@ -54,6 +56,7 @@ const iterateMentionsMarkup = <Extra extends Record<string, unknown> = Record<st
       !Number.isInteger(match.index) ||
       match.index < 0 ||
       match.markup.length === 0 ||
+      typeof match.id !== 'string' ||
       match.id.length === 0 ||
       !value.startsWith(match.markup, match.index)
     ) {

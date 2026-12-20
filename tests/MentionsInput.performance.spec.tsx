@@ -9,7 +9,8 @@ import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as utils from '../src/utils'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 import { createRenderCounter, emitPerformanceMetric } from './performance'
-import type { MentionsInputChangeHandler } from '../src/types'
+import type { MentionDataItem, MentionsInputChangeHandler } from '../src/types'
+const mentionSerializer1 = createMarkupSerializer('#[__display__](__id__)')
 
 const mentionData = [
   { id: 'alice', display: 'Alice' },
@@ -111,7 +112,7 @@ describe('MentionsInput performance', () => {
     deriveSnapshotSpy.mockClear()
     prepareChildrenSpy.mockClear()
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(1, 1)
     fireEvent.select(combobox)
@@ -138,7 +139,7 @@ describe('MentionsInput performance', () => {
 
     render(<ControlledMentionsInput initialValue="@a" />)
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(2, 2)
     fireEvent.select(combobox)
@@ -173,7 +174,7 @@ describe('MentionsInput performance', () => {
     overlayPositionSpy.mockClear()
     inlinePositionSpy.mockClear()
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(2, 2)
     fireEvent.select(combobox)
@@ -204,7 +205,7 @@ describe('MentionsInput performance', () => {
     overlayPositionSpy.mockClear()
     inlinePositionSpy.mockClear()
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(2, 2)
     fireEvent.select(combobox)
@@ -270,7 +271,7 @@ describe('MentionsInput performance', () => {
     const initialStableCount = counter.getCount('stable-sibling')
     const initialActiveCount = counter.getCount('active-branch')
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
     combobox.setSelectionRange(1, 1)
     fireEvent.select(combobox)
@@ -311,7 +312,7 @@ describe('MentionsInput performance', () => {
 
       render(<DebouncedAsyncWrapper />)
 
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<TextControl>('combobox')
       focusControlAt(combobox, 1)
 
       fireEvent.change(combobox, {
@@ -366,7 +367,7 @@ describe('MentionsInput performance', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     focusControlAt(combobox, 2)
 
     await waitFor(() => {
@@ -426,7 +427,7 @@ describe('MentionsInput performance', () => {
 
     render(<ControlledMentionsInput initialValue={longDocumentMarkupValue} />)
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
 
     deriveSnapshotSpy.mockClear()
 
@@ -460,7 +461,7 @@ describe('MentionsInput performance', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
 
     applyPasteSpy.mockClear()
     getPlainTextSpy.mockClear()
@@ -472,9 +473,11 @@ describe('MentionsInput performance', () => {
     })
 
     const event = new Event('paste', { bubbles: true })
-    event.clipboardData = {
-      getData: vi.fn((type) => (type === 'text/plain' ? 'Replacement' : '')),
-    }
+    Object.assign(event, {
+      clipboardData: {
+        getData: vi.fn((type) => (type === 'text/plain' ? 'Replacement' : '')),
+      },
+    })
 
     fireEvent(combobox, event)
 
@@ -497,7 +500,7 @@ describe('MentionsInput performance', () => {
 
     render(<ControlledMentionsInput initialValue="@[Alice](alice)!" />)
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
 
     applyInputChangeSpy.mockClear()
 
@@ -531,8 +534,12 @@ describe('MentionsInput performance', () => {
       const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
       const { unmount } = render(
         <MentionsInput value={`@[Bob](bob) @a\n${'\n'.repeat(count)}Z`} singleLine>
-          <Mention trigger="@" markup={serializer} data={[]} />
-          <Mention trigger={/(@([a-z]+))\n$/} data={provider} markup="#[__display__](__id__)" />
+          <Mention definition={{ kind: '@', serializer: serializer }} trigger="@" data={[]} />
+          <Mention
+            definition={{ kind: 'mention', serializer: mentionSerializer1 }}
+            trigger={/(@([a-z]+))\n$/}
+            data={provider}
+          />
         </MentionsInput>
       )
 
@@ -572,7 +579,7 @@ describe('MentionsInput performance', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     fireEvent.focus(combobox)
 
     activeProvider.mockClear()
@@ -607,7 +614,7 @@ describe('MentionsInput performance', () => {
 
     render(<ControlledMentionsInput initialValue="@a" suggestionsDisplay="overlay" />)
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     focusControlAt(combobox, 2)
 
     await waitFor(() => {
@@ -633,9 +640,9 @@ describe('MentionsInput performance', () => {
   })
 
   it('reports overlay row render counts across focus movement', async () => {
-    const suggestionRenderCounts = new Map<string, number>()
+    const suggestionRenderCounts = new Map<string | number, number>()
     const renderSuggestion = (
-      suggestion: (typeof mentionData)[number],
+      suggestion: MentionDataItem,
       _query: string,
       highlightedDisplay: React.ReactNode
     ) => {
@@ -652,7 +659,7 @@ describe('MentionsInput performance', () => {
       </MentionsInput>
     )
 
-    const combobox = screen.getByRole('combobox')
+    const combobox = screen.getByRole<TextControl>('combobox')
     focusControlAt(combobox, 2)
 
     await waitFor(() => {
@@ -735,7 +742,7 @@ describe('MentionsInput performance', () => {
     )
 
     try {
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<TextControl>('combobox')
       focusControlAt(combobox, 2)
 
       await waitFor(() => {
@@ -745,7 +752,7 @@ describe('MentionsInput performance', () => {
       overlayPositionSpy.mockClear()
 
       fireEvent.scroll(combobox, { target: { scrollTop: 24 } })
-      fireEvent(globalThis, new Event('resize'))
+      fireEvent(window, new Event('resize'))
 
       const metrics = {
         updateSuggestionsPositionCalls: overlayPositionSpy.mock.calls.length,
@@ -786,7 +793,7 @@ describe('MentionsInput performance', () => {
     render(<AutoResizeWrapper />)
 
     try {
-      const combobox = screen.getByRole('combobox')
+      const combobox = screen.getByRole<TextControl>('combobox')
       let scrollHeight = 0
       Object.defineProperty(combobox, 'scrollHeight', {
         configurable: true,

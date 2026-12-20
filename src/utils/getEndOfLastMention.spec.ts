@@ -11,16 +11,19 @@ function getEndOfLastMention(value: string, config: MentionChildConfig[]) {
 describe('#getEndOfLastMention', () => {
   const userMarkup = '@[__display__](user:__id__)'
   const emailMarkup = '@[__display__](email:__id__)'
-  const defaultDisplayTransform = (id, display) => display
+  const defaultDisplayTransform = (id: string | number, display?: string | null) =>
+    display ?? String(id)
   const config = [
     {
       markup: userMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(userMarkup),
     },
     {
       markup: emailMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(emailMarkup),
     },
   ]
@@ -28,7 +31,7 @@ describe('#getEndOfLastMention', () => {
   const value =
     "Hi @[John Doe](user:johndoe), \n\nlet's add @[joe@smoe.com](email:joe@smoe.com) to this conversation..."
 
-  const displayTransform = (id) => `<--${id}-->`
+  const displayTransform = (id: string | number) => `<--${id}-->`
 
   it('should return the end index of the last mention in the plain text', () => {
     const index = getEndOfLastMention(value, config)
@@ -52,7 +55,7 @@ describe('#getEndOfLastMention', () => {
     const plainText = createPlainTextSerializer('@')
     const plainConfig = [
       ...config,
-      { markup: plainText, displayTransform: defaultDisplayTransform, serializer: plainText },
+      { data: [], displayTransform: defaultDisplayTransform, serializer: plainText },
     ]
 
     expect(getEndOfLastMention('Hi @[John Doe](user:johndoe) and @al', plainConfig)).toEqual(11)

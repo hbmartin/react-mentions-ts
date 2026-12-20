@@ -1,5 +1,4 @@
 import createPlainTextSerializer from './createPlainTextSerializer'
-import { canSerializerStartAt } from './serializerTraits'
 
 const ids = (value: string, serializer = createPlainTextSerializer('@')) =>
   serializer.findAll(value).map((match) => match.id)
@@ -101,7 +100,7 @@ describe('createPlainTextSerializer', () => {
     const generated = createPlainTextSerializer('@')
     const serializer = { ...generated, insert: generated.insert }
     const canStartAt = (value: string): boolean =>
-      canSerializerStartAt(serializer, value, value.indexOf('@'))
+      serializer.canStart?.(value, value.indexOf('@')) ?? true
 
     expect(['@a', 'hi @a', '(@a', '"@a', '«@a', 'a\n@a'].map((value) => canStartAt(value))).toEqual(
       [true, true, true, true, true, true]
@@ -114,24 +113,8 @@ describe('createPlainTextSerializer', () => {
     ])
   })
 
-  it("doesn't take the start rule from a custom serializer's id", () => {
-    const generated = createPlainTextSerializer('@')
-    const custom = { id: generated.id, insert: generated.insert, findAll: generated.findAll }
-
-    expect(canSerializerStartAt(custom, 'bob@a', 3)).toBe(true)
-  })
-
   it('treats a trigger with regex syntax literally', () => {
     expect(ids('c++ +plus', createPlainTextSerializer('+'))).toEqual(['plus'])
-  })
-
-  it('gives each trigger and pattern its own serializer id', () => {
-    expect(createPlainTextSerializer('@').id).not.toBe(createPlainTextSerializer('#').id)
-    expect(usernames.id).not.toBe(createPlainTextSerializer('@').id)
-    // A trigger that ends like a pattern starts must not collide with it.
-    expect(createPlainTextSerializer('@:', { idPattern: /word/ }).id).not.toBe(
-      createPlainTextSerializer('@', { idPattern: /:word/ }).id
-    )
   })
 
   it('rejects patterns it cannot embed', () => {

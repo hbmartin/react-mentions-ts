@@ -16,6 +16,7 @@ import {
 } from './MentionsInputInlineSuggestion'
 import { getInlineSuggestionAnnouncement, getSuggestionsLayoutKey } from './MentionsInputSelectors'
 import { rootStructuralStyle, withStructuralStyle } from './structuralStyles'
+import { useOwnerBinding } from './useOwnerBinding'
 import { useCaretLayout } from './useCaretLayout'
 import { useMentionSelectionChange } from './useMentionSelectionChange'
 import { useMentionValueSnapshot } from './useMentionValueSnapshot'
@@ -95,7 +96,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const singleLine = props.singleLine ?? defaultMentionsInputProps.singleLine
   const suggestionsDisplay =
     props.suggestionsDisplay ?? defaultMentionsInputProps.suggestionsDisplay
-  const { preparedChildren, currentSnapshot, getCurrentConfig, getCurrentSnapshot, cacheSnapshot } =
+  const { preparedChildren, currentSnapshot, getCurrentConfig, cacheSnapshot } =
     useMentionValueSnapshot<Extra>(props.children, props.value)
   const config = preparedChildren.config
   const mentionChildren = preparedChildren.mentionChildren
@@ -132,7 +133,9 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       findStoredAsShownMentionAround(currentSnapshot, selectionStart) !== undefined
     )
 
+  const { propose, rejected } = useOwnerBinding(projection, inputElementRef, state, setState)
   const suggestionsQuery = useSuggestionsQuery<Extra>({
+    rejected,
     props,
     state,
     setState,
@@ -166,13 +169,14 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
 
   const editing = useMentionsEditing<Extra>({
+    propose,
     projection,
     props,
     stateRef,
     setState,
     inputElementRef: caretLayout.inputElementRef,
     getCurrentConfig,
-    validateRow: suggestionsQuery.validateRow,
+    acceptRow: suggestionsQuery.acceptRow,
     cacheSnapshot,
     updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
     clearSuggestions: suggestionsQuery.clearSuggestions,
@@ -180,6 +184,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
 
   const handleFormReset = useEventCallback((): void => {
+    suggestionsQuery.clearSuggestions({ selectionStart: null, selectionEnd: null })
     setUncontrolledValue(baseProps.defaultValue ?? '')
   })
 
@@ -198,14 +203,12 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   }, [isControlled, handleFormReset, caretLayout.inputElementRef])
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({
+    inputElementRef,
     props,
-    singleLine: singleLineControl,
     controlSelection: [state.selectionStart, state.selectionEnd],
     selectionStart,
     selectionEnd,
-    config,
     currentSnapshot,
-    getCurrentSnapshot,
   })
 
   // The control's ref, which also reads what kind of control mounted.
@@ -233,7 +236,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       if (inline && entry) {
         suggestionsQuery.shiftFocus(1)
       } else {
-        suggestionsQuery.clearSuggestions()
+        editing.dismiss()
       }
     } else if (!entry || (!inline && !caretLayout.suggestionsElementRef.current)) {
       pass()

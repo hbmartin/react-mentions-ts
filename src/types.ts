@@ -1,5 +1,3 @@
-import type { Cause, Splice } from './engine/edits'
-import type { Occurrence } from './engine/document'
 import type React from 'react'
 import type {
   ChangeEvent,
@@ -34,7 +32,6 @@ export interface MentionInsertion {
 }
 export interface MentionSerializer {
   canStart?: (value: string, index: number) => boolean
-  id: string
   insert: (input: { id: MentionIdentifier; display: string }) => MentionInsertion
   findAll: (value: string) => MentionSerializerMatch[]
 }
@@ -154,20 +151,10 @@ export interface MentionComponentProps<
 > {
   definition?: MentionDefinition
   trigger?: MentionTrigger
-  markup?: string | MentionSerializer
-  displayTransform?: DisplayTransform
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
   renderEmpty?: MentionRenderEmpty | null
   renderError?: MentionRenderError | null
   data: DataSource<Extra>
-  onAdd?: (params: {
-    id: MentionIdentifier
-    display: string
-    startPos: number
-    endPos: number
-    serializerId: string
-  }) => void
-  onRemove?: (id: MentionIdentifier) => void
   isLoading?: boolean
   appendSpaceOnAdd?: boolean
   debounceMs?: number
@@ -180,65 +167,42 @@ export interface MentionQueryConfig {
   ignoreAccents: boolean
 }
 
-export type MentionsInputChangeTriggerType =
-  | 'input'
-  | 'paste'
-  | 'cut'
-  | 'mention-add'
-  | 'mention-remove'
-  | 'insert-text'
-
-export interface MentionsInputChangeTrigger {
-  type: MentionsInputChangeTriggerType
-  nativeEvent?: Event
+export interface MentionRange {
+  readonly start: number
+  readonly end: number
 }
-
-export interface MentionOccurrence<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  id: MentionIdentifier
-  display: string
-  childIndex: number
-  index: number
-  plainTextIndex: number
-  data?: MentionDataItem<Extra>
+export interface MentionOccurrence {
+  readonly id: string
+  readonly display: string
+  readonly kind: string
+  readonly editing: 'atomic' | 'text'
+  readonly stored: MentionRange
+  readonly plain: MentionRange
 }
-
-export interface MentionSelection<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> extends MentionOccurrence<Extra> {
-  selection: MentionSelectionState
-  plainTextStart: number
-  plainTextEnd: number
-  serializerId: string
+export interface MentionSelection extends MentionOccurrence {
+  readonly selection: MentionSelectionState
 }
-
-export interface MentionSelectionChangeEvent<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  value: string
-  plainTextValue: string
-  idValue: string
-  mentions: MentionOccurrence<Extra>[]
-  mentionIds: MentionIdentifier[]
-  mentionId?: MentionIdentifier
+export interface MentionSelectionChangeEvent {
+  readonly value: string
+  readonly plainTextValue: string
+  readonly idValue: string
+  readonly mentions: readonly MentionOccurrence[]
 }
-
 export interface MentionsInputChangeEvent<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  cause: Cause
-  removedAtomic: readonly Occurrence[]
-  replaced: Splice['replaced']
-  inserted: Splice['inserted']
-  nativeEvent?: Event
-  trigger: MentionsInputChangeTrigger
-  value: string
-  plainTextValue: string
-  idValue: string
-  mentionId?: MentionIdentifier
-  mentions: MentionOccurrence<Extra>[]
-  previousValue: string
+  _Extra extends Record<string, unknown> = Record<string, unknown>,
+> extends MentionSelectionChangeEvent {
+  readonly cause:
+    | { readonly type: 'input' | 'paste' | 'cut' | 'insert-text' }
+    | {
+        readonly type: 'pick'
+        readonly choice: { readonly id: MentionIdentifier; readonly display: string }
+        readonly mention: MentionOccurrence
+      }
+  readonly removedAtomic: readonly MentionOccurrence[]
+  readonly replaced: MentionRange
+  readonly inserted: MentionRange
+  readonly nativeEvent?: Event
+  readonly previousValue: string
 }
 
 export type MentionsInputChangeHandler<
@@ -246,8 +210,8 @@ export type MentionsInputChangeHandler<
 > = (change: MentionsInputChangeEvent<Extra>) => void
 
 export type MentionSelectionChangeHandler<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> = (selection: MentionSelection<Extra>[], context?: MentionSelectionChangeEvent<Extra>) => void
+  _Extra extends Record<string, unknown> = Record<string, unknown>,
+> = (selection: MentionSelection[], context: MentionSelectionChangeEvent) => void
 
 export type MentionsInputKeyDownHandler = (
   event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -302,7 +266,7 @@ export interface MentionsInputProps<
   disabled?: boolean
   inputComponent?: InputComponent
   inputRef?:
-    | RefObject<HTMLInputElement | HTMLTextAreaElement>
+    | RefObject<InputElement | null>
     | ((el: HTMLInputElement | HTMLTextAreaElement | null) => void)
     | null
   spellCheck?: boolean
@@ -344,7 +308,6 @@ export interface MentionsInputState<
   suggestionsPosition: SuggestionsPosition
   inlineSuggestionPosition: InlineSuggestionPosition | null
   scrollFocusedIntoView?: boolean
-  pendingSelectionUpdate: boolean
   highlighterRecomputeVersion: number
   generatedId: string | null
 }

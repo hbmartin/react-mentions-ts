@@ -1,5 +1,4 @@
 import createMarkupSerializer from './createMarkupSerializer'
-import { getSerializerTemplate } from './serializerTraits'
 
 describe('createMarkupSerializer', () => {
   it('inserts markup using the provided template', () => {
@@ -213,38 +212,6 @@ describe('createMarkupSerializer', () => {
       expect(serializer.findAll('@[__id__](1) @[Ada](2)')).toEqual([
         { markup: '@[__id__](1)', index: 0, id: '1', display: '__id__' },
         { markup: '@[Ada](2)', index: 13, id: '2', display: 'Ada' },
-      ])
-    })
-
-    it('puts its patterns in its id and keeps its template readable', () => {
-      const plain = createMarkupSerializer('@[__display__](__id__)')
-      const digits = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[0-9]+/ })
-      const letters = createMarkupSerializer('@[__display__](__id__)', { idPattern: /[a-z]+/ })
-      const displays = createMarkupSerializer('@[__display__](__id__)', {
-        displayPattern: /[0-9]+/,
-      })
-      const serializers = [plain, digits, letters, displays]
-
-      expect(plain.id).toBe('@[__display__](__id__)')
-      expect(new Set(serializers.map(({ id }) => id)).size).toBe(4)
-      // A wrapped serializer keeps both: the id, and the template carried with it.
-      expect(
-        [...serializers, { ...digits, insert: digits.insert }].map((serializer) =>
-          getSerializerTemplate(serializer)
-        )
-      ).toEqual(Array.from({ length: 5 }, () => '@[__display__](__id__)'))
-    })
-
-    it("gives no template another serializer's id", () => {
-      const patterned = createMarkupSerializer('@__id__', { idPattern: /a/ })
-      const lookalike = createMarkupSerializer(patterned.id)
-      const bracketed = createMarkupSerializer('["markup",__id__]')
-
-      expect(lookalike.id).not.toBe(patterned.id)
-      expect(getSerializerTemplate(lookalike)).toBe(patterned.id)
-      expect(getSerializerTemplate(bracketed)).toBe('["markup",__id__]')
-      expect(bracketed.findAll('["markup",x]')).toEqual([
-        { markup: '["markup",x]', index: 0, id: 'x', display: null },
       ])
     })
 

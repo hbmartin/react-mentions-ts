@@ -1,23 +1,20 @@
 import type { MentionSelection } from '../types'
-
-export const areMentionSelectionsEqual = <Extra extends Record<string, unknown>>(
-  prevSelections: ReadonlyArray<MentionSelection<Extra>>,
-  nextSelections: ReadonlyArray<MentionSelection<Extra>>
-): boolean => {
-  if (prevSelections.length !== nextSelections.length) {
-    return false
-  }
-
-  return prevSelections.every((selection, index) => {
-    const other = nextSelections[index]
-
+export const areMentionSelectionsEqual = (
+  left: readonly MentionSelection[],
+  right: readonly MentionSelection[]
+) =>
+  left.length === right.length &&
+  left.every((item, index) => {
+    const next = right[index]
     return (
-      selection.id === other.id &&
-      selection.childIndex === other.childIndex &&
-      selection.plainTextStart === other.plainTextStart &&
-      selection.plainTextEnd === other.plainTextEnd &&
-      selection.selection === other.selection &&
-      selection.serializerId === other.serializerId
+      item.kind === next.kind &&
+      item.id === next.id &&
+      item.selection === next.selection &&
+      item.display === next.display &&
+      item.editing === next.editing &&
+      item.stored.start === next.stored.start &&
+      item.stored.end === next.stored.end &&
+      item.plain.start === next.plain.start &&
+      item.plain.end === next.plain.end
     )
   })
-}

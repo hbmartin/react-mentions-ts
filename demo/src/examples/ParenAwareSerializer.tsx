@@ -20,8 +20,10 @@ const unescapePart = (value: string) => value.replace(ESCAPE_SEQUENCE, '$1')
 const PAREN_AWARE_PATTERN = /@\[((?:\\[\\[\]()]|[^\\\]])+)\]\(((?:\\[\\[\]()]|[^\\)])+)\)/
 
 const parenAwareSerializer: MentionSerializer = {
-  id: 'paren-aware-user',
-  insert: ({ id, display }) => `@[${escapePart(display)}](${escapePart(String(id))})`,
+  insert: ({ id, display }) => {
+    const markup = `@[${escapePart(display)}](${escapePart(String(id))})`
+    return { markup, mention: { start: 0, end: markup.length }, expectedId: String(id) }
+  },
   findAll: (value) => {
     const matches: MentionSerializerMatch[] = []
     const regex = new RegExp(PAREN_AWARE_PATTERN.source, 'g')
@@ -70,8 +72,8 @@ export default function ParenAwareSerializer() {
         a11ySuggestionsListLabel="Suggested teammates"
       >
         <Mention
+          definition={{ kind: '@', serializer: parenAwareSerializer }}
           trigger="@"
-          markup={parenAwareSerializer}
           data={teammates}
           className={mentionPillClass}
         />

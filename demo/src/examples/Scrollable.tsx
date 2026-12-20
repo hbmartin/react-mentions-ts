@@ -1,7 +1,12 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -12,18 +17,20 @@ import {
 import RenderTraceBadge from './profiling/RenderTraceBadge'
 import { useRenderTrace } from './profiling/useRenderTrace'
 
+const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
+
 const scrollableClasses = mergeClassNames(multilineMentionsClassNames, {
   input: 'h-40 overflow-y-auto',
   highlighter: 'h-40 overflow-hidden',
 })
 
-export default function Scrollable({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (url) => `@${url}`,
+}
+
+export default function Scrollable({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState(
     "Hi @[John Doe](user:johndoe), \n\n\nlet's add \n\n@[John Doe](user:johndoe) to this conversation... "
   )
@@ -45,8 +52,7 @@ export default function Scrollable({
         a11ySuggestionsListLabel={'Suggested mentions'}
       >
         <Mention
-          markup="@[__display__](user:__id__)"
-          displayTransform={(url) => `@${url}`}
+          definition={personDefinition}
           trigger="@"
           data={data}
           renderSuggestion={(_suggestion, _search, highlightedDisplay, _index, focused) => (
@@ -59,7 +65,6 @@ export default function Scrollable({
               {highlightedDisplay}
             </div>
           )}
-          onAdd={onAdd}
           className={mentionPillClass}
         />
       </MentionsInput>

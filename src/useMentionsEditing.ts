@@ -1,3 +1,4 @@
+import { eventFor, type Proposal } from './engine/adapter'
 import { useRef } from 'react'
 import type {
   ChangeEvent,
@@ -5,12 +6,10 @@ import type {
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { edit, accept, copy, selection, type Frame, type EditResult } from './engine/edits'
+import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
 import type { Projection } from './engine/document'
-import type { Query } from './engine/suggestions'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
-import { getSuggestionData } from './MentionsInputSelectors'
 import type {
   InputElement,
   MentionsInputProps,
@@ -28,16 +27,17 @@ import {
 import { useMentionsComposition } from './useMentionsComposition'
 import type { NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
-import { useEventCallback } from './utils/useEventCallback'
+import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
+  propose: (change: Proposal, target: InputElement) => void
   projection: Projection
   props: MentionsInputProps<Extra>
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
   inputElementRef: React.RefObject<InputElement | null>
   getCurrentConfig: () => ReadonlyArray<PreparedMentionChildConfig<Extra>>
-  validateRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => Query | null
+  acceptRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => EditResult<Extra>
   cacheSnapshot: (
     value: string,
     config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
@@ -97,12 +97,11 @@ const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
 export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   args: UseMentionsEditingArgs<Extra>
 ) => {
-  const argsRef = useRef(args)
-  argsRef.current = args
+  const argsRef = useCommittedRef(args)
 
   const suggestionsMouseDownRef = useRef(false)
-  // Where the last picked suggestion left the control's text and caret.
-  const lastPickRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
+  // Suppress the native select echo until the text or caret changes.
+  const dismissedRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
   const composition = useMentionsComposition({
     stateRef: args.stateRef,
     inputElementRef: args.inputElementRef,
@@ -149,27 +148,22 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     if (result.type === 'unchanged') {
       return false
     }
-    const {
-      doc,
-      view,
-      selection: range,
-      cause,
-      splice,
-      removedAtomic,
-      queries,
-      restoreSelection,
-    } = result
+    const { doc, view, selection: range, cause, queries } = result
+    const input = inputElementRef.current
+    if (!input) {
+      return false
+    }
+    argsRef.current.propose(result, input)
     const config = getCurrentConfig()
     cacheSnapshot(doc.value, config, doc)
     if (cause.type === 'pick' || cause.type === 'insert-text') {
       inputElementRef.current?.focus()
     }
-    lastPickRef.current =
+    dismissedRef.current =
       cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
     const patch = {
       selectionStart: range.start,
       selectionEnd: range.end,
-      pendingSelectionUpdate: restoreSelection,
     }
     if (queries === 'close' || queries === 'suspend' || range.start !== range.end) {
       clearSuggestions(patch)
@@ -177,38 +171,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       setState(patch)
       updateMentionsQueries(view, range.end, 'edit')
     }
-    // Transitional v6 notifications are removed with the public adapter migration.
-    const picked = cause.type === 'pick'
-    const type = picked ? 'mention-add' : removedAtomic.length > 0 ? 'mention-remove' : cause.type
-    for (const mention of removedAtomic) {
-      config[mention.childIndex].onRemove?.(mention.id)
-    }
-    props.onMentionsChange?.({
-      value: doc.value,
-      previousValue: projection.doc.value,
-      plainTextValue: doc.plainText,
-      idValue: doc.idValue,
-      mentions: doc.mentions,
-      cause,
-      nativeEvent,
-      removedAtomic,
-      ...splice,
-      trigger: { type, nativeEvent },
-      mentionId: picked
-        ? cause.choice.id
-        : removedAtomic.length === 1
-          ? removedAtomic[0].id
-          : undefined,
-    })
-    if (picked) {
-      const child = config[cause.mention.childIndex]
-      child.onAdd?.({
-        ...cause.choice,
-        startPos: splice.replaced.start,
-        endPos: splice.replaced.end,
-        serializerId: child.serializer.id,
-      })
-    }
+    props.onMentionsChange?.(eventFor(projection.doc, result, nativeEvent))
     requestHighlighterScrollSync()
     return true
   })
@@ -286,9 +249,6 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     if (change.isCompositionInput && result.type === 'changed') {
       const { start, end } = result.selection
       composition.updateSelection(change, start, end)
-      if (result.restoreSelection) {
-        input.setSelectionRange(start, end)
-      }
     }
     commit(result, event.nativeEvent)
     argsRef.current.props.onChange?.(event)
@@ -337,15 +297,16 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
 
       if (selectionStart !== null && selectionStart === selectionEnd) {
-        // Chrome also fires `select` once the caret is restored after a pick. Querying there
-        // would reopen suggestions when the caret ends on a plain-text mention like `@alice`.
-        const pick = lastPickRef.current
-        const isAtLastPick =
-          !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
-        if (!isAtLastPick && input.value === projection.text) {
+        const dismissed = dismissedRef.current
+        if (dismissed?.caret === selectionStart && dismissed.controlText === input.value) {
+          return
+        }
+        dismissedRef.current = null
+        if (input.value === projection.text) {
           updateMentionsQueries(projection, selectionStart, 'move')
         }
       } else {
+        dismissedRef.current = null
         clearSuggestions()
       }
 
@@ -382,6 +343,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     argsRef.current.clearSuggestions()
   })
 
+  const dismiss = useEventCallback(() => {
+    const input = argsRef.current.inputElementRef.current
+    if (input && input.selectionStart !== null) {
+      dismissedRef.current = { controlText: input.value, caret: input.selectionStart }
+    }
+    clearSuggestions()
+  })
+
   const addMention = useEventCallback(
     (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): boolean => {
       const before = frame()
@@ -395,11 +364,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       ) {
         return false
       }
-      const query = argsRef.current.validateRow(queryInfo, suggestion, before.selection.end)
-      if (!query) {
+      const result = argsRef.current.acceptRow(queryInfo, suggestion, before.selection.end)
+      if (result.type === 'rejected' && result.reason === 'stale') {
         return false
       }
-      const result = accept(before, query.childIndex, query.replace, getSuggestionData(suggestion))
       commit(result)
       return true
     }
@@ -443,5 +411,6 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     handleCompositionEnd,
     clearSuggestions,
     addMention,
+    dismiss,
   }
 }

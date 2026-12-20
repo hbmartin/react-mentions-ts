@@ -1,4 +1,3 @@
-import React from 'react'
 import { act, render } from '@testing-library/react'
 import { Mention } from './index'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
@@ -51,9 +50,11 @@ const renderSnapshotHarness = ({
 describe('useMentionValueSnapshot', () => {
   it('uses cached snapshots when the value and mention config still match', () => {
     const cachedSnapshot: MentionValueSnapshot = {
+      value: '',
+      spans: [],
       plainText: 'cached plain text',
       idValue: 'cached id value',
-      mentions: [],
+      occurrences: [],
     }
     const { getApi, rerender, onApi } = renderSnapshotHarness({ value: 'seed' })
 
@@ -86,14 +87,16 @@ describe('useMentionValueSnapshot', () => {
 
     const uncachedByConfig = getApi().getCurrentSnapshot('@[Ada](1)', replacementChildren.config)
     expect(uncachedByConfig.plainText).toBe('@[Ada](1)')
-    expect(uncachedByConfig.mentions).toEqual([])
+    expect(uncachedByConfig.occurrences).toEqual([])
   })
 
   it('returns a cached snapshot only when both requested value and config match', () => {
     const cachedSnapshot: MentionValueSnapshot = {
+      value: '@[Grace](2)',
+      spans: [],
       plainText: 'cached',
       idValue: 'cached',
-      mentions: [],
+      occurrences: [],
     }
     const { getApi } = renderSnapshotHarness({ value: '@[Ada](1)' })
     const currentConfig = getApi().getCurrentConfig()

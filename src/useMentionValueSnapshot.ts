@@ -1,6 +1,6 @@
 import { useMemo, useRef, useLayoutEffect } from 'react'
 import type { PreparedMentionsInputChildren } from './MentionsInputChildren'
-import { areMentionConfigsEqual, prepareMentionsInputChildren } from './MentionsInputChildren'
+import { prepareMentionsInputChildren } from './MentionsInputChildren'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import { deriveMentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputProps, PreparedMentionChildConfig } from './types'
@@ -12,19 +12,46 @@ interface SnapshotCache<Extra extends Record<string, unknown>> {
   snapshot: MentionValueSnapshot<Extra>
 }
 
+function sameDefinitions<Extra extends Record<string, unknown>>(
+  left: readonly PreparedMentionChildConfig<Extra>[],
+  right: readonly PreparedMentionChildConfig<Extra>[]
+) {
+  return (
+    left.length === right.length &&
+    left.every((rule, i) => {
+      const other = right[i]
+      return (
+        rule.displayTransform === other.displayTransform &&
+        (rule.definition
+          ? rule.definition.kind === other.definition?.kind &&
+            rule.definition.serializer === other.definition.serializer
+          : !other.definition && rule.trigger === other.trigger)
+      )
+    })
+  )
+}
+
 export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
   children: MentionsInputProps<Extra>['children'],
   value: string | undefined
 ) => {
   const snapshotCacheRef = useRef<SnapshotCache<Extra> | null>(null)
+  const committed = useRef<SnapshotCache<Extra> | null>(null)
   const preparedChildren = useMemo(() => prepareMentionsInputChildren<Extra>(children), [children])
   const currentValue = value ?? ''
   const currentSnapshot = useMemo(() => {
+    const accepted = committed.current
+    if (
+      accepted?.value === currentValue &&
+      sameDefinitions(preparedChildren.config, accepted.config)
+    ) {
+      return accepted.snapshot
+    }
     const cachedSnapshot = snapshotCacheRef.current
 
     if (
       cachedSnapshot?.value === currentValue &&
-      areMentionConfigsEqual(preparedChildren.config, cachedSnapshot.config)
+      sameDefinitions(preparedChildren.config, cachedSnapshot.config)
     ) {
       return cachedSnapshot.snapshot
     }
@@ -33,7 +60,8 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
   }, [currentValue, preparedChildren.config])
 
   useLayoutEffect(() => {
-    snapshotCacheRef.current = {
+    snapshotCacheRef.current = null
+    committed.current = {
       value: currentValue,
       config: preparedChildren.config,
       snapshot: currentSnapshot,
@@ -76,16 +104,13 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
       nextValue: string = currentValue,
       config: ReadonlyArray<PreparedMentionChildConfig<Extra>> = getCurrentConfig()
     ): MentionValueSnapshot<Extra> => {
-      if (nextValue === currentValue && areMentionConfigsEqual(config, preparedChildren.config)) {
+      if (nextValue === currentValue && sameDefinitions(config, preparedChildren.config)) {
         return currentSnapshot
       }
 
       const cachedSnapshot = snapshotCacheRef.current
 
-      if (
-        cachedSnapshot?.value === nextValue &&
-        areMentionConfigsEqual(config, cachedSnapshot.config)
-      ) {
+      if (cachedSnapshot?.value === nextValue && sameDefinitions(config, cachedSnapshot.config)) {
         return cachedSnapshot.snapshot
       }
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -11,19 +11,16 @@ import {
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 
+const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
+const emailSerializer = createMarkupSerializer('[__display__](email:__id__)')
+
 // use first/outer capture group to extract the full entered sequence to be replaced
 // and second/inner capture group to extract search string from the match
 const emailRegex = /(([^\s@]+@[^\s@]+\.[^\s@]+))$/
 
 const suggestionRow = 'flex items-center justify-between rounded-xl px-4 py-2.5 text-sm'
 
-export default function MultipleTriggers({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+export default function MultipleTriggers({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState(
     "Hi @[John Doe](user:johndoe), \n\nlet's add [joe@smoe.com](email:joe@smoe.com) and @[John Doe](user:johndoe) to this conversation... "
   )
@@ -49,7 +46,7 @@ export default function MultipleTriggers({
         a11ySuggestionsListLabel={'Suggested mentions'}
       >
         <Mention
-          markup="@[__display__](user:__id__)"
+          definition={{ kind: '@', serializer: personSerializer }}
           trigger="@"
           data={data}
           renderSuggestion={(suggestion, _search, highlightedDisplay, _index, focused) => (
@@ -68,15 +65,13 @@ export default function MultipleTriggers({
               ) : null}
             </div>
           )}
-          onAdd={onAdd}
           className={mentionPillClass}
         />
 
         <Mention
-          markup="[__display__](email:__id__)"
+          definition={{ kind: 'mention', serializer: emailSerializer }}
           trigger={emailRegex}
           data={(search) => [{ id: search, display: search }]}
-          onAdd={onAdd}
           className={mentionPillAccentClass}
         />
       </MentionsInput>

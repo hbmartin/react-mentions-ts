@@ -15,7 +15,7 @@ Hey @[Walter White](walter), are you there?
 
 The `__display__` placeholder stores the visible text and `__id__` stores the mention identifier. When rendered, the user sees plain text (`Hey @Walter White, are you there?`) while the underlying value preserves the structured mention data.
 
-You can customize the template via the `markup` prop on `Mention`, or pass a `MentionSerializer` for full control (see below).
+For a custom format, create a `MentionDefinition` with a stable kind, serializer and optional `displayTransform`. Reuse the same definition in the editor and when displaying stored values.
 
 ## Uncontrolled mode & forms
 
@@ -59,12 +59,15 @@ import { MentionsText } from 'react-mentions-ts'
 // renders: Hey <strong data-mention-id="walter">Walter White</strong>, are you there?
 ```
 
-`MentionsText` accepts the same `markup` (a template string, a `MentionSerializer`, or an array of either for multi-trigger values) and `displayTransform` you used when creating the value, plus a `renderMention` callback for custom mention elements:
+Pass your definitions to `MentionsText` in the same order as the editor. `renderMention` can customize each occurrence.
 
 ```tsx
 <MentionsText
   value={message.value}
-  markup={['@[__display__](__id__)', '#[__display__](__id__)']}
+  definitions={[
+    { kind: '@', serializer: createMarkupSerializer('@[__display__](__id__)') },
+    { kind: '#', serializer: createMarkupSerializer('#[__display__](__id__)') },
+  ]}
   mentionClassName="text-primary font-medium"
   renderMention={(mention) => <a href={`/users/${mention.id}`}>@{mention.display}</a>}
 />
@@ -125,14 +128,14 @@ Converts a markup template string into a `MentionSerializer` object. Use this wh
 import { createMarkupSerializer } from 'react-mentions-ts'
 
 const serializer = createMarkupSerializer(':__id__')
-// serializer.insert({ id: 'wave', display: 'Wave' })  → ':wave'
+// serializer.insert({ id: 'wave', display: 'Wave' }).markup  → ':wave'
 // serializer.findAll('Hello :wave and :smile')         → [{ id: 'wave', ... }, { id: 'smile', ... }]
 ```
 
-Pass the result as the `markup` prop on `Mention`:
+Keep the serializer stable and pass it in the definition.
 
 ```tsx
-<Mention trigger=":" data={emojis} markup={createMarkupSerializer(':__id__')} />
+<Mention trigger=":" data={emojis} definition={{ kind: 'emoji', serializer }} />
 ```
 
 ## `MentionSerializer` interface
@@ -141,8 +144,12 @@ For cases where `createMarkupSerializer` is not flexible enough, you can impleme
 
 ```ts
 interface MentionSerializer {
-  id: string
-  insert: (input: { id: string | number; display: string }) => string
+  canStart?: (value: string, storedOffset: number) => boolean
+  insert: (input: { id: string | number; display: string }) => {
+    markup: string
+    mention: { start: number; end: number }
+    expectedId: string
+  }
   findAll: (value: string) => MentionSerializerMatch[]
 }
 
@@ -154,8 +161,8 @@ interface MentionSerializerMatch {
 }
 ```
 
-- **`id`** — a unique string identifying this serializer (used internally to distinguish multiple `Mention` children). The library's own serializers put their patterns in it and carry their template with them, so wrap one by spreading it, as in `{ ...serializer, insert }`.
-- **`insert`** — given a mention's `id` and `display`, returns the markup string to splice into the value. It may add text around the mention. The returned text is stored as it is, line breaks included. A picked suggestion is kept only if, in the new value, that text holds this `Mention`'s mention with the picked id, or with the id `findAll` reads from the returned text alone, or with any id when `findAll` reads nothing from it alone; the caret goes after all of it.
+- `canStart` optionally checks whether a query can begin at the stored offset.
+- `insert` returns the replacement, the occurrence range relative to it and the expected decoded ID. The editor rejects a pick if the candidate value does not contain that exact occurrence.
 - **`findAll`** — scans a value string and returns every mention match with its position and extracted fields
 
 ### Custom serializer for IDs containing `)`
@@ -176,8 +183,10 @@ const encodeMentionId = (id: string): string =>
 const decodeMentionId = (encoded: string): string => decodeURIComponent(encoded)
 
 export const parenSafeSerializer: MentionSerializer = {
-  id: 'paren-safe-serializer',
-  insert: ({ id, display }) => `@[${display}](${encodeMentionId(String(id))})`,
+  insert: ({ id, display }) => {
+    const markup = `@[${display}](${encodeMentionId(String(id))})`
+    return { markup, mention: { start: 0, end: markup.length }, expectedId: String(id) }
+  },
   findAll: (value) => {
     const regex = /@\[([^\]]+)]\(([^)]+)\)/g
     const matches = []
@@ -200,7 +209,11 @@ export const parenSafeSerializer: MentionSerializer = {
 Use it on `Mention` like any other serializer:
 
 ```tsx
-<Mention trigger="@" data={users} markup={parenSafeSerializer} />
+<Mention
+  trigger="@"
+  data={users}
+  definition={{ kind: 'person', serializer: parenSafeSerializer }}
+/>
 ```
 
 For example, selecting a mention with `id: 'team)west'` stores `@[Team West](team%29west)` in `value`, and `findAll` decodes it back to `team)west`.

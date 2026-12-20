@@ -1,18 +1,20 @@
 import { useCallback, useState } from 'react'
 import type { MentionsInputChangeEvent, MentionsInputChangeHandler } from '../../../../src'
 
-function useExampleValue(
-  initialValue: string
-): [string, MentionsInputChangeHandler, (...args: any[]) => void] {
+function useExampleValue(initialValue: string): [string, MentionsInputChangeHandler] {
   const [value, setValue] = useState(initialValue)
 
   const onMentionsChange = useCallback<MentionsInputChangeHandler>(
-    ({ value: nextValue }: MentionsInputChangeEvent) => setValue(nextValue),
+    ({ value: nextValue, cause }: MentionsInputChangeEvent) => {
+      setValue(nextValue)
+      if (cause.type === 'pick') {
+        console.log('Selected', cause.mention)
+      }
+    },
     [setValue]
   )
-  const onAdd = useCallback((...args) => console.log(...args), [])
 
-  return [value, onMentionsChange, onAdd]
+  return [value, onMentionsChange]
 }
 
 export default useExampleValue

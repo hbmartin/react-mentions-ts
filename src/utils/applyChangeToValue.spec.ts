@@ -39,16 +39,19 @@ const applyChangeToValue = (...args: Parameters<typeof applyChangeWithEnd>) =>
 describe('#applyChangeToValue', () => {
   const userMarkup = '@[__display__](user:__id__)'
   const emailMarkup = '@[__display__](email:__id__)'
-  const defaultDisplayTransform = (id, display) => display
+  const defaultDisplayTransform = (id: string | number, display?: string | null) =>
+    display ?? String(id)
   const config = [
     {
       markup: userMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(userMarkup),
     },
     {
       markup: emailMarkup,
       displayTransform: defaultDisplayTransform,
+      data: [],
       serializer: createMarkupSerializer(emailMarkup),
     },
   ]
@@ -57,7 +60,7 @@ describe('#applyChangeToValue', () => {
     "Hi @[John Doe](user:johndoe), \n\nlet's add @[joe@smoe.com](email:joe@smoe.com) to this conversation..."
   const plainText = "Hi John Doe, \n\nlet's add joe@smoe.com to this conversation..."
 
-  const displayTransform = (id) => `<--${id}-->`
+  const displayTransform = (id: string | number) => `<--${id}-->`
   const plainTextDisplayTransform =
     "Hi <--johndoe-->, \n\nlet's add <--joe@smoe.com--> to this conversation..."
 

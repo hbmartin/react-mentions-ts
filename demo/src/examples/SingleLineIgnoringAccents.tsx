@@ -4,14 +4,10 @@ import { makeTriggerRegex, Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, singleLineMentionsClassNames } from './mentionsClassNames'
+import { createMarkupSerializer } from '../../../src'
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
-export default function SingleLineIgnoringAccents({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+export default function SingleLineIgnoringAccents({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState('')
   const onMentionsChange = ({ value: nextValue }: MentionsInputChangeEvent) => setValue(nextValue)
 
@@ -30,9 +26,9 @@ export default function SingleLineIgnoringAccents({
         a11ySuggestionsListLabel={'Suggested mentions'}
       >
         <Mention
+          definition={{ kind: 'mention', serializer: personSerializer }}
           trigger={makeTriggerRegex('@', { ignoreAccents: true })}
           data={data}
-          onAdd={onAdd}
           className={mentionPillClass}
         />
       </MentionsInput>

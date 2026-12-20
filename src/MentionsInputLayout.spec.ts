@@ -1,3 +1,4 @@
+import createMarkupSerializer from './utils/createMarkupSerializer'
 import {
   applyHighlighterViewPatch,
   applyTextareaResizePatch,
@@ -27,11 +28,7 @@ describe('MentionsInputLayout', () => {
     trigger: '@',
     data: [],
     displayTransform: (_id, display) => display ?? '',
-    serializer: {
-      id: '@[__display__](__id__)',
-      insert: ({ id, display }) => `@[${display}](${String(id)})`,
-      findAll: () => [],
-    },
+    serializer: createMarkupSerializer('@[__display__](__id__)'),
     query,
   })
   const createViewSyncCommit = (
@@ -51,7 +48,6 @@ describe('MentionsInputLayout', () => {
     selectionEnd: 0,
     generatedId: 'mentions-test',
     caretPosition: defaultCaretPosition,
-    pendingSelectionUpdate: false,
     ...overrides,
   })
 
@@ -85,14 +81,6 @@ describe('MentionsInputLayout', () => {
       flags: {
         measureSuggestions: true,
         measureInline: true,
-      },
-      flushNow: false,
-    })
-    expect(
-      getViewSyncDecision(previousCommit, createViewSyncCommit({ pendingSelectionUpdate: true }))
-    ).toEqual({
-      flags: {
-        restoreSelection: true,
       },
       flushNow: false,
     })
@@ -928,7 +916,6 @@ describe('MentionsInputLayout', () => {
       syncScroll: true,
       measureSuggestions: true,
       measureInline: true,
-      restoreSelection: false,
       recomputeHighlighter: false,
     })
     expect(
@@ -939,10 +926,12 @@ describe('MentionsInputLayout', () => {
   it('reads highlighter typography from a single computed style snapshot', () => {
     const input = document.createElement('textarea')
     const highlighter = document.createElement('div')
-    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
-      getPropertyValue: (property: string) =>
-        property === 'line-height' ? '24px' : property === 'letter-spacing' ? '0.08em' : '',
-    })
+    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue(
+      Object.assign(document.createElement('div').style, {
+        getPropertyValue: (property: string) =>
+          property === 'line-height' ? '24px' : property === 'letter-spacing' ? '0.08em' : '',
+      })
+    )
 
     try {
       const patch = getHighlighterViewPatch(input, highlighter)
@@ -970,9 +959,11 @@ describe('MentionsInputLayout', () => {
       'border-left-width': '1px',
       'tab-size': '4',
     }
-    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
-      getPropertyValue: (property: string) => inputBox[property] ?? '',
-    })
+    const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue(
+      Object.assign(document.createElement('div').style, {
+        getPropertyValue: (property: string) => inputBox[property] ?? '',
+      })
+    )
 
     try {
       const patch = getHighlighterViewPatch(input, highlighter)
@@ -1001,9 +992,11 @@ describe('MentionsInputLayout', () => {
       }
     }
     const mockComputedStyle = (values: Record<string, string>) =>
-      vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
-        getPropertyValue: (property: string) => values[property] ?? '',
-      })
+      vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue(
+        Object.assign(document.createElement('div').style, {
+          getPropertyValue: (property: string) => values[property] ?? '',
+        })
+      )
 
     it('gives the highlighter the border box of a laid-out input', () => {
       const control = document.createElement('div')
@@ -1219,8 +1212,8 @@ describe('MentionsInputLayout', () => {
       }
     }
     const place = (
-      highlighter: HTMLElement,
-      container: HTMLElement,
+      highlighter: HTMLDivElement,
+      container: HTMLDivElement,
       options: { anchorMode?: 'caret' | 'left'; portal?: boolean } = {}
     ) =>
       calculateSuggestionsPosition({
@@ -1229,7 +1222,7 @@ describe('MentionsInputLayout', () => {
         anchorMode: options.anchorMode ?? 'caret',
         resolvedPortalHost: options.portal === true ? document.body : null,
         suggestions: document.createElement('div'),
-        highlighter: highlighter as HTMLDivElement,
+        highlighter,
         container,
       })
 
@@ -1557,9 +1550,7 @@ describe('MentionsInputLayout', () => {
       configurable: true,
       writable: true,
       value: () =>
-        ({
-          getPropertyValue: () => '18px',
-        }) as CSSStyleDeclaration,
+        Object.assign(document.createElement('div').style, { getPropertyValue: () => '18px' }),
     })
 
     try {
@@ -1580,9 +1571,9 @@ describe('MentionsInputLayout', () => {
       configurable: true,
       writable: true,
       value: () =>
-        ({
+        Object.assign(document.createElement('div').style, {
           getPropertyValue: () => 'not-a-number',
-        }) as CSSStyleDeclaration,
+        }),
     })
 
     try {

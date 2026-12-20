@@ -1,7 +1,12 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
 
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -10,6 +15,9 @@ import {
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import emojisData from './emojis.json'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
+const emojiSerializer = createMarkupSerializer(':[__display__](__id__)')
 
 const neverMatchingRegex = /($a)/
 
@@ -25,13 +33,19 @@ const emojiClassNames = mergeClassNames(multilineMentionsClassNames, {
   suggestionHighlight: 'font-semibold text-emerald-800',
 })
 
-export default function Emojis({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (username) => `@${username}`,
+}
+
+const emojiDefinition: MentionDefinition = {
+  kind: ':',
+  serializer: emojiSerializer,
+  displayTransform: (id) => String(id),
+}
+
+export default function Emojis({ data }: { data: MentionDataItem[] }) {
   const [emojis] = useState<EmojiEntry[]>(emojisData.emojis as EmojiEntry[])
   const [value, setValue] = useState('')
 
@@ -58,19 +72,17 @@ export default function Emojis({
         placeholder={"Press ':' for emojis, mention people using '@'"}
       >
         <Mention
-          onAdd={onAdd}
+          definition={personDefinition}
           trigger="@"
-          displayTransform={(username) => `@${username}`}
           data={data}
           className={mentionPillClass}
           appendSpaceOnAdd
         />
         <Mention
-          onAdd={onAdd}
+          definition={emojiDefinition}
           trigger=":"
           data={queryEmojis}
           className="bg-transparent"
-          displayTransform={(id) => String(id)}
           renderSuggestion={(suggestion, _search, highlightedDisplay, _index, focused) => {
             return (
               <div

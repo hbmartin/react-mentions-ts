@@ -1,5 +1,10 @@
 import React, { useState } from 'react'
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -10,19 +15,21 @@ import {
 import RenderTraceBadge from './profiling/RenderTraceBadge'
 import { useRenderTrace } from './profiling/useRenderTrace'
 
+const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
+
 const autoResizeClasses = mergeClassNames(multilineMentionsClassNames, {
   control: 'min-h-[4.5rem]',
   highlighter: 'min-h-[4.5rem]',
   input: 'min-h-[4.5rem]',
 })
 
-export default function AutoResize({
-  data,
-  onAdd = () => {},
-}: {
-  data: MentionDataItem[]
-  onAdd?: (...args: any[]) => void
-}) {
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (id, display) => `@${display ?? id}`,
+}
+
+export default function AutoResize({ data }: { data: MentionDataItem[] }) {
   const [value, setValue] = useState(
     'Start typing to watch the composer grow. Try mentioning @[Walter White](user:walter)!'
   )
@@ -47,11 +54,9 @@ export default function AutoResize({
         a11ySuggestionsListLabel="Suggested teammates"
       >
         <Mention
-          markup="@[__display__](user:__id__)"
-          displayTransform={(id, display) => `@${display ?? id}`}
+          definition={personDefinition}
           trigger="@"
           data={data}
-          onAdd={onAdd}
           className={mentionPillClass}
         />
       </MentionsInput>

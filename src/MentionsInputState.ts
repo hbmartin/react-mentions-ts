@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { MentionsInputState } from './types'
-import { useEventCallback } from './utils/useEventCallback'
+import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 export type MentionsInputStatePatch<
   Extra extends Record<string, unknown> = Record<string, unknown>,
@@ -23,7 +23,6 @@ const createInitialMentionsInputState = <
   caretPosition: null,
   suggestionsPosition: {},
   inlineSuggestionPosition: null,
-  pendingSelectionUpdate: false,
   highlighterRecomputeVersion: 0,
   generatedId: null,
 })
@@ -34,18 +33,15 @@ export const useMentionsInputState = <
   const [state, setReactState] = useState<MentionsInputState<Extra>>(() =>
     createInitialMentionsInputState<Extra>()
   )
-  const stateRef = useRef(state)
-  stateRef.current = state
+  const stateRef = useCommittedRef(state)
 
   const setState = useEventCallback((update: MentionsInputStateUpdate<Extra>) => {
     setReactState((prevState) => {
       const patch = typeof update === 'function' ? update(prevState) : update
-      const nextState = {
+      return {
         ...prevState,
         ...patch,
       }
-      stateRef.current = nextState
-      return nextState
     })
   })
 

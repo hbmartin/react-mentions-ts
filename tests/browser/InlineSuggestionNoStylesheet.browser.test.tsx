@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import axe from 'axe-core'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'

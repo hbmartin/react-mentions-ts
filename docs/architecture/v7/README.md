@@ -1,10 +1,10 @@
-# v7 proposal · Editing mentions in a native control
+# v7 architecture · Editing mentions in a native control
 
 Keep the markup string as the value the app owns. Internally, parse it into an immutable document, project that document into the mounted control, and bind each edit and suggestion to the text and selection it saw. A React render can use those values directly. No second editable copy of the document lives in a store.
 
 **The central v7 change is that triggers see only control text.** A single-line input has one query prefix at the caret, even when the stored string contains a thousand hidden line breaks. Editing still preserves the underlying markup. This lets us retire the hidden-caret search, its 64-step limit and per-child remembered read positions.
 
-This is a design for the Core package. The declarations below are compile-checked specifications. There is no runtime change in this proposal. See [the public API and migration guide](migration.md) for the proposed breaks.
+The declarations below are compile-checked design sketches. The [engine source](../../../src/engine) and [public types](../../../src/types.ts) define the implementation. See [the migration guide](migration.md) for breaking changes.
 
 ## A map of the internal API
 

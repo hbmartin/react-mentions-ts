@@ -1,0 +1,221 @@
+import React, { createRef, useState } from 'react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Mention, MentionsInput, createMarkupSerializer } from '../src'
+import type { MentionsInputChangeEvent, MentionsInputHandle, MentionComponentProps } from '../src'
+
+const people = [{ id: 7, display: 'Ada' }]
+function caret(at: number) {
+  const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+  act(() => input.focus())
+  input.setSelectionRange(at, at)
+  fireEvent(document, new Event('selectionchange'))
+  return input
+}
+
+it.each(['echo', 'reject', 'transform'] as const)(
+  'binds a proposed caret only on an owner echo (%s)',
+  (mode) => {
+    const ref = createRef<MentionsInputHandle>()
+    const changes = vi.fn()
+    function Controlled() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => {
+            changes(change)
+            if (mode !== 'reject')
+              setValue(mode === 'echo' ? change.value : change.value.toUpperCase())
+          }}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(
+      <React.StrictMode>
+        <Controlled />
+      </React.StrictMode>
+    )
+    const input = caret(1)
+    const restore = vi.spyOn(input, 'setSelectionRange')
+    act(() => ref.current?.insertText('x'))
+    expect(changes).toHaveBeenCalledOnce()
+    expect(input.value).toBe({ echo: 'axb', reject: 'ab', transform: 'AXB' }[mode])
+    expect(restore).toHaveBeenCalledTimes(mode === 'echo' ? 1 : 0)
+    if (mode === 'echo') expect(input.selectionStart).toBe(2)
+  }
+)
+
+it('treats a delayed echo as an external value and discards the original caret', () => {
+  const ref = createRef<MentionsInputHandle>()
+  const changes = vi.fn()
+  const field = (value: string) => (
+    <MentionsInput ref={ref} value={value} onMentionsChange={changes}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const { rerender } = render(field('ab'))
+  const input = caret(1)
+  const restore = vi.spyOn(input, 'setSelectionRange')
+  act(() => ref.current?.insertText('x'))
+  rerender(field('axb'))
+  expect(restore).not.toHaveBeenCalled()
+  expect(changes).toHaveBeenCalledOnce()
+})
+
+it('reports the chosen data, decoded occurrence and exact atomic removal in separate edits', async () => {
+  const changes: MentionsInputChangeEvent[] = []
+  const ref = createRef<MentionsInputHandle>()
+  render(
+    <MentionsInput ref={ref} defaultValue="@a" onMentionsChange={(event) => changes.push(event)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  await screen.findByRole('option')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(changes[0]).toMatchObject({
+    cause: {
+      type: 'pick',
+      choice: people[0],
+      mention: { kind: '@', id: '7', editing: 'atomic', plain: { start: 0, end: 3 } },
+    },
+    replaced: { start: 0, end: 2 },
+    inserted: { start: 0, end: 9 },
+    removedAtomic: [],
+  })
+  caret(1)
+  act(() => ref.current?.insertText('X'))
+  expect(changes[1]).toMatchObject({
+    value: 'X',
+    cause: { type: 'insert-text' },
+    removedAtomic: changes[0].mentions,
+  })
+  expect(changes).toHaveLength(2)
+})
+
+it('closes on Escape before loading completes, ignores selection echoes and allows a real move', async () => {
+  const source = vi.fn(() => new Promise<typeof people>(() => {}))
+  render(
+    <MentionsInput defaultValue="@a">
+      <Mention isLoading data={source} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  expect(source).toHaveBeenCalledOnce()
+  fireEvent.keyDown(input, { key: 'Escape' })
+  fireEvent.select(input)
+  expect(input.getAttribute('aria-expanded')).toBe('false')
+  expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  expect(source).toHaveBeenCalledOnce()
+  caret(1)
+  await waitFor(() => expect(source).toHaveBeenCalledTimes(2))
+})
+
+it('invalidates a row immediately on a provider change without reparsing the owner', async () => {
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const spy = vi.spyOn(serializer, 'findAll')
+  const definition = { kind: 'person', serializer }
+  const changes = vi.fn()
+  const field = (data: MentionComponentProps['data']) => (
+    <MentionsInput value="@a" onMentionsChange={changes}>
+      <Mention data={data} definition={definition} />
+    </MentionsInput>
+  )
+  const { rerender } = render(field(people))
+  const input = caret(2)
+  await screen.findByRole('option')
+  spy.mockClear()
+  rerender(field(() => new Promise(() => {})))
+  expect(screen.queryByRole('option')).toBeNull()
+  expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
+  expect(changes).not.toHaveBeenCalled()
+  expect(spy).not.toHaveBeenCalled()
+})
+
+it('does not query or propose a programmatic change in a read-only editor', () => {
+  const ref = createRef<MentionsInputHandle>()
+  const source = vi.fn(() => people)
+  const changes = vi.fn()
+  render(
+    <MentionsInput ref={ref} readOnly value="@a" onMentionsChange={changes}>
+      <Mention data={source} />
+    </MentionsInput>
+  )
+  caret(2)
+  act(() => ref.current?.insertText('x'))
+  expect(source).not.toHaveBeenCalled()
+  expect(changes).not.toHaveBeenCalled()
+})
+
+it('does not restore a caret against a new definition even if the parent echoes the markup', () => {
+  const ref = createRef<MentionsInputHandle>()
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const original = { kind: 'person', serializer }
+  const updated = { ...original, displayTransform: () => 'Longer label' }
+  function Redefine() {
+    const [value, setValue] = useState('@[Ada](7)ab')
+    return (
+      <MentionsInput ref={ref} value={value} onMentionsChange={(event) => setValue(event.value)}>
+        <Mention definition={value.endsWith('axb') ? updated : original} data={people} />
+      </MentionsInput>
+    )
+  }
+  render(<Redefine />)
+  const input = caret(4)
+  const restore = vi.spyOn(input, 'setSelectionRange')
+  act(() => ref.current?.insertText('x'))
+  expect(input.value).toBe('Longer labelaxb')
+  expect(restore).not.toHaveBeenCalled()
+})
+
+it('orders identical ranges by kind even when a literal shorthand competes with a definition', () => {
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const custom = (
+    <Mention
+      key="override"
+      definition={{ kind: 'z', serializer, displayTransform: () => 'Other' }}
+      data={people}
+    />
+  )
+  const shorthand = <Mention key="default" data={people} />
+  const { rerender } = render(
+    <MentionsInput value="@[Ada](7)">{[custom, shorthand]}</MentionsInput>
+  )
+  const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+  expect(input.value).toBe('Ada')
+  rerender(<MentionsInput value="@[Ada](7)">{[shorthand, custom]}</MentionsInput>)
+  expect(input.value).toBe('Ada')
+})
+
+it('does not replay a proposed caret over a newer selection before the owner commits', () => {
+  const ref = createRef<MentionsInputHandle>()
+  const inputRef = createRef<HTMLTextAreaElement>()
+  function SelectDuringChange() {
+    const [value, setValue] = useState('ab')
+    return (
+      <MentionsInput
+        ref={ref}
+        inputRef={inputRef}
+        value={value}
+        onMentionsChange={(change) => {
+          inputRef.current?.setSelectionRange(0, 0)
+          document.dispatchEvent(new Event('selectionchange'))
+          setValue(change.value)
+        }}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  }
+  render(<SelectDuringChange />)
+  const input = caret(1)
+  const restore = vi.spyOn(input, 'setSelectionRange')
+  act(() => ref.current?.insertText('x'))
+  expect(input.value).toBe('axb')
+  expect(restore).toHaveBeenCalledWith(0, 0)
+  expect(restore).not.toHaveBeenCalledWith(2, 2)
+})

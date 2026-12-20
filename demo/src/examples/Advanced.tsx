@@ -1,7 +1,12 @@
 import React, { useRef, useState } from 'react'
 import { clsx } from 'clsx'
 
-import { MentionsInput, Mention } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -9,6 +14,8 @@ import {
   mergeClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
+
+const personSerializer = createMarkupSerializer('{{__id__}}')
 
 const floatingSuggestions = mergeClassNames(multilineMentionsClassNames, {
   suggestions: clsx(
@@ -18,14 +25,18 @@ const floatingSuggestions = mergeClassNames(multilineMentionsClassNames, {
   suggestionsList: clsx(multilineMentionsClassNames.suggestionsList, 'max-h-32'),
 })
 
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (id) => `<-- ${id} -->`,
+}
+
 export default function Advanced({
   data,
   onBlur = () => {},
-  onAdd = () => {},
 }: {
   data: MentionDataItem[]
   onBlur?: () => void
-  onAdd?: (...args: any[]) => void
 }) {
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const [value, setValue] = useState('Hi {{johndoe}}!')
@@ -54,13 +65,7 @@ export default function Advanced({
         inputRef={inputRef}
         a11ySuggestionsListLabel={'Suggested mentions'}
       >
-        <Mention
-          markup="{{__id__}}"
-          displayTransform={(id) => `<-- ${id} -->`}
-          data={data}
-          onAdd={onAdd}
-          className={mentionPillAccentClass}
-        />
+        <Mention definition={personDefinition} data={data} className={mentionPillAccentClass} />
       </MentionsInput>
     </ExampleCard>
   )

@@ -1,6 +1,11 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
+import {
+  createMarkupSerializer,
+  Mention,
+  MentionsInput,
+  type MentionDefinition,
+} from '../../../src'
 import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
 import ExampleCard from './ExampleCard'
 import {
@@ -9,6 +14,8 @@ import {
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 const DIRECTORY: MentionDataItem[] = [
   { id: 'ada', display: 'Ada Lovelace' },
@@ -36,6 +43,12 @@ const emptyErrorClassNames = mergeClassNames(multilineMentionsClassNames, {
   suggestionsStatus: 'px-0 py-0',
 })
 
+const personDefinition: MentionDefinition = {
+  kind: '@',
+  serializer: personSerializer,
+  displayTransform: (id, display) => `@${display ?? String(id)}`,
+}
+
 export default function EmptyAndError() {
   const [value, setValue] = useState('')
   const onMentionsChange = ({ value: next }: MentionsInputChangeEvent) => {
@@ -56,10 +69,10 @@ export default function EmptyAndError() {
         a11ySuggestionsListLabel="People suggestions"
       >
         <Mention
+          definition={personDefinition}
           trigger="@"
           data={fetchPeople}
           debounceMs={150}
-          displayTransform={(id, display) => `@${display ?? String(id)}`}
           className={mentionPillClass}
           renderEmpty={(query) => (
             <div className="flex items-center gap-3 px-4 py-3 text-sm text-slate-600">

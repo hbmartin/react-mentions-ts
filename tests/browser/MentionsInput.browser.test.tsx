@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { page, userEvent } from 'vitest/browser'
-import { Mention, MentionsInput } from '../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../src'
 import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src'
 import { renderBrowser } from './render'
+
+const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 const users = [
   { id: 'first', display: 'First entry' },
@@ -93,10 +95,13 @@ function ControlledMentionsFixture({ initialValue = '' }: ControlledMentionsFixt
   const handleMentionsChange = (change: MentionsInputChangeEvent): void => {
     setValue(change.value)
     setLastChange({
-      triggerType: change.trigger.type,
+      triggerType: change.cause.type,
       plainTextValue: change.plainTextValue,
       idValue: change.idValue,
-      mentionId: change.mentionId === undefined ? '' : String(change.mentionId),
+      mentionId:
+        change.cause.type === 'pick'
+          ? String(change.cause.choice.id)
+          : (change.removedAtomic[0]?.id ?? ''),
     })
   }
 
@@ -220,7 +225,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
       .toHaveTextContent('@[First entry](first)')
     await expect.element(page.getByTestId('plain-value')).toHaveTextContent('First entry')
     await expect.element(page.getByTestId('id-value')).toHaveTextContent('first')
-    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('mention-add')
+    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('pick')
     await expect.element(page.getByTestId('mention-id')).toHaveTextContent('first')
     await expect.element(composerLocator).toHaveValue('First entry')
     await expectSelection('First entry'.length)
@@ -313,7 +318,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
 
     await userEvent.keyboard('x')
 
-    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('mention-remove')
+    await expect.element(page.getByTestId('trigger-type')).toHaveTextContent('input')
     await expect.element(page.getByTestId('plain-value')).toHaveTextContent('Hello x!')
     await expectSelection('Hello '.length + 'x'.length)
   })
@@ -354,7 +359,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
       expectedMentionId: 'first',
       expectedPlainTextValue: 'Hi \u65B0!',
       expectedSelectionStart: 'Hi \u65B0'.length,
-      expectedTriggerType: 'mention-remove',
+      expectedTriggerType: 'input',
     },
     {
       name: 'near an existing mention with decomposed text',
@@ -408,6 +413,11 @@ describe('MentionsInput browser caret and IME behavior', () => {
 
 describe('MentionsInput browser line breaks the control holds otherwise', () => {
   // The display transform adds a line break a textarea holds as `\n` and an input drops.
+  const lineBreakDefinition = {
+    kind: '@',
+    serializer: personSerializer,
+    displayTransform: (_id: string | number, display?: string | null) => `${display}\r\n`,
+  }
   function LineBreakFixture({
     singleLine,
     onValue,
@@ -427,9 +437,9 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
         }}
       >
         <Mention
+          definition={lineBreakDefinition}
           trigger="@"
           data={[{ id: 'ada', display: 'Ada' }]}
-          displayTransform={(_id, display) => `${display}\r\n`}
         />
       </MentionsInput>
     )
@@ -481,7 +491,7 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
     readonly onValue: (value: string) => void
     readonly singleLine?: boolean
     readonly suggestionsDisplay?: 'inline'
-    readonly displayTransform?: (id: string, display: string) => string
+    readonly displayTransform?: (id: string | number, display?: string | null) => string
     readonly inputRef?: React.Ref<MentionsInputHandle>
     readonly trigger?: string | RegExp
     // Set to change the value as a parent would.
@@ -503,7 +513,15 @@ describe('MentionsInput browser line breaks the control holds otherwise', () => 
           setValue(change.value)
         }}
       >
-        <Mention trigger={trigger} data={fixturePeople} displayTransform={displayTransform} />
+        <Mention
+          definition={{
+            kind: 'mention',
+            serializer: personSerializer,
+            displayTransform: displayTransform,
+          }}
+          trigger={trigger}
+          data={fixturePeople}
+        />
       </MentionsInput>
     )
   }

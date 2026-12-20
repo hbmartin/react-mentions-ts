@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
 import type { MentionsInputChangeEvent } from '../../src'
