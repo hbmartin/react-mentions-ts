@@ -122,7 +122,7 @@ export const KNOWN_BUGS = {
     'PBT-025',
     'a paste or insertText whose text equals the selected text leaves the range selected, where 6.0 and a native paste put the caret after the inserted text'
   ),
-  hiddenBreakOutlivesText: bug(
+  hiddenBreakOutlivesText: fixed(
     'PBT-026',
     'on a single-line input a hidden line break at the edge of a deletion survives it, so an input that shows nothing still holds "\\n", and select-all plus Delete cannot remove it'
   ),

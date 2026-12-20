@@ -12,6 +12,7 @@ import {
 import { parse, project } from '../src/engine/document'
 import { edit, selection } from '../src/engine/edits'
 import { getDataProvider } from '../src/MentionsInputSelectors'
+import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 
 const people = [{ id: '7', display: 'Ada' }]
 const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)') }
@@ -189,5 +190,48 @@ describe('PBT-025 a paste or insertText of the selected text', () => {
     expect(
       edit({ view, config: [], selection: selection(2) }, { type: 'insert-text', text: '' })
     ).toEqual({ type: 'unchanged' })
+  })
+})
+
+describe('PBT-026 a single-line input that shows nothing holds nothing', () => {
+  const config = [
+    { ...DEFAULT_MENTION_PROPS, data: [], serializer: person.serializer, definition: person },
+  ]
+  const deleteAll = (value: string, start: number, end: number) => {
+    const view = project(parse(value, config), true)
+    const result = edit(
+      { view, config, selection: selection(start, end) },
+      {
+        type: 'input',
+        inputType: 'deleteContentBackward',
+        data: null,
+        textAfter: view.text.slice(0, start) + view.text.slice(end),
+        selectionAfter: selection(start),
+        composing: false,
+      }
+    )
+    return result.type === 'changed' ? result.doc.value : value
+  }
+
+  it('removes the hidden breaks with the last visible text', () => {
+    expect(deleteAll('ab\n', 0, 2)).toBe('')
+    expect(deleteAll('\na\n\nb\r\n', 0, 2)).toBe('')
+    let value = 'ac\nd'
+    for (const caret of [3, 2, 1]) {
+      value = deleteAll(value, caret - 1, caret)
+    }
+    expect(value).toBe('')
+  })
+
+  it('removes the hidden breaks with the last visible mention', () => {
+    expect(deleteAll('\n@[Ada](7)', 2, 3)).toBe('')
+    expect(deleteAll('@[Ada](7)\n', 0, 1)).toBe('')
+    expect(deleteAll('\n@[Ada](7)\n@[Ada](7)', 2, 6)).toBe('')
+  })
+
+  it('keeps the hidden breaks beside an edit of some of the text', () => {
+    expect(deleteAll('a\nb\n', 1, 2)).toBe('a\n\n')
+    expect(deleteAll('\nab', 0, 1)).toBe('\nb')
+    expect(deleteAll('x\n@[Ada](7)', 3, 4)).toBe('x\n')
   })
 })

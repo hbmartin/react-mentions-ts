@@ -70,7 +70,7 @@ A model-based failure (L2 or L3) replays only as its command list, never by seed
 | PBT-023 | After Delete empties the last line of a scrolled textarea, the highlighter sits a line above the input until the next edit | Bombadil, then L3        | Fixed in 7.0.0                                        |
 | PBT-024 | After a case fold that changes length (`İ`), a query that starts with a combining mark is reported at the base letter      | L1                       | **New in 7.0.0 port**; what is left of PBT-011        |
 | PBT-025 | Pasting or `insertText` of the same text over a selection leaves the selection in place                                    | L3, then L2              | **Regression in 7.0.0**; fixed after 7.0.0            |
-| PBT-026 | On a single-line input, a hidden line break outlives every visible character, and select-all plus Delete cannot remove it  | Bombadil, then L1        | **New in 7.0.0**; follows from PBT-014's new contract |
+| PBT-026 | On a single-line input, a hidden line break outlives every visible character, and select-all plus Delete cannot remove it  | Bombadil, then L1        | **New in 7.0.0**; via PBT-014's contract; since fixed |
 | PBT-027 | A line break that comes to follow a mention whose display ends with CR folds into it, so the textarea does not show it     | L1                       | **New in 7.0.0**; not a regression                    |
 
 "Fixed in 7.0.0" means the ported pin passes on master and the general property passes with the bug's exclusion turned off. Master's own tests replay several of these counterexamples (`tests/V7Boundaries.spec.tsx`, `tests/browser/V7Boundaries.browser.test.tsx`, `EditorSessions` and `EditorInvariants`), so the 7.0.0 work was aimed at them; the port checks that the fixes hold beyond the exact replays.
@@ -282,6 +282,7 @@ README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?
 - **Contract.** README "Upgrading to v7" and `docs/architecture/v7/migration.md` say a single-line input hides line breaks. They do not say the person cannot delete them, or that an input that shows nothing submits a value. A composer that checks for an empty value, or a `required` form field, sees content the person cannot see or remove.
 - **6.0.0.** Shares PBT-014's root (6.0 stored the breaks too), but the unremovable state comes from 7.0.0's projection.
 - **Pins.** "Backspace over every character of "ac\nd"" and "select all and Delete on "ab\n"" (`editing.property.spec.ts`).
+- **Fix (after 7.0.0).** In a single-line input, an edit that leaves no visible text once grown to whole mentions takes the whole value, hidden breaks and hidden mentions included. An edit that leaves some text keeps the hidden breaks beside it, as before, so deleting the `Z` in `@aZ` with `@a\nZ\n` stored still keeps both breaks. Checking before the edit grows was not enough: Backspace into the last visible mention of `\n@[Ada](1)` left `"\n"`. The pins are ordinary examples now. Two properties cover it: deleting everything the input shows, in any order and any ranges, leaves an empty value; and deleting part of it keeps every stored byte outside the grown range.
 
 ### PBT-027 A line break folds into a mention's CR
 

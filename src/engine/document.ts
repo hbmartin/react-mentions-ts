@@ -261,6 +261,21 @@ export function resolveRange(
     right?.editing === 'atomic' && right.plain.start < end && end < right.plain.end
       ? right.plain.end
       : end
+  // A single-line input hides line breaks, and an edit keeps the ones beside the
+  // text it leaves. One that leaves no text, once grown to whole mentions, takes
+  // the whole value, so an input that shows nothing holds nothing.
+  if (
+    purpose === 'edit' &&
+    view.singleLine &&
+    range.start < range.end &&
+    toControl(view, from) === 0 &&
+    toControl(view, until) === view.text.length
+  ) {
+    return {
+      stored: { start: 0 as Stored, end: doc.value.length as Stored },
+      plain: { start: 0 as Plain, end: doc.plainText.length as Plain },
+    }
+  }
   const storedStart = toStored(doc, from, 'end')
   const storedEnd = Math.max(storedStart, toStored(doc, until, 'start')) as Stored
   return {
