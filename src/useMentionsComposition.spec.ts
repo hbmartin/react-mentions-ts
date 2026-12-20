@@ -1,8 +1,4 @@
-import {
-  getNextCompositionSelection,
-  resolveMentionsCompositionChange,
-  useMentionsComposition,
-} from './useMentionsComposition'
+import { resolveMentionsCompositionChange, useMentionsComposition } from './useMentionsComposition'
 import { act, render } from '@testing-library/react'
 import React from 'react'
 import type { InputElement, MentionsInputState } from './types'
@@ -52,7 +48,6 @@ describe('useMentionsComposition helpers', () => {
       stateSelectionEnd: 5,
       targetSelectionStart: 4,
       targetSelectionEnd: 4,
-      newPlainTextValue: 'abc新def',
     })
 
     expect(change).toEqual({
@@ -60,10 +55,7 @@ describe('useMentionsComposition helpers', () => {
       selectionStartBefore: 3,
       selectionEndBefore: 8,
       selectionEndAfter: 4,
-      trackedSelectionEnd: 8,
-      insertedText: '新',
     })
-    expect(getNextCompositionSelection(change, 4, 4)).toEqual({ start: 3, end: 4 })
   })
 
   it('falls back to DOM selection for ordinary input', () => {
@@ -75,7 +67,6 @@ describe('useMentionsComposition helpers', () => {
       stateSelectionEnd: null,
       targetSelectionStart: 2,
       targetSelectionEnd: 3,
-      newPlainTextValue: 'abc',
     })
 
     expect(change).toEqual({
@@ -83,12 +74,10 @@ describe('useMentionsComposition helpers', () => {
       selectionStartBefore: 2,
       selectionEndBefore: 3,
       selectionEndAfter: 3,
-      trackedSelectionEnd: null,
-      insertedText: 'c',
     })
   })
 
-  it('falls back through null selections and empty inserted text', () => {
+  it('falls back through null selections', () => {
     const change = resolveMentionsCompositionChange({
       nativeEvent: {},
       wasComposing: true,
@@ -97,7 +86,6 @@ describe('useMentionsComposition helpers', () => {
       stateSelectionEnd: null,
       targetSelectionStart: null,
       targetSelectionEnd: null,
-      newPlainTextValue: 'abc',
     })
 
     expect(change).toEqual({
@@ -105,10 +93,7 @@ describe('useMentionsComposition helpers', () => {
       selectionStartBefore: 0,
       selectionEndBefore: 0,
       selectionEndAfter: 0,
-      trackedSelectionEnd: null,
-      insertedText: '',
     })
-    expect(getNextCompositionSelection(change, 8, 9)).toEqual({ start: 0, end: 9 })
   })
 
   it('starts composition from state fallbacks when no input event is available', () => {

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Mention, MentionsInput } from '../src/index'
+import { Mention, MentionsInput, createMarkupSerializer } from '../src/index'
 import type { MentionsInputChangeEvent } from '../src/types'
 
 const data = [
@@ -189,5 +189,43 @@ describe('MentionsInput form integration', () => {
     expect(textarea.value).toBe('Hi Walter White!')
     const formData = new FormData(screen.getByTestId<HTMLFormElement>('form'))
     expect(formData.get('message')).toBe('Hi @[Walter White](walter)!')
+  })
+})
+
+it('keeps a retained CRLF atom outside the next query and its pick', async () => {
+  const data = vi.fn((_query: string) => [{ id: 8, display: 'Ada' }])
+  const changed = vi.fn()
+  render(
+    <MentionsInput defaultValue={'x\r@[H](7)\nZ'} onMentionsChange={changed}>
+      <Mention
+        data={data}
+        definition={{
+          kind: 'person',
+          serializer: createMarkupSerializer('@[__display__](__id__)'),
+          displayTransform: (id, display) => (id === '7' ? '' : String(display)),
+        }}
+      />
+    </MentionsInput>
+  )
+  const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+  fireEvent.select(input, { target: { selectionStart: 0, selectionEnd: 2 } })
+  for (const query of ['', 'A']) {
+    const caret = 1 + query.length
+    fireEvent.input(input, {
+      target: { value: '@' + query + 'Z', selectionStart: caret, selectionEnd: caret },
+      data: query || '@',
+    })
+    expect(changed.mock.calls.at(-1)?.[0]).toMatchObject({
+      value: '@[H](7)@' + query + 'Z',
+      removedAtomic: [],
+    })
+    expect(input.selectionStart).toBe(caret)
+    await screen.findByRole('option', { hidden: true })
+  }
+  expect(data.mock.calls.map(([query]) => query)).toEqual(['', 'A'])
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(changed.mock.calls.at(-1)?.[0]).toMatchObject({
+    value: '@[H](7)@[Ada](8)Z',
+    removedAtomic: [],
   })
 })

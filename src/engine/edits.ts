@@ -89,34 +89,37 @@ export function inferReplacement(
   }
   const { start, end } = before.selection
   const caret = input.selectionAfter.end
-  // A stale selection can explain the new string by replacing a whole
-  // mention. Prefer a reconstruction that also explains the native data.
+  // A stale selection can cover a preceding label. Conversely an IME
+  // can report the entire recomposed word for a one-character insertion.
   const data = input.data
-  if (
+  const from = caret - (data?.length ?? 0)
+  const until = caret + old.length - next.length
+  const matchesData =
     data !== null &&
     data !== undefined &&
     data.length > 0 &&
-    next.slice(caret - data.length, caret) === data
-  ) {
-    const from = caret - data.length
-    const until = caret + old.length - next.length
-    if (
-      from >= 0 &&
-      until >= from &&
-      old.slice(0, from) === next.slice(0, from) &&
-      old.slice(until) === next.slice(caret)
-    ) {
-      return { target: selection(from, until), text: data }
-    }
-  }
+    from >= 0 &&
+    until >= from &&
+    next.slice(from, caret) === data &&
+    old.slice(0, from) === next.slice(0, from) &&
+    old.slice(until) === next.slice(caret)
+  // Prefer the narrower reconstruction unless the tracked composition
+  // explicitly selected a wider range.
   const width = next.length - old.length + end - start
   if (
+    (!matchesData ||
+      start >= from ||
+      input.composing ||
+      input.inputType === 'insertCompositionText') &&
     width >= 0 &&
     start + width === caret &&
     next.startsWith(old.slice(0, start)) &&
     next.slice(caret) === old.slice(end)
   ) {
     return { target: before.selection, text: next.slice(start, caret) }
+  }
+  if (matchesData) {
+    return { target: selection(from, until), text: data }
   }
   // Limit the common prefix at the native caret. If a stale before selection
   // would expand through unrelated atoms, keep the smallest actual change.
@@ -157,11 +160,11 @@ export function removedAtomic(
     let shift = start >= replaced.end ? inserted.end - replaced.end : 0
     if (start < replaced.end && end > replaced.start) {
       // The protected interval immediately precedes the LF and moves
-      // intact to the end of the insertion. Revalidate each occurrence.
+      // intact to the start of the insertion. Revalidate each occurrence.
       if (start < replaced.end - 1 - retained || end > replaced.end - 1) {
         return true
       }
-      shift = inserted.end - (replaced.end - 1)
+      shift = inserted.start - (replaced.end - 1 - retained)
     }
     const next = byStart.get(start + shift)
     return (
@@ -188,6 +191,22 @@ function normalize<Extra extends Record<string, unknown>>(
     .join('')
 }
 
+// Both sides of the splice still meet at the same displayed CRLF.
+function keepsFoldedPair(
+  doc: Document,
+  next: Document,
+  start: Stored,
+  end: Stored,
+  insertedEnd: Stored
+) {
+  const at = toPlain(doc, start, 'start')
+  return (
+    doc.plainText[at] === '\n' &&
+    at === toPlain(doc, end, 'end') &&
+    toPlain(next, start, 'start') === toPlain(next, insertedEnd, 'end')
+  )
+}
+
 function apply<Extra extends Record<string, unknown>>(
   before: Frame<Extra>,
   target: RangeAt<Stored>,
@@ -207,7 +226,7 @@ function apply<Extra extends Record<string, unknown>>(
   }
   // A single displayed newline can contain hidden stored occurrences.
   // Consume both free units, carrying the protected middle across the edit.
-  let tail = ''
+  let retained = ''
   let until = end
   if (!singleLine && start < end && before.view.breaks.length > 0) {
     const at = toPlain(doc, end, 'end')
@@ -217,15 +236,17 @@ function apply<Extra extends Record<string, unknown>>(
         lineFeed > end &&
         doc.spans.some((span) => span.type === 'text' && span.stored.start === lineFeed)
       ) {
-        tail = doc.value.slice(end, lineFeed)
+        retained = doc.value.slice(end, lineFeed)
         until = (lineFeed + 1) as Stored
       }
     }
   }
 
   const prefix = doc.value.slice(0, start)
-  const suffix = tail + doc.value.slice(until)
-  const value = prefix + text + suffix
+  // Match collapsed caret affinity. Retained zero-width atoms precede
+  // the replacement so the next keystroke continues the same text run.
+  const suffix = doc.value.slice(until)
+  const value = prefix + retained + text + suffix
   const unchanged = value === doc.value
   if (unchanged && origin.type !== 'pick') {
     return { type: 'unchanged' }
@@ -238,18 +259,19 @@ function apply<Extra extends Record<string, unknown>>(
     !singleLine &&
     prefix.endsWith('\r') &&
     next.plainText[toPlain(next, start, 'start')] === '\n' &&
+    !keepsFoldedPair(doc, next, start, until, (start + retained.length + text.length) as Stored) &&
     next.spans.some(
       (span) => span.type === 'text' && span.stored.start < start && span.stored.end >= start
     )
   if (guard) {
-    next = parse(`${prefix}\n${text}${suffix}`, before.config)
+    next = parse(`${prefix}${retained}\n${text}${suffix}`, before.config)
   }
-  const inserted = { start, end: (start + Number(guard) + text.length + tail.length) as Stored }
+  const base = start + retained.length + Number(guard)
+  const inserted = { start, end: (base + text.length) as Stored }
   const splice = { replaced: { start, end: until }, inserted }
   let cause: Cause
   if (origin.type === 'pick') {
     const { mention, expectedId, markup } = origin.insertion
-    const base = start + Number(guard)
     const found = next.occurrences.find(
       (item) =>
         item.childIndex === origin.childIndex &&
@@ -277,7 +299,7 @@ function apply<Extra extends Record<string, unknown>>(
     view,
     splice,
     cause,
-    removedAtomic: removedAtomic(doc, next, splice, tail.length),
+    removedAtomic: removedAtomic(doc, next, splice, retained.length),
     selection: native ?? selection(caret),
     restoreSelection: native === null,
     queries:
