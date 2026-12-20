@@ -1,0 +1,562 @@
+import { fc, test } from '@fast-check/vitest'
+import { describe, expect } from 'vitest'
+import readConfigFromChildren from '../../src/utils/readConfigFromChildren'
+import Mention from '../../src/Mention'
+import { createElement } from 'react'
+import type { ReactElement } from 'react'
+import type { MentionComponentProps } from '../../src/types'
+import { parse } from '../../src/engine/document'
+import { copy, edit, selection } from '../../src/engine/edits'
+import type { EditResult, Frame, Intent } from '../../src/engine/edits'
+import getPlainText from '../../src/utils/getPlainText'
+import { domainContentOptions, domainValueModel } from './arbitraries/domain'
+import {
+  applyControlEditToModel,
+  controlTextOf,
+  controlToPlain,
+  editIsModeled,
+  frameFor,
+  modelsEditsExactly,
+  plainTextEdit,
+  plainToControl,
+  touchesMention,
+  toExpectedMention,
+} from './arbitraries/edits'
+import type { PlainTextEdit } from './arbitraries/edits'
+import { normalizeNewlines } from './arbitraries/text'
+import { KNOWN_BUGS, avoids, knownBug } from './knownBugs'
+import { propertyTimeout } from './fcConfig'
+import { buildValueModel, mentionSegment, safeText } from './arbitraries/value'
+import type { Segment, ValueModel } from './arbitraries/value'
+
+// Contract (README "Editing", "Clipboard", docs/architecture/v7/README.md section 3):
+// inserted, pasted or cut text replaces the selection, which first grows to cover
+// any mention it cuts into. Line breaks are stored as `\n`. The caret lands right
+// after what was inserted, or where the removed text was.
+//
+// v7: 6.0's MentionsInputEditing helpers are gone. Insert, paste and cut are the
+// engine's `insert-text`, `paste` and `cut` intents, a native change is `input`, and
+// the markup range of a selection is what `copy` reports.
+//
+// A textarea folds CRLF and CR to LF (docs/architecture/v7/README.md section 2), so
+// selections and carets are control offsets. The reference model maps them to the
+// plain text, which keeps every CR the value stores (applyControlEditToModel).
+
+const editableModel = domainValueModel().filter(modelsEditsExactly)
+
+/** A selection of the control text, in control offsets. */
+const selectionIn = (model: ValueModel): fc.Arbitrary<{ start: number; end: number }> => {
+  const { length } = controlTextOf(model.plain)
+  return fc
+    .tuple(fc.nat({ max: length }), fc.nat({ max: length }))
+    .map(([first, second]) => ({ start: Math.min(first, second), end: Math.max(first, second) }))
+}
+
+const withCarriageReturns = (text: string): fc.Arbitrary<string> =>
+  fc.constantFrom(text, text.replaceAll('\n', '\r\n'), text.replaceAll('\n', '\r'))
+
+const insertCase = editableModel.chain((model) =>
+  fc
+    .record({
+      model: fc.constant(model),
+      selection: selectionIn(model),
+      inserted: fc.oneof(
+        safeText(model.configCase, { ...domainContentOptions(), maxLength: 6 }).map(
+          (text): Segment[] => [{ kind: 'text', text: normalizeNewlines(text) }]
+        ),
+        fc
+          .array(mentionSegment(model.configCase, domainContentOptions()), {
+            minLength: 1,
+            maxLength: 2,
+          })
+          .map((segments): Segment[] => segments)
+          .filter((segments) =>
+            segments.every(
+              (segment) => segment.kind !== 'mention' || segment.markup !== segment.shown
+            )
+          )
+      ),
+    })
+    .filter(
+      ({ model, selection: range, inserted }) =>
+        editIsModeled(model, range.start, range.end, inserted) &&
+        !(
+          avoids(KNOWN_BUGS.sameTextInsertKeepsSelection) &&
+          replacesWithSameText(model, range, inserted)
+        )
+    )
+)
+
+const markupOf = (segments: ReadonlyArray<Segment>): string =>
+  segments.map((segment) => (segment.kind === 'text' ? segment.text : segment.markup)).join('')
+
+/** PBT-025: text equal to the selection it replaces leaves the selection where it was. */
+function replacesWithSameText(
+  model: ValueModel,
+  range: { start: number; end: number },
+  inserted: ReadonlyArray<Segment>
+): boolean {
+  return (
+    range.start !== range.end &&
+    applyControlEditToModel(model, range.start, range.end, inserted).model.value === model.value
+  )
+}
+
+/** Whether plain offset `at` holds a CR in free text, outside every mention's display. */
+const isFreeCarriageReturn = (model: ValueModel, at: number): boolean =>
+  model.plain[at] === '\r' &&
+  !model.mentions.some(
+    ({ plainTextIndex, display }) => plainTextIndex <= at && at < plainTextIndex + display.length
+  )
+
+/** Whether free text in plain `[start, end)` holds a CR, which a paste folds to LF. */
+const holdsFreeCarriageReturn = (
+  model: ValueModel,
+  range: { start: number; end: number }
+): boolean =>
+  Array.from({ length: range.end - range.start }, (_, offset) => range.start + offset).some((at) =>
+    isFreeCarriageReturn(model, at)
+  )
+
+/** Control offsets right after a free CR that is a break of its own (no LF follows it). */
+const afterLoneCarriageReturns = (model: ValueModel): number[] =>
+  Array.from({ length: model.plain.length }, (_, at) => at)
+    .filter((at) => isFreeCarriageReturn(model, at) && model.plain[at + 1] !== '\n')
+    .map((at) => plainToControl(model.plain, at + 1))
+
+type Result = EditResult<Record<string, unknown>>
+
+/** One `@` mention child with the default markup, `@[display](id)`. */
+const atConfig = readConfigFromChildren([
+  createElement(Mention, {
+    key: 0,
+    trigger: '@',
+    data: [],
+  }) as ReactElement<MentionComponentProps>,
+])
+
+/** PBT-027: whether pasting plain `[start, end)` back puts an LF after a mention's CR. */
+const pasteFoldsIntoMention = (model: ValueModel, range: { start: number; end: number }): boolean =>
+  model.mentions.some(({ plainTextIndex, display }) => {
+    const end = plainTextIndex + display.length
+    return (
+      plainTextIndex >= range.start &&
+      end < range.end &&
+      model.plain[end - 1] === '\r' &&
+      isFreeCarriageReturn(model, end)
+    )
+  })
+
+/** The value and caret after an engine edit; `unchanged` keeps the frame's. */
+const outcome = (before: Frame, result: Result): { value: string; caret: number } => {
+  if (result.type === 'rejected') {
+    throw new Error(`edit rejected: ${result.reason}`)
+  }
+  return result.type === 'changed'
+    ? { value: result.doc.value, caret: result.selection.start }
+    : { value: before.view.doc.value, caret: before.selection.start }
+}
+
+const run = (model: ValueModel, start: number, end: number, intent: Intent) => {
+  const frame = frameFor(model.value, model.configCase.config, start, end)
+  const result = edit(frame, intent)
+  return { frame, result, ...outcome(frame, result) }
+}
+
+describe('engine editing properties (6.0: MentionsInputEditing)', () => {
+  test.prop([insertCase])(
+    'inserting text or markup replaces the selection grown to whole mentions',
+    ({ model, selection: range, inserted }) => {
+      const { result, value, caret } = run(model, range.start, range.end, {
+        type: 'insert-text',
+        text: markupOf(inserted),
+      })
+      const expected = applyControlEditToModel(model, range.start, range.end, inserted)
+
+      expect(value).toBe(expected.model.value)
+      expect(result.type === 'changed' ? result.doc.plainText : model.plain).toBe(
+        expected.model.plain
+      )
+      expect(caret).toBe(expected.caret)
+    }
+  )
+
+  test.prop([
+    editableModel.chain((model) =>
+      fc.record({
+        model: fc.constant(model),
+        selection: selectionIn(model),
+        text: safeText(model.configCase, { ...domainContentOptions(), maxLength: 6 })
+          .map(normalizeNewlines)
+          .chain(withCarriageReturns),
+      })
+    ),
+  ])(
+    'pasting CRLF or CR text stores the same value as LF text',
+    ({ model, selection: range, text }) => {
+      const pasted = run(model, range.start, range.end, { type: 'paste', text })
+      const normalized = run(model, range.start, range.end, {
+        type: 'paste',
+        text: normalizeNewlines(text),
+      })
+
+      expect(pasted.result).toEqual(normalized.result)
+    }
+  )
+
+  test.prop([editableModel.chain((model) => fc.tuple(fc.constant(model), selectionIn(model)))])(
+    'copy holds exactly the selected text, and markup grown to whole mentions',
+    ([model, { start, end }]) => {
+      const { config } = model.configCase
+      const fragment = copy(frameFor(model.value, config, start, end))
+      const { plain: grown } = applyControlEditToModel(model, start, end, '')
+
+      // v7: copy and cut with nothing selected are no-ops (docs/architecture/v7/README.md section 2).
+      if (start === end) {
+        expect(fragment).toBeNull()
+        return
+      }
+      // The text flavour is what the control shows; the markup keeps the stored CRs.
+      expect(fragment?.text).toBe(controlTextOf(model.plain).slice(start, end))
+      expect(getPlainText(fragment?.markup ?? '', config)).toBe(
+        model.plain.slice(grown.start, grown.end)
+      )
+    }
+  )
+
+  const modelAndRange = editableModel.chain((model) =>
+    fc.tuple(fc.constant(model), selectionIn(model))
+  )
+
+  const cutCase = modelAndRange.filter(([model, { start, end }]) =>
+    editIsModeled(model, start, end, '')
+  )
+
+  // PBT-006 (cut with nothing selected removed the mention around the caret) is fixed in
+  // v7: a collapsed cut is a no-op.
+  test.prop([cutCase])(
+    'cut removes the selection grown to whole mentions, and nothing without one',
+    ([model, { start, end }]) => {
+      expect(run(model, start, end, { type: 'cut' }).value).toBe(
+        start === end ? model.value : applyControlEditToModel(model, start, end, '').model.value
+      )
+    }
+  )
+
+  // PBT-008 (the caret after a cut from inside a mention) is fixed in v7: the caret goes
+  // to the start of the widened range (docs/architecture/v7/README.md, "Worked cut").
+  test.prop([cutCase.filter(([, { start, end }]) => start !== end)])(
+    'after a cut the caret is where the removed text was',
+    ([model, { start, end }]) => {
+      expect(run(model, start, end, { type: 'cut' }).caret).toBe(
+        applyControlEditToModel(model, start, end, '').caret
+      )
+    }
+  )
+
+  // A paste folds a free CR to LF, and a cut that leaves a free CR before an LF adds a
+  // guard LF (docs/architecture/v7/README.md section 3). Either way the round trip
+  // restores what the control shows, and the stored bytes when neither applies. An LF
+  // the paste folds from a CR right after a mention's own CR is PBT-027.
+  test.prop([
+    cutCase.filter(
+      ([model, { start, end }]) =>
+        start !== end &&
+        !(
+          avoids(KNOWN_BUGS.lineBreakFoldsIntoMention) &&
+          pasteFoldsIntoMention(model, applyControlEditToModel(model, start, end, '').plain)
+        )
+    ),
+  ])('pasting the cut markup back where it was restores the value', ([model, { start, end }]) => {
+    const { config } = model.configCase
+    const clipboard = copy(frameFor(model.value, config, start, end))?.markup ?? ''
+    const cut = run(model, start, end, { type: 'cut' })
+    const expected = applyControlEditToModel(model, start, end, '')
+    const pasted = outcome(
+      frameFor(cut.value, config, cut.caret),
+      edit(frameFor(cut.value, config, cut.caret), { type: 'paste', text: clipboard })
+    )
+
+    expect(controlTextOf(getPlainText(pasted.value, config))).toBe(controlTextOf(model.plain))
+    if (!expected.guard && !holdsFreeCarriageReturn(model, expected.plain)) {
+      expect(pasted.value).toBe(model.value)
+    }
+  })
+
+  const caretFollowsInsertedText = (model: ValueModel, plainEdit: PlainTextEdit): void => {
+    const { value, caret } = run(
+      model,
+      plainEdit.selectionStartBefore,
+      plainEdit.selectionEndBefore,
+      {
+        type: 'input',
+        textAfter: plainEdit.newPlain,
+        selectionAfter: selection(plainEdit.selectionEndAfter),
+        data: plainEdit.inserted === '' ? null : plainEdit.inserted,
+        composing: false,
+      }
+    )
+    const expected = applyControlEditToModel(
+      model,
+      plainEdit.affectedStart,
+      plainEdit.affectedEnd,
+      plainEdit.inserted
+    )
+
+    expect(value).toBe(expected.model.value)
+    expect(caret).toBe(expected.caret)
+  }
+
+  // PBT-007 (the caret after an edit that removes a mention) is fixed in v7: when the
+  // native text and the edited value disagree, the caret goes after the insertion.
+  // A textarea folds CR into LF before it reports a change, so a native edit never
+  // inserts one (plainTextEdit edits the control text).
+  test.prop([
+    editableModel
+      .chain((model) => plainTextEdit(model).map((plainEdit) => ({ model, plainEdit })))
+      .filter(({ model, plainEdit }) =>
+        editIsModeled(model, plainEdit.affectedStart, plainEdit.affectedEnd, plainEdit.inserted)
+      ),
+  ])(
+    'after typing or deleting, the caret is right after the inserted text',
+    ({ model, plainEdit }) => caretFollowsInsertedText(model, plainEdit)
+  )
+
+  // Contract (docs/architecture/v7/README.md section 3, "Applying a replacement", step 2):
+  // where a surviving free CR would fold with a newly adjacent LF, the engine inserts a
+  // guard LF, so the control shows exactly what the person typed. Random edits rarely
+  // start right after a lone CR, so these do.
+  const guardCase = editableModel
+    .map((model) => ({ model, offsets: afterLoneCarriageReturns(model) }))
+    .filter(({ offsets }) => offsets.length > 0)
+    .chain(({ model, offsets }) => {
+      const text = controlTextOf(model.plain)
+      return (
+        fc
+          .tuple(
+            fc.constantFrom(...offsets),
+            fc.nat({ max: text.length }),
+            fc.constantFrom('', '\n')
+          )
+          // A native edit that leaves the control text as it was is a no-op (plainTextEdit).
+          .filter(
+            ([at, until, inserted]) =>
+              until >= at && text.slice(0, at) + inserted + text.slice(until) !== text
+          )
+          .map(([at, until, inserted]): { model: ValueModel; plainEdit: PlainTextEdit } => ({
+            model,
+            plainEdit: {
+              kind: 'replace',
+              newPlain: text.slice(0, at) + inserted + text.slice(until),
+              selectionStartBefore: at,
+              selectionEndBefore: until,
+              selectionEndAfter: at + inserted.length,
+              affectedStart: at,
+              affectedEnd: until,
+              inserted,
+            },
+          }))
+      )
+    })
+    .filter(({ model, plainEdit }) =>
+      editIsModeled(model, plainEdit.affectedStart, plainEdit.affectedEnd, plainEdit.inserted)
+    )
+
+  test.prop([guardCase])(
+    'an edit right after a lone CR keeps that CR its own break',
+    ({ model, plainEdit }) => {
+      caretFollowsInsertedText(model, plainEdit)
+      const { affectedStart, affectedEnd } = plainEdit
+      if (
+        touchesMention(
+          model,
+          controlToPlain(model.plain, affectedStart),
+          controlToPlain(model.plain, affectedEnd)
+        )
+      ) {
+        return
+      }
+      // With no mention to grow over, the control shows exactly the typed text.
+      const { value } = run(model, plainEdit.selectionStartBefore, plainEdit.selectionEndBefore, {
+        type: 'input',
+        textAfter: plainEdit.newPlain,
+        selectionAfter: selection(plainEdit.selectionEndAfter),
+        data: plainEdit.inserted === '' ? null : plainEdit.inserted,
+        composing: false,
+      })
+      expect(controlTextOf(getPlainText(value, model.configCase.config))).toBe(plainEdit.newPlain)
+    },
+    // Most sampled values have no lone CR or no CR at all, so runs are rejection-heavy.
+    propertyTimeout(5)
+  )
+
+  /** An edit of a value with CRs: what the frame selects, the intent, and what it replaces. */
+  interface CarriageReturnEdit {
+    readonly model: ValueModel
+    readonly selection: { start: number; end: number }
+    readonly intent: Intent
+    readonly affected: { start: number; end: number }
+    readonly inserted: string
+  }
+
+  const carriageReturnEdit = editableModel
+    .filter((model) => model.value.includes('\r'))
+    .chain((model): fc.Arbitrary<CarriageReturnEdit> => {
+      const native = plainTextEdit(model).map((plainEdit): CarriageReturnEdit => ({
+        model,
+        selection: { start: plainEdit.selectionStartBefore, end: plainEdit.selectionEndBefore },
+        intent: {
+          type: 'input',
+          textAfter: plainEdit.newPlain,
+          selectionAfter: selection(plainEdit.selectionEndAfter),
+          data: plainEdit.inserted === '' ? null : plainEdit.inserted,
+          composing: false,
+        },
+        affected: { start: plainEdit.affectedStart, end: plainEdit.affectedEnd },
+        inserted: plainEdit.inserted,
+      }))
+      const typed = fc
+        .tuple(
+          selectionIn(model),
+          fc.constantFrom('paste' as const, 'insert-text' as const),
+          safeText(model.configCase, { ...domainContentOptions(), maxLength: 6 }).chain(
+            withCarriageReturns
+          )
+        )
+        .map(([range, type, text]): CarriageReturnEdit => ({
+          model,
+          selection: range,
+          intent: { type, text },
+          affected: range,
+          inserted: normalizeNewlines(text),
+        }))
+      const cut = selectionIn(model)
+        .filter(({ start, end }) => start !== end)
+        .map((range): CarriageReturnEdit => ({
+          model,
+          selection: range,
+          intent: { type: 'cut' },
+          affected: range,
+          inserted: '',
+        }))
+      return fc.oneof(native, typed, cut)
+    })
+    .filter(({ model, affected, inserted }) =>
+      editIsModeled(model, affected.start, affected.end, inserted)
+    )
+
+  // Contract (docs/architecture/v7/README.md section 3, "Splice the exact stored target";
+  // README "Editing"): an edit replaces its stored range, grown to whole mentions, and
+  // nothing else. A CR the value stores outside that range, which the control shows as a
+  // folded LF, survives byte for byte; the edit itself stores no CR (a guard is an LF).
+  test.prop([carriageReturnEdit])(
+    'an edit keeps every stored CR outside its range byte for byte',
+    ({ model, selection: range, intent, affected, inserted }) => {
+      const { result } = run(model, range.start, range.end, intent)
+      const expected = applyControlEditToModel(model, affected.start, affected.end, inserted)
+
+      if (result.type !== 'changed') {
+        expect(result.type).toBe('unchanged')
+        expect(expected.model.value).toBe(model.value)
+        return
+      }
+      const { replaced, inserted: stored } = result.splice
+      const { value } = result.doc
+      expect(replaced).toEqual(expected.stored)
+      expect(value.slice(0, replaced.start)).toBe(model.value.slice(0, replaced.start))
+      expect(value.slice(stored.end)).toBe(model.value.slice(replaced.end))
+      expect(value.slice(stored.start, stored.end)).not.toContain('\r')
+    },
+    // Most sampled values have no lone CR or no CR at all, so runs are rejection-heavy.
+    propertyTimeout(5)
+  )
+
+  test.prop([domainValueModel()])('the parsed document agrees with the value', (model) => {
+    const { config } = model.configCase
+    const doc = parse(model.value, config)
+
+    expect(edit(frameFor(model.value, config, 0), { type: 'insert-text', text: '' })).toEqual({
+      type: 'unchanged',
+    })
+    expect(doc.plainText).toBe(model.plain)
+    expect(doc.occurrences.map((occurrence) => toExpectedMention(config, occurrence))).toEqual(
+      model.mentions
+    )
+    expect(buildValueModel(model.configCase, model.segments).value).toBe(model.value)
+  })
+
+  describe('a line break after a mention that ends with CR (PBT-027)', () => {
+    // Contract (docs/architecture/v7/README.md section 3, "Applying a replacement",
+    // step 2): where a surviving CR would consume a newly adjacent LF intended as a
+    // second break, the engine inserts a guard LF, so the textarea shows the break the
+    // person typed. The guard covers a CR in free text only, so an LF that comes to
+    // follow a mention's CR folds into it, and the person's line break does not show.
+    const typeInto = (value: string, at: number, textAfter: string, caretAfter: number) => {
+      const frame = frameFor(value, atConfig, at)
+      const result = edit(frame, {
+        type: 'input',
+        textAfter,
+        selectionAfter: selection(caretAfter),
+        data: null,
+        composing: false,
+      })
+      return result.type === 'changed' ? result.view.text : frame.view.text
+    }
+
+    knownBug(KNOWN_BUGS.lineBreakFoldsIntoMention, 'Enter after "@[a\\r](1)"', () => {
+      expect(typeInto('@[a\r](1)', 2, 'a\n\n', 3)).toBe('a\n\n')
+    })
+
+    knownBug(
+      KNOWN_BUGS.lineBreakFoldsIntoMention,
+      'Backspace over the "X" in "@[a\\r](1)X\\nb"',
+      () => {
+        expect(typeInto('@[a\r](1)X\nb', 3, 'a\n\nb', 2)).toBe('a\n\nb')
+      }
+    )
+  })
+
+  describe('single-line input (PBT-026)', () => {
+    // Contract (docs/architecture/v7/README.md section 2, README "Upgrading to v7"): a
+    // single-line input hides the line breaks the value keeps. Hidden is not undeletable:
+    // once the person deletes everything the input shows, nothing should be left behind.
+    const config = atConfig
+    const deleteBackward = (frame: Frame): EditResult<Record<string, unknown>> => {
+      const caret = frame.selection.end
+      const { text } = frame.view
+      const collapsed = frame.selection.start === caret
+      const from = collapsed ? caret - 1 : frame.selection.start
+      return edit(frame, {
+        type: 'input',
+        textAfter: text.slice(0, from) + text.slice(caret),
+        selectionAfter: selection(from),
+        inputType: 'deleteContentBackward',
+        composing: false,
+      })
+    }
+
+    knownBug(
+      KNOWN_BUGS.hiddenBreakOutlivesText,
+      'Backspace over every character of "ac\\nd"',
+      () => {
+        let frame = frameFor('ac\nd', config, 3, 3, true)
+        while (frame.view.text.length > 0) {
+          const result = deleteBackward(frame)
+          expect(result.type).toBe('changed')
+          if (result.type !== 'changed') {
+            return
+          }
+          frame = { view: result.view, config, selection: result.selection }
+        }
+        expect(frame.view.doc.value).toBe('')
+      }
+    )
+
+    knownBug(KNOWN_BUGS.hiddenBreakOutlivesText, 'select all and Delete on "ab\\n"', () => {
+      const frame = frameFor('ab\n', config, 0, 2, true)
+      const result = deleteBackward(frame)
+
+      expect(result.type === 'changed' ? result.doc.value : frame.view.doc.value).toBe('')
+    })
+  })
+})

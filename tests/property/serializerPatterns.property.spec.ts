@@ -1,0 +1,346 @@
+import { fc, test } from '@fast-check/vitest'
+import { createElement } from 'react'
+import type { ReactElement } from 'react'
+import { describe, expect, it } from 'vitest'
+import Mention from '../../src/Mention'
+import { parse, project } from '../../src/engine/document'
+import { edit, selection } from '../../src/engine/edits'
+import type { MentionComponentProps, MentionSerializer } from '../../src/types'
+import createMarkupSerializer from '../../src/utils/createMarkupSerializer'
+import createPlainTextSerializer from '../../src/utils/createPlainTextSerializer'
+import readConfigFromChildren from '../../src/utils/readConfigFromChildren'
+import { TRIGGERS } from './arbitraries/config'
+import { anyString, stringAvoiding, wordAvoiding, WORD_CHARACTER } from './arbitraries/text'
+
+// Contract (README "createMarkupSerializer", "createPlainTextSerializer", "Mentions stored as
+// shown"):
+// - `idPattern` and `displayPattern` say what a placeholder may hold, so an id or display that
+//   matches its pattern round-trips, even when it holds the template's terminator. A pattern
+//   with a capturing group, one that matches an empty string, or one with the i, m, s or v flag
+//   throws when the serializer is built.
+// - The plain-text serializer stores `${trigger}${id}`. A mention starts at the start of the
+//   text, after white space, or after an opening bracket or quote, and its id is a word unless
+//   `idPattern` says otherwise. `insert` throws a TypeError for an id that doesn't read back as
+//   the same mention, rather than store one that reads back as another.
+// - A mention stored as shown is edited as ordinary text: a native edit stores exactly what the
+//   input shows, and removes no atomic mention.
+
+/** Characters a mention can start after, besides the start of the text. */
+const MENTION_START_CHARACTER = /^[\s\p{Ps}\p{Pi}"']$/u
+const LEADS = [' ', '\t', '\n', '(', '[', '{', '“', '«', '"', "'"]
+
+const letters = (alphabet: string, maxLength = 5): fc.Arbitrary<string> =>
+  fc.array(fc.constantFrom(...alphabet), { minLength: 1, maxLength }).map((chars) => chars.join(''))
+
+interface PatternCase {
+  readonly name: string
+  readonly markup: string
+  readonly options: { idPattern?: RegExp; displayPattern?: RegExp }
+  readonly id: fc.Arbitrary<string>
+  readonly display: fc.Arbitrary<string>
+  /** Text that can stand next to a mention without joining it. */
+  readonly text: fc.Arbitrary<string>
+}
+
+const LOWER = 'abcdefghij'
+const SAFE_TEXT = letters('XYZ .,;', 6)
+
+/** Patterns from README and ones that let an id or display hold its template's terminator. */
+const PATTERN_CASES: ReadonlyArray<PatternCase> = [
+  {
+    name: 'README emoji ids',
+    markup: ':__id__',
+    options: { idPattern: /[a-z0-9+-]+/ },
+    id: letters(`${LOWER}0123456789+-`),
+    display: fc.constant('x'),
+    text: SAFE_TEXT,
+  },
+  {
+    name: 'ids holding ) and ]',
+    markup: '@[__display__](__id__)',
+    options: { idPattern: /[a-z]+(?:[)\]][a-z]+)*/ },
+    id: fc.array(letters(LOWER, 3), { minLength: 1, maxLength: 3 }).chain((parts) =>
+      fc
+        .array(fc.constantFrom(')', ']'), {
+          minLength: parts.length - 1,
+          maxLength: parts.length - 1,
+        })
+        .map((joins) => parts.map((part, index) => `${part}${joins[index] ?? ''}`).join(''))
+    ),
+    display: letters('Abc d'),
+    text: SAFE_TEXT,
+  },
+  {
+    name: 'displays holding ]',
+    markup: '@[__display__](__id__)',
+    options: { displayPattern: /[A-Za-z ]+(?:\][A-Za-z ]+)*/ },
+    id: letters(LOWER),
+    display: fc
+      .array(letters('Abc ', 3), { minLength: 1, maxLength: 3 })
+      .map((parts) => parts.join(']')),
+    text: SAFE_TEXT,
+  },
+  {
+    name: 'README capitalised displays',
+    markup: '@__display__',
+    options: { displayPattern: /[A-Z][a-z]+/ },
+    id: letters(LOWER),
+    display: fc
+      .tuple(fc.constantFrom(...'ABC'), letters(LOWER))
+      .map(([first, rest]) => `${first}${rest}`),
+    text: letters('0123 .,', 6),
+  },
+]
+
+const named = (which: PatternCase) => ({
+  ...which,
+  [fc.toStringMethod]: () => `PatternCase(${which.name})`,
+})
+
+const patternCase = fc.constantFrom(...PATTERN_CASES.map(named)).chain((which) =>
+  fc.record({
+    which: fc.constant(which),
+    id: which.id,
+    display: which.display,
+    before: which.text,
+    after: which.text,
+  })
+)
+
+describe('createMarkupSerializer with a pattern', () => {
+  test.prop([patternCase])(
+    'an id or display that matches its pattern round-trips, between text that cannot join it',
+    ({ which, id, display, before, after }) => {
+      const serializer = createMarkupSerializer(which.markup, which.options)
+      const { markup, expectedId } = serializer.insert({ id, display })
+      const hasDisplay = which.markup.includes('__display__')
+
+      // A template without __id__ reads its display back as the id (README "Upgrading to v7").
+      expect(expectedId).toBe(which.markup.includes('__id__') ? id : display)
+      expect(serializer.findAll(`${before} ${markup} ${after}`)).toEqual([
+        { markup, index: before.length + 1, id: expectedId, display: hasDisplay ? display : null },
+      ])
+    }
+  )
+
+  const INVALID_PATTERNS = [
+    /(a)/u,
+    /a*/u,
+    /(?:)/u,
+    /a/i,
+    /a/m,
+    /a/s,
+    new RegExp('a', 'v'),
+    /(?<name>a)/u,
+  ]
+
+  test.prop([fc.constantFrom(...INVALID_PATTERNS), fc.constantFrom('idPattern', 'displayPattern')])(
+    'a pattern that captures, matches an empty string or uses i, m, s or v throws when built',
+    (pattern, option) => {
+      expect(() =>
+        createMarkupSerializer('@[__display__](__id__)', { [option]: pattern })
+      ).toThrow()
+      expect(() => createPlainTextSerializer('@', { idPattern: pattern })).toThrow()
+    }
+  )
+})
+
+const trigger = fc.constantFrom(...TRIGGERS)
+
+const readsBackWhole = (serializer: MentionSerializer, markup: string, id: string): boolean => {
+  const matches = serializer.findAll(markup)
+  return (
+    matches.length === 1 &&
+    matches[0].index === 0 &&
+    matches[0].markup === markup &&
+    matches[0].id === id
+  )
+}
+
+describe('createPlainTextSerializer', () => {
+  test.prop([trigger, fc.oneof(anyString(8), fc.nat({ max: 99_999 }))])(
+    'insert stores the trigger and id and reads them back, or throws a TypeError when they would not',
+    (triggerText, id) => {
+      const serializer = createPlainTextSerializer(triggerText)
+      const markup = `${triggerText}${String(id)}`
+      let insertion: ReturnType<MentionSerializer['insert']> | undefined
+      let error: unknown
+      try {
+        insertion = serializer.insert({ id, display: 'shown' })
+      } catch (thrown) {
+        error = thrown
+      }
+
+      if (insertion === undefined) {
+        expect(error).toBeInstanceOf(TypeError)
+        expect(readsBackWhole(serializer, markup, String(id))).toBe(false)
+        return
+      }
+      expect(insertion).toEqual({
+        markup,
+        mention: { start: 0, end: markup.length },
+        expectedId: String(id),
+      })
+      expect(serializer.findAll(markup)).toEqual([
+        { markup, index: 0, id: String(id), display: markup },
+      ])
+      expect(serializer.preview?.({ id, display: 'shown' })).toBe(markup)
+    }
+  )
+
+  test.prop([trigger, wordAvoiding(new Set(), { maxLength: 6 })])(
+    'without idPattern, any word is an id that insert accepts',
+    (triggerText, id) => {
+      expect(() => createPlainTextSerializer(triggerText).insert({ id, display: id })).not.toThrow()
+    }
+  )
+
+  const mentionsValue = trigger.chain((triggerText) =>
+    fc.record({
+      triggerText: fc.constant(triggerText),
+      mentions: fc.array(
+        fc.record({
+          id: wordAvoiding(new Set(), { maxLength: 5 }),
+          lead: fc.constantFrom('', ...LEADS),
+          text: stringAvoiding(new Set(triggerText), { maxLength: 6 }),
+        }),
+        { maxLength: 4 }
+      ),
+      tail: stringAvoiding(new Set(triggerText), { maxLength: 6 }),
+    })
+  )
+
+  test.prop([mentionsValue])(
+    'findAll finds every mention that starts where a mention can, and nothing else',
+    ({ triggerText, mentions, tail }) => {
+      let value = ''
+      const expected = []
+      for (const { id, lead, text } of mentions) {
+        // A mention after another needs white space, an opening bracket or a quote before it.
+        value += value === '' ? lead : ` ${text}${lead === '' ? ' ' : lead}`
+        const markup = `${triggerText}${id}`
+        expected.push({ markup, index: value.length, id, display: markup })
+        value += markup
+      }
+      value += value === '' ? tail : ` ${tail}`
+
+      expect(createPlainTextSerializer(triggerText).findAll(value)).toEqual(expected)
+    }
+  )
+
+  test.prop([
+    trigger,
+    wordAvoiding(new Set(), { maxLength: 4 }),
+    fc.oneof(
+      wordAvoiding(new Set(), { maxLength: 3 }),
+      fc.constantFrom('+', '.', '-', '/', ')', '!')
+    ),
+  ])('a trigger right after a word or other text is not a mention', (triggerText, id, before) => {
+    fc.pre(![...before].some((char) => triggerText.includes(char)))
+
+    expect(createPlainTextSerializer(triggerText).findAll(`${before}${triggerText}${id}`)).toEqual(
+      []
+    )
+  })
+
+  test.prop([
+    anyString(12).chain((value) =>
+      fc.tuple(fc.constant(value), fc.nat({ max: [...value].length }))
+    ),
+  ])(
+    'canStart holds exactly at the start of the text, after white space, an opening bracket or a quote',
+    ([value, codePoints]) => {
+      const before = [...value].slice(0, codePoints)
+      const index = before.join('').length
+      const previous = before.at(-1)
+
+      expect(createPlainTextSerializer('@').canStart?.(value, index)).toBe(
+        previous === undefined || MENTION_START_CHARACTER.test(previous)
+      )
+    }
+  )
+
+  it('throws for an empty trigger', () => {
+    expect(() => createPlainTextSerializer('')).toThrow()
+  })
+})
+
+describe('editing mentions stored as shown', () => {
+  const config = readConfigFromChildren([
+    createElement(Mention, {
+      key: 0,
+      trigger: '@',
+      data: [],
+      definition: { kind: 'user', serializer: createPlainTextSerializer('@') },
+    }) as ReactElement<MentionComponentProps>,
+  ])
+
+  const TEXT = [...'ab @x.y', ' ', 'é', '😀']
+  const typed = fc.array(fc.constantFrom(...TEXT), { maxLength: 4 }).map((chars) => chars.join(''))
+
+  const valueAndEdit = fc
+    .array(
+      fc.oneof(
+        typed,
+        wordAvoiding(new Set(), { maxLength: 4 }).map((id) => ` @${id}`)
+      ),
+      {
+        maxLength: 5,
+      }
+    )
+    .map((parts) => parts.join(''))
+    .chain((value) =>
+      fc.record({
+        value: fc.constant(value),
+        range: fc
+          .tuple(fc.nat({ max: value.length }), fc.nat({ max: value.length }))
+          .map(([first, second]) => [Math.min(first, second), Math.max(first, second)] as const)
+          // A native edit never splits a surrogate pair.
+          .filter(
+            ([start, end]) => !/[\uDC00-\uDFFF]/u.test(value.charAt(start) + value.charAt(end))
+          ),
+        inserted: typed,
+      })
+    )
+
+  test.prop([valueAndEdit])(
+    'a native edit stores exactly what the input shows, and removes no atomic mention',
+    ({ value, range: [start, end], inserted }) => {
+      const view = project(parse(value, config), false)
+      // With no markup and no CR, the input shows the value itself.
+      expect(view.text).toBe(value)
+      const textAfter = value.slice(0, start) + inserted + value.slice(end)
+      const result = edit(
+        { view, config, selection: selection(start, end) },
+        {
+          type: 'input',
+          textAfter,
+          selectionAfter: selection(start + inserted.length),
+          composing: false,
+        }
+      )
+
+      if (textAfter === value) {
+        expect(result.type).toBe('unchanged')
+        return
+      }
+      expect(result.type).toBe('changed')
+      if (result.type !== 'changed') {
+        return
+      }
+      expect(result.doc.value).toBe(textAfter)
+      expect(result.removedAtomic).toEqual([])
+      expect(result.cause).toEqual({ type: 'input' })
+      expect(result.doc.occurrences.every((item) => item.editing === 'text')).toBe(true)
+    }
+  )
+})
+
+// Keep the word class in step with the serializer's (src/utils/markupToRegex.ts).
+it('the word class matches what a trailing placeholder reads', () => {
+  const serializer = createMarkupSerializer(':__id__')
+  for (const char of ['a', 'é', '\u0301', '中', '7', '_', '\u200d']) {
+    expect(WORD_CHARACTER.test(char)).toBe(true)
+    expect(serializer.findAll(`:x${char}`).at(0)?.id).toBe(`x${char}`)
+  }
+})
