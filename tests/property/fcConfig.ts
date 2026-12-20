@@ -6,6 +6,9 @@ import { readEnv, readInteger } from './env'
 // FC_NUM_RUNS   runs per property (default 100; `pnpm test:property:deep` uses 5000)
 // FC_SEED       replay a reported failure: copy the seed from the failure message
 // FC_PATH       replay a reported failure: copy the path from the failure message
+// FC_REPLAY_PATH  replay a command-model failure: copy the replayPath from the
+//               `/*replayPath="…"*/` comment after its command list; with FC_SEED and
+//               FC_PATH it replays the minimised sequence on the first run
 // FC_VERBOSE    1 or 2 for fast-check's verbose failure reports
 // FC_BROWSER_NUM_RUNS  runs per browser-mode property (default 25)
 
@@ -21,6 +24,15 @@ fc.configureGlobal({
   ...(path === undefined ? {} : { path }),
   ...(verbose === undefined ? {} : { verbose }),
 })
+
+const replayPath = readEnv('FC_REPLAY_PATH')
+
+/**
+ * Constraints for `fc.commands`, with FC_REPLAY_PATH forwarded: a seed and path alone
+ * cannot replay a shrunk command sequence (fast-check reports "Unable to replay").
+ */
+export const commandsConstraints = (constraints: fc.CommandsContraints): fc.CommandsContraints =>
+  replayPath === undefined ? constraints : { ...constraints, replayPath }
 
 /** Scales a run budget for expensive properties (rendering, model runs). */
 export const scaledRuns = (fraction: number, minimum = 10): number =>

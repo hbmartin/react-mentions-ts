@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { commands, userEvent } from 'vitest/browser'
 import type { MentionsInputClassNames, MentionsInputHandle } from '../../src/types'
 import { deletionLosesCaret, isInsideMention, touchesMention } from '../property/arbitraries/edits'
-import { BROWSER_NUM_RUNS } from '../property/fcConfig'
+import { BROWSER_NUM_RUNS, commandsConstraints } from '../property/fcConfig'
 import { KNOWN_BUGS } from '../property/knownBugs'
 import { Harness, checkInvariants, relaxFor } from '../property/model/harness'
 import type { HarnessControls, Recorder, View } from '../property/model/harness'
@@ -747,7 +747,7 @@ const commandSequences: fc.Arbitrary<Iterable<BrowserCommand>> = fc.commands(
     keys.map((text) => new DictateCommand(text)),
     fc.constantFrom('a\r\nb', 'c\rd', 'e\nf', '@', 'li').map((text) => new PasteCommand(text)),
   ],
-  { maxCommands: 20, size: '+1' }
+  commandsConstraints({ maxCommands: 20, size: '+1' })
 )
 
 const fixture: fc.Arbitrary<Fixture> = fc

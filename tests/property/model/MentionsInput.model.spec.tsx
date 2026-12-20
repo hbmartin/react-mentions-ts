@@ -12,7 +12,7 @@ import {
 } from '../arbitraries/edits'
 import { buildValueModel, createMentionSegment } from '../arbitraries/value'
 import type { Segment } from '../arbitraries/value'
-import { propertyTimeout, scaledRuns } from '../fcConfig'
+import { commandsConstraints, propertyTimeout, scaledRuns } from '../fcConfig'
 import { KNOWN_BUGS } from '../knownBugs'
 import {
   Harness,
@@ -527,7 +527,7 @@ const commands: fc.Arbitrary<Iterable<MentionsCommand>> = fc.commands(
       )
       .map((parts) => new ExternalResetCommand(parts)),
   ],
-  { maxCommands: 30, size: '+1' }
+  commandsConstraints({ maxCommands: 30, size: '+1' })
 )
 
 type Setup = () => { model: EditorModel; real: Real }

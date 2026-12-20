@@ -10,7 +10,7 @@ import type { Context, Request, Suggestions } from '../../src/engine/suggestions
 import type { MentionComponentProps, MentionDataItem } from '../../src/types'
 import createMarkupSerializer from '../../src/utils/createMarkupSerializer'
 import readConfigFromChildren from '../../src/utils/readConfigFromChildren'
-import { propertyTimeout } from './fcConfig'
+import { commandsConstraints, propertyTimeout } from './fcConfig'
 
 // Contract (README "Async data", "Pagination", AGENTS.md "keep async suggestion flows
 // race-safe"): each Mention kind has its own query session. A first page replaces that kind's
@@ -435,7 +435,7 @@ const commands = fc.commands(
     fc.nat({ max: 20 }).map((target) => new Focus(target)),
     fc.constant(new Close()),
   ],
-  { size: '+1' }
+  commandsConstraints({ size: '+1' })
 )
 
 describe('suggestion session properties', () => {
