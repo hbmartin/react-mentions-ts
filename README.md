@@ -445,7 +445,7 @@ makeTriggerRegex(
 ): RegExp
 ```
 
-When `trigger` is already a `RegExp`, it is returned as-is.
+When `trigger` is already a `RegExp`, it is returned as-is. Handwritten Unicode regexes retain the legacy accent-insensitive behavior. For regexes built from strings, `ignoreAccents` controls accent folding independently of Unicode mode. An emoji trigger needs Unicode mode even when accent folding is off.
 
 ### `createMarkupSerializer`
 

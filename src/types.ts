@@ -31,6 +31,8 @@ export interface MentionInsertion {
   readonly expectedId: string
 }
 export interface MentionSerializer {
+  /** Pure display before displayTransform for an inline pick. Defaults to the provider label. */
+  preview?: (input: { id: MentionIdentifier; display: string }) => string
   canStart?: (value: string, index: number) => boolean
   insert: (input: { id: MentionIdentifier; display: string }) => MentionInsertion
   findAll: (value: string) => MentionSerializerMatch[]
@@ -114,10 +116,6 @@ export interface SuggestionQueryState<
     error?: unknown
   }
 }
-
-export type SuggestionQueryStateMap<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> = Record<number, SuggestionQueryState<Extra>>
 
 export type SuggestionsMap<Extra extends Record<string, unknown> = Record<string, unknown>> =
   Record<

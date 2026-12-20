@@ -6,6 +6,11 @@ interface TriggerOptions {
   ignoreAccents?: boolean
 }
 
+// A helper may need Unicode mode for a trigger even when accent folding
+// is off. Preserve the historical /u convention for caller-written regexes.
+const accentPolicies = new WeakMap<RegExp, boolean>()
+export const ignoresAccents = (trigger: RegExp) => accentPolicies.get(trigger) ?? trigger.unicode
+
 export const makeTriggerRegex = (
   trigger: string | RegExp = '@',
   options: TriggerOptions = {}
@@ -19,24 +24,18 @@ export const makeTriggerRegex = (
   const escapedTriggerChar = escapeRegex(trigger)
   const triggerClassChars = escapeRegexClass(trigger)
 
-  if (ignoreAccents === true) {
-    // When ignoreAccents is true, use a Unicode-aware pattern.
-    // The 'u' flag enables Unicode mode, which makes the regex
-    // correctly handle astral symbols and complex characters.
-    const spacePattern = allowSpacesInQuery ? '' : '\\s'
-
-    // Match Unicode letters and combining marks, but exclude the trigger and optionally spaces
-    // The pattern allows letters followed by zero or more combining marks
-    return createInternalRegExp(
-      `(?:^|\\s)(${escapedTriggerChar}((?:[^${spacePattern}${triggerClassChars}])*))$`,
-      'u' // Unicode flag enables \p{} syntax
-    )
+  // A character class must exclude the whole trigger scalar, never one surrogate.
+  let unicode = ignoreAccents === true
+  for (const character of trigger) {
+    if (character.length > 1) {
+      unicode = true
+      break
+    }
   }
-
-  // Default behavior without accent support
-  // first capture group is the part to be replaced on completion
-  // second capture group is for extracting the search query
-  return createInternalRegExp(
-    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`
+  const regex = createInternalRegExp(
+    `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`,
+    unicode ? 'u' : ''
   )
+  accentPolicies.set(regex, ignoreAccents === true)
+  return regex
 }

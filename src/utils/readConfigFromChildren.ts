@@ -10,7 +10,7 @@ import type {
 import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
 import createMarkupSerializer from './createMarkupSerializer'
 import { isMentionElement } from './isMentionElement'
-import { makeTriggerRegex } from './makeTriggerRegex'
+import { ignoresAccents, makeTriggerRegex } from './makeTriggerRegex'
 import PLACEHOLDERS from './placeholders'
 import { stripStatefulRegexFlags } from './regexFlags'
 
@@ -46,7 +46,7 @@ export const createMentionQueryConfig = (trigger: MentionTrigger): MentionQueryC
   )
   return {
     regex,
-    ignoreAccents: regex.flags.includes('u'),
+    ignoreAccents: ignoresAccents(source),
   }
 }
 

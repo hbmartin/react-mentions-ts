@@ -1,3 +1,4 @@
+import { findSubstring } from '../utils/getSubstringIndex'
 import { kindOf } from '../utils/iterateMentionsMarkup'
 import {
   resolveRange,
@@ -99,6 +100,7 @@ function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
     left.appendSpaceOnAdd === right.appendSpaceOnAdd &&
     left.query.regex.source === right.query.regex.source &&
     left.query.regex.flags === right.query.regex.flags &&
+    left.query.ignoreAccents === right.query.ignoreAccents &&
     left.definition?.kind === right.definition?.kind &&
     left.displayTransform === right.displayTransform &&
     left.definition?.serializer === right.definition?.serializer
@@ -226,7 +228,15 @@ function present<Extra extends Fields>(
     const rule = context.config[query.childIndex]
     for (const result of items) {
       const hint = context.inline
-        ? inlineDetails(query, result, rule.displayTransform, rule.appendSpaceOnAdd === true)
+        ? inlineDetails(
+            query,
+            result,
+            rule.displayTransform,
+            rule.appendSpaceOnAdd === true,
+            rule.serializer,
+            context.view.text,
+            rule.query.ignoreAccents
+          )
         : null
       if (context.inline && !hint) {
         continue
@@ -407,37 +417,53 @@ export interface InlineSuggestionDetails<
 
 export const getInlineSuggestionRemainder = (
   displayValue: string,
-  queryInfo: QueryInfo
+  queryInfo: QueryInfo,
+  typed?: string,
+  ignoreAccents = false
 ): string => {
-  const query = queryInfo.query
-  if (query.length === 0) {
-    return displayValue
+  // Handles include the trigger. Labels (including transformed previews)
+  // complete only the query, as they do for ordinary markup serializers.
+  if (typed !== undefined) {
+    const full = findSubstring(displayValue, typed, ignoreAccents)
+    if (full?.start === 0) {
+      return displayValue.slice(full.end)
+    }
   }
-
-  const normalizedDisplay = displayValue.toLocaleLowerCase()
-  const normalizedQuery = query.toLocaleLowerCase()
-
-  if (normalizedDisplay.startsWith(normalizedQuery)) {
-    return displayValue.slice(query.length)
+  const prefix = findSubstring(displayValue, queryInfo.query, ignoreAccents)
+  if (prefix?.start === 0) {
+    return displayValue.slice(prefix.end)
   }
-
-  return displayValue
+  return typed === undefined ? displayValue : ''
 }
 
 export function inlineDetails<Extra extends Fields>(
   queryInfo: QueryInfo,
   result: SuggestionDataItem<Extra>,
   transform: DisplayTransform,
-  appendSpaceOnAdd: boolean
+  appendSpaceOnAdd: boolean,
+  serializer?: Rule<Extra>['serializer'],
+  text?: string,
+  ignoreAccents = false
 ): InlineSuggestionDetails<Extra> | null {
-  const { id, display } = getSuggestionData(result)
-  let displayValue = transform(id, display)
+  const choice = getSuggestionData(result)
+  let displayValue: string
+  let typed: string | undefined
+  try {
+    const preview = serializer?.preview?.(choice)
+    displayValue = transform(choice.id, preview ?? choice.display)
+    if (preview !== undefined) {
+      typed = text?.slice(queryInfo.querySequenceStart, queryInfo.querySequenceEnd)
+    }
+  } catch {
+    // A faulty preview invalidates one hint, never the provider's page.
+    return null
+  }
 
   if (appendSpaceOnAdd) {
     displayValue += ' '
   }
 
-  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo)
+  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo, typed, ignoreAccents)
   if (!visibleText) {
     return null
   }

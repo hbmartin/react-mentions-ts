@@ -1,9 +1,10 @@
-import { createRef, forwardRef, useState } from 'react'
+import { cloneElement, createRef, forwardRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
   MentionsInput,
   createMarkupSerializer,
+  createPlainTextSerializer,
   type MentionsInputHandle,
   type MentionsInputChangeEvent,
 } from '../../src'
@@ -278,4 +279,97 @@ it('resets against the currently associated form after a form prop change', asyn
     value: '@',
     expanded: 'false',
   })
+})
+
+it('only exposes and accepts options when a custom container mounts the supplied list', async () => {
+  const edits: string[] = []
+  await renderBrowser(
+    <MentionsInput
+      defaultValue="@a"
+      customSuggestionsContainer={() => <div>Loading custom list</div>}
+      onMentionsChange={(e) => edits.push(e.value)}
+    >
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(2)
+  expect(document.querySelector('[role=listbox]')).toBeNull()
+  const controls = input.getAttribute('aria-controls')
+  const active = input.getAttribute('aria-activedescendant')
+  const native = input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  )
+  await paint()
+  expect({ controls, active, native, edits }).toEqual({
+    controls: null,
+    active: null,
+    native: true,
+    edits: [],
+  })
+})
+
+async function inlineDrift(scale: number) {
+  await renderBrowser(
+    <section style={{ transform: 'scale(' + String(scale) + ')', transformOrigin: 'top left' }}>
+      <style>
+        {
+          '[data-slot=highlighter],[data-slot=input]{font:16px/24px monospace;padding:0;border:0;width:300px;}'
+        }
+      </style>
+      <MentionsInput defaultValue="prefix @a" suggestionsDisplay="inline">
+        <Mention data={people} />
+      </MentionsInput>
+    </section>
+  )
+  await select(9)
+  const marker = document.querySelector('[data-mentions-caret]')!.getBoundingClientRect()
+  const hint = document.querySelector('[data-slot=inline-suggestion]')!.getBoundingClientRect()
+  return Math.abs(marker.left - hint.left)
+}
+
+it('places the inline suffix at the caret without a transform', async () => {
+  expect(await inlineDrift(1)).toBeLessThan(1)
+})
+
+it('places the inline suffix at the caret under scale 1.5', async () => {
+  expect(await inlineDrift(1.5)).toBeLessThan(1)
+})
+
+it('previews the remaining plain-text handle that ArrowRight will actually insert', async () => {
+  const definition = { kind: 'handle', serializer: createPlainTextSerializer('@') }
+  await renderBrowser(
+    <MentionsInput defaultValue="@a" suggestionsDisplay="inline">
+      <Mention definition={definition} data={[{ id: 'ada', display: 'Ada Lovelace' }]} />
+    </MentionsInput>
+  )
+  const input = await select(2)
+  const suffix = document.querySelector('[data-slot=inline-suggestion-suffix]')?.textContent
+  await userEvent.keyboard('{ArrowRight}')
+  await paint()
+  expect(input.value).toBe('@ada')
+  expect(suffix).toBe('da')
+})
+
+it('publishes the focused option only while the custom list renders its children', async () => {
+  const field = (ready: boolean) => (
+    <MentionsInput
+      defaultValue="@a"
+      customSuggestionsContainer={(list) => (ready ? list : cloneElement(list, {}, null))}
+    >
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const view = await renderBrowser(field(false))
+  const input = await select(2)
+  expect(document.querySelector('[role=listbox]')).not.toBeNull()
+  expect(input.hasAttribute('aria-activedescendant')).toBe(false)
+  expect(input.hasAttribute('aria-controls')).toBe(false)
+  await view.rerender(field(true))
+  await paint()
+  expect(input.getAttribute('aria-controls')).toBe(document.querySelector('[role=listbox]')!.id)
+  expect(input.getAttribute('aria-activedescendant')).toBe(
+    document.querySelector('[role=option]')!.id
+  )
+  await userEvent.keyboard('{Enter}')
+  expect(input.value).toBe('Ada')
 })

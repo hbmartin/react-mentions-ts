@@ -1,9 +1,6 @@
-import {
-  getSuggestionData,
-  inlineDetails,
-  type InlineSuggestionDetails,
-} from './engine/suggestions'
-export { getInlineSuggestionRemainder, type InlineSuggestionDetails } from './engine/suggestions'
+import { findSubstring } from './utils/getSubstringIndex'
+import type { InlineSuggestionDetails } from './engine/suggestions'
+export type { InlineSuggestionDetails } from './engine/suggestions'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import type {
@@ -15,16 +12,8 @@ import type {
   MentionSearchContext,
   MentionSearchReason,
   NormalizedMentionDataPage,
-  QueryInfo,
-  SuggestionDataItem,
   SuggestionQueryState,
-  SuggestionQueryStateMap,
-  SuggestionsMap,
 } from './types'
-import type { FlattenedSuggestion } from './utils/flattenSuggestions'
-import { flattenSuggestions } from './utils'
-import { collectMentionElements } from './utils/readConfigFromChildren'
-
 export interface SuggestionsStatusContent {
   statusContent: React.ReactNode
   statusType: 'empty' | 'error' | null
@@ -33,48 +22,6 @@ export interface SuggestionsStatusContent {
 export const DEFAULT_EMPTY_SUGGESTIONS_MESSAGE = 'No suggestions found'
 export const DEFAULT_ERROR_SUGGESTIONS_MESSAGE = 'Unable to load suggestions'
 export const INLINE_AUTOCOMPLETE_FALLBACK_ANNOUNCEMENT = 'No inline suggestions available'
-
-interface SuggestionsLayoutKeyArgs<Extra extends Record<string, unknown>> {
-  suggestions: SuggestionsMap<Extra>
-  queryStates: SuggestionQueryStateMap<Extra>
-  isLoading: boolean
-  statusType: SuggestionsStatusContent['statusType']
-  hasInlineSuggestion: boolean
-}
-
-interface SearchableSuggestionItem<Extra extends Record<string, unknown>> {
-  item: MentionDataItem<Extra>
-  searchableDisplay: string
-}
-
-type CachedMentionDataItems = ReadonlyArray<MentionDataItem>
-type CachedSearchableSuggestionItems = Array<SearchableSuggestionItem<Record<string, unknown>>>
-
-const plainSearchCache = new WeakMap<CachedMentionDataItems, CachedSearchableSuggestionItems>()
-const accentSearchCache = new WeakMap<CachedMentionDataItems, CachedSearchableSuggestionItems>()
-const suggestionLayoutIdentities = new WeakMap<object, number>()
-let nextSuggestionLayoutIdentity = 0
-
-const getCachedSearchableItems = <Extra extends Record<string, unknown>>(
-  items: ReadonlyArray<MentionDataItem<Extra>>,
-  ignoreAccents: boolean
-): Array<SearchableSuggestionItem<Extra>> => {
-  const cache = ignoreAccents ? accentSearchCache : plainSearchCache
-  const cacheKey = items as CachedMentionDataItems
-  const cached = cache.get(cacheKey) as Array<SearchableSuggestionItem<Extra>> | undefined
-
-  if (cached) {
-    return cached
-  }
-
-  const searchableItems = items.map((item) => ({
-    item,
-    searchableDisplay: item.display ?? String(item.id),
-  }))
-  cache.set(cacheKey, searchableItems)
-
-  return searchableItems
-}
 
 const isMentionDataPage = <Extra extends Record<string, unknown>>(
   result: MentionDataProviderResult<Extra>
@@ -103,258 +50,6 @@ export const normalizeMentionDataResult = <Extra extends Record<string, unknown>
   }
 }
 
-export const getMentionChildFromArray = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  childIndex: number
-): React.ReactElement<MentionComponentProps<Extra>> | undefined => mentionChildren[childIndex]
-
-export const getMentionChildren = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode
-) => collectMentionElements<Extra>(children)
-
-export const getMentionChild = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode,
-  childIndex: number
-): React.ReactElement<MentionComponentProps<Extra>> | undefined =>
-  getMentionChildren<Extra>(children)[childIndex]
-
-export const getSuggestionQueryStateEntries = <Extra extends Record<string, unknown>>(
-  queryStates: SuggestionQueryStateMap<Extra>
-): ReadonlyArray<readonly [number, SuggestionQueryState<Extra>]> => {
-  const entries: Array<readonly [number, SuggestionQueryState<Extra>]> = []
-
-  for (const key of Object.keys(queryStates)) {
-    const childIndex = Number(key)
-    if (Number.isInteger(childIndex)) {
-      entries.push([childIndex, queryStates[childIndex]] as const)
-    }
-  }
-
-  entries.sort(([left], [right]) => left - right)
-  return entries
-}
-
-export { getSuggestionData }
-
-const getObjectLayoutIdentity = (value: object): number => {
-  const cachedIdentity = suggestionLayoutIdentities.get(value)
-  if (cachedIdentity !== undefined) {
-    return cachedIdentity
-  }
-
-  nextSuggestionLayoutIdentity += 1
-  suggestionLayoutIdentities.set(value, nextSuggestionLayoutIdentity)
-  return nextSuggestionLayoutIdentity
-}
-
-const getSuggestionLayoutIdentity = <Extra extends Record<string, unknown>>(
-  suggestion: SuggestionDataItem<Extra>
-) => {
-  const { id, display } = getSuggestionData(suggestion)
-  const objectIdentity =
-    typeof suggestion === 'object' ? getObjectLayoutIdentity(suggestion) : 'primitive'
-
-  return [typeof id, String(id), display, objectIdentity] as const
-}
-
-const formatQueryInfoLayoutKey = (queryInfo: QueryInfo) =>
-  [
-    queryInfo.childIndex,
-    queryInfo.query,
-    queryInfo.querySequenceStart,
-    queryInfo.querySequenceEnd,
-  ] as const
-
-export const getSuggestionsLayoutKey = <Extra extends Record<string, unknown>>({
-  suggestions,
-  queryStates,
-  isLoading,
-  statusType,
-  hasInlineSuggestion,
-}: SuggestionsLayoutKeyArgs<Extra>): string => {
-  const suggestionParts: Array<
-    readonly [
-      number,
-      ReturnType<typeof formatQueryInfoLayoutKey>,
-      Array<ReturnType<typeof getSuggestionLayoutIdentity>>,
-    ]
-  > = []
-  for (const key of Object.keys(suggestions)) {
-    const childIndex = Number(key)
-    if (Number.isInteger(childIndex)) {
-      const value = suggestions[childIndex]
-      suggestionParts.push([
-        childIndex,
-        formatQueryInfoLayoutKey(value.queryInfo),
-        value.results.map((item) => getSuggestionLayoutIdentity(item)),
-      ] as const)
-    }
-  }
-  suggestionParts.sort(([left], [right]) => left - right)
-
-  const queryStateParts: Array<
-    readonly [
-      number,
-      ReturnType<typeof formatQueryInfoLayoutKey>,
-      SuggestionQueryState<Extra>['status'],
-      number,
-      'page-loading' | 'page-idle',
-      'has-more' | 'no-more',
-      'no-error' | 'error',
-      'no-page-error' | 'page-error',
-    ]
-  > = []
-  for (const key of Object.keys(queryStates)) {
-    const childIndex = Number(key)
-    if (Number.isInteger(childIndex)) {
-      const queryState = queryStates[childIndex]
-      queryStateParts.push([
-        childIndex,
-        formatQueryInfoLayoutKey(queryState.queryInfo),
-        queryState.status,
-        queryState.results.length,
-        queryState.pagination?.isLoading === true ? 'page-loading' : 'page-idle',
-        queryState.pagination?.hasMore === true ? 'has-more' : 'no-more',
-        queryState.error === undefined ? 'no-error' : 'error',
-        queryState.pagination?.error === undefined ? 'no-page-error' : 'page-error',
-      ] as const)
-    }
-  }
-  queryStateParts.sort(([left], [right]) => left - right)
-
-  return JSON.stringify([
-    isLoading ? 'loading' : 'idle',
-    statusType ?? 'none',
-    hasInlineSuggestion ? 'inline' : 'no-inline',
-    suggestionParts,
-    queryStateParts,
-  ])
-}
-
-export const getFlattenedSuggestions = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode,
-  suggestions: SuggestionsMap<Extra>
-): FlattenedSuggestion<Extra>[] =>
-  flattenSuggestions<Extra>(getMentionChildren(children), suggestions)
-
-const getFlattenedSuggestionsForMentionChildren = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>
-): FlattenedSuggestion<Extra>[] => flattenSuggestions<Extra>(mentionChildren, suggestions)
-
-export const getFocusedSuggestionEntry = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode,
-  suggestions: SuggestionsMap<Extra>,
-  focusIndex: number
-): {
-  result: SuggestionDataItem<Extra>
-  queryInfo: QueryInfo
-} | null => {
-  const flattened = getFlattenedSuggestions(children, suggestions)
-  if (flattened.length === 0) {
-    return null
-  }
-
-  return flattened[focusIndex] ?? flattened[0]
-}
-
-export const getFocusedSuggestionEntryForMentionChildren = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>,
-  focusIndex: number
-): {
-  result: SuggestionDataItem<Extra>
-  queryInfo: QueryInfo
-} | null => {
-  const flattened = getFlattenedSuggestionsForMentionChildren(mentionChildren, suggestions)
-  if (flattened.length === 0) {
-    return null
-  }
-
-  return flattened[focusIndex] ?? flattened[0]
-}
-
-const toInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  { queryInfo, result }: FlattenedSuggestion<Extra>
-): InlineSuggestionDetails<Extra> | null => {
-  const mentionChild = getMentionChildFromArray<Extra>(mentionChildren, queryInfo.childIndex)
-  if (!mentionChild) {
-    return null
-  }
-
-  const { appendSpaceOnAdd = DEFAULT_MENTION_PROPS.appendSpaceOnAdd } = mentionChild.props
-
-  return inlineDetails(
-    queryInfo,
-    result,
-    mentionChild.props.definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
-    appendSpaceOnAdd
-  )
-}
-
-/** The inline hints the suggestions show, in order: those that complete their query. */
-export const getInlineSuggestionsForMentionChildren = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>
-): InlineSuggestionDetails<Extra>[] =>
-  getFlattenedSuggestionsForMentionChildren(mentionChildren, suggestions).flatMap((entry) => {
-    const details = toInlineSuggestionDetails(mentionChildren, entry)
-    return details === null ? [] : [details]
-  })
-
-/** The inline hint at the focus, which moves among the hints the suggestions show. */
-export const getInlineSuggestionDetailsForMentionChildren = <Extra extends Record<string, unknown>>(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>,
-  focusIndex: number
-): InlineSuggestionDetails<Extra> | null => {
-  const hints = getInlineSuggestionsForMentionChildren(mentionChildren, suggestions)
-  return hints.at(focusIndex) ?? hints.at(0) ?? null
-}
-
-export const getInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode,
-  suggestions: SuggestionsMap<Extra>,
-  focusIndex: number
-): InlineSuggestionDetails<Extra> | null => {
-  return getInlineSuggestionDetailsForMentionChildren(
-    getMentionChildren(children),
-    suggestions,
-    focusIndex
-  )
-}
-
-export const getPreferredQueryState = <Extra extends Record<string, unknown>>(
-  queryStates: SuggestionQueryStateMap<Extra>
-): SuggestionQueryState<Extra> | null => getSuggestionQueryStateEntries(queryStates)[0]?.[1] ?? null
-
-export const getSuggestionsStatusContent = <Extra extends Record<string, unknown>>(
-  children: React.ReactNode,
-  suggestions: SuggestionsMap<Extra>,
-  queryStates: SuggestionQueryStateMap<Extra>
-): SuggestionsStatusContent => {
-  return getSuggestionsStatusContentForMentionChildren(
-    getMentionChildren(children),
-    suggestions,
-    queryStates
-  )
-}
-
-export const getSuggestionsStatusContentForMentionChildren = <
-  Extra extends Record<string, unknown>,
->(
-  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
-  suggestions: SuggestionsMap<Extra>,
-  queryStates: SuggestionQueryStateMap<Extra>
-): SuggestionsStatusContent => {
-  if (Object.values(suggestions).some(({ results }) => results.length > 0)) {
-    return { statusContent: null, statusType: null }
-  }
-
-  return renderQueryStatus(mentionChildren, getPreferredQueryState(queryStates))
-}
-
 export const renderQueryStatus = <Extra extends Record<string, unknown>>(
   mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
   preferredQueryState: SuggestionQueryState<Extra> | null
@@ -363,10 +58,7 @@ export const renderQueryStatus = <Extra extends Record<string, unknown>>(
     return { statusContent: null, statusType: null }
   }
 
-  const mentionChild = getMentionChildFromArray<Extra>(
-    mentionChildren,
-    preferredQueryState.queryInfo.childIndex
-  )
+  const mentionChild = mentionChildren.at(preferredQueryState.queryInfo.childIndex)
   if (!mentionChild) {
     return { statusContent: null, statusType: null }
   }
@@ -444,7 +136,12 @@ export const getDataProvider = <Extra extends Record<string, unknown>>(
     ignoreAccents: boolean
     maxSuggestions?: number
     signal: AbortSignal
-    getSubstringIndex: (string: string, substring: string, ignoreAccents: boolean) => number
+    getSubstringIndex?: (
+      string: string,
+      substring: string,
+      ignoreAccents: boolean,
+      caseInsensitive: boolean
+    ) => number
   }
 ): ((
   query: string,
@@ -454,25 +151,30 @@ export const getDataProvider = <Extra extends Record<string, unknown>>(
 
   if (Array.isArray(data)) {
     const items = data as ReadonlyArray<MentionDataItem<Extra>>
-    const searchableItems = getCachedSearchableItems(items, ignoreAccents)
 
     return (query: string) => {
       return Promise.resolve().then(() => {
         const results: MentionDataItem<Extra>[] = []
 
-        for (const { item, searchableDisplay } of searchableItems) {
+        for (const item of items) {
           if (signal.aborted) {
             return normalizeMentionDataResult<Extra>([], maxSuggestions)
           }
 
-          const index = getSubstringIndex(searchableDisplay, query, ignoreAccents)
-          if (index < 0) {
+          const match = findSubstring(
+            item.display ?? String(item.id),
+            query,
+            ignoreAccents,
+            true,
+            getSubstringIndex
+          )
+          if (!match) {
             continue
           }
 
           results.push({
             ...item,
-            highlights: [{ start: index, end: index + query.length }],
+            highlights: [match],
           })
 
           if (maxSuggestions !== undefined && results.length >= maxSuggestions) {

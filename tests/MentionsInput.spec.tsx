@@ -155,11 +155,10 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       requestHighlighterScrollSync: caretLayout.requestHighlighterScrollSync,
     })
 
-    const handleKeyDown = useSuggestionKeys(
+    const { handleKeyDown, onFocusedOption, hasOption } = useSuggestionKeys(
       props,
       suggestionsQuery,
-      editing,
-      caretLayout.suggestionsElementRef
+      editing
     )
     const selectFocused = () => {
       const row = suggestionsQuery.getFocusedSuggestionEntry()
@@ -267,7 +266,10 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
         <textarea
           aria-label="test harness input"
           aria-controls="test-harness-suggestions"
-          aria-expanded="false"
+          aria-expanded={hasOption}
+          aria-activedescendant={
+            hasOption ? `test-option-${suggestionsQuery.focusIndex}` : undefined
+          }
           ref={caretLayout.setInputRef}
           role="combobox"
           value={currentSnapshot.plainText}
@@ -277,7 +279,23 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           onCompositionStart={editing.handleCompositionStart}
           onSelect={editing.handleSelect}
         />
-        <div id="test-harness-suggestions" ref={caretLayout.setSuggestionsElement} />
+        <div ref={caretLayout.setSuggestionsElement}>
+          <ul id="test-harness-suggestions" role="listbox">
+            {suggestionsQuery.visible.map((row, index) => (
+              <li
+                key={row.result.id}
+                id={`test-option-${index}`}
+                role="option"
+                ref={
+                  index === suggestionsQuery.focusIndex
+                    ? (node) => onFocusedOption(node, row)
+                    : undefined
+                }
+                aria-selected={index === suggestionsQuery.focusIndex}
+              />
+            ))}
+          </ul>
+        </div>
       </div>
     )
   }
@@ -963,7 +981,7 @@ describe('MentionsInput', () => {
       const onMentionsChange = vi.fn()
       render(
         <PlainTextInput
-          initialValue="hi @alice"
+          initialValue="hi @alic"
           onMentionsChange={onMentionsChange}
           suggestionsDisplay="inline"
         />
@@ -971,15 +989,17 @@ describe('MentionsInput', () => {
 
       const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
       fireEvent.focus(textarea)
-      textarea.setSelectionRange(9, 9)
+      textarea.setSelectionRange(8, 8)
       fireEvent.select(textarea)
       await waitFor(() => {
-        expect(document.querySelector('[data-slot="inline-suggestion"]')).not.toBeNull()
+        expect(document.querySelector('[data-slot="inline-suggestion-suffix"]')).toHaveTextContent(
+          'e'
+        )
       })
       expect(screen.queryByRole('listbox', { hidden: true })).toBeNull()
       expect(textarea).toHaveAttribute('aria-autocomplete', 'inline')
 
-      // A hint at `@al|ice` would cover `ice`, so the list opens there instead.
+      // A hint at `@al|ic` would cover `ic`, so the list opens there instead.
       textarea.setSelectionRange(6, 6)
       fireEvent.select(textarea)
       await waitFor(() => {

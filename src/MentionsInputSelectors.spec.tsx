@@ -1,49 +1,18 @@
 import { Mention } from './index'
 import {
+  getSuggestionData,
+  inlineDetails,
+  getInlineSuggestionRemainder,
+} from './engine/suggestions'
+import {
   DEFAULT_EMPTY_SUGGESTIONS_MESSAGE,
   DEFAULT_ERROR_SUGGESTIONS_MESSAGE,
   INLINE_AUTOCOMPLETE_FALLBACK_ANNOUNCEMENT,
   getDataProvider,
-  getFlattenedSuggestions,
-  getFocusedSuggestionEntry,
-  getFocusedSuggestionEntryForMentionChildren,
   getInlineSuggestionAnnouncement,
-  getInlineSuggestionDetails,
-  getInlineSuggestionDetailsForMentionChildren,
-  getInlineSuggestionRemainder,
-  getMentionChild,
-  getMentionChildFromArray,
-  getMentionChildren,
-  getPreferredQueryState,
-  getSuggestionData,
-  getSuggestionsLayoutKey,
-  getSuggestionQueryStateEntries,
-  getSuggestionsStatusContent,
-  getSuggestionsStatusContentForMentionChildren,
+  renderQueryStatus,
   normalizeMentionDataResult,
 } from './MentionsInputSelectors'
-import createMarkupSerializer from './utils/createMarkupSerializer'
-const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)')
-
-const mentionChildren = [
-  <Mention
-    key="mention"
-    trigger="@"
-    data={[
-      { id: 'alice', display: 'Alice' },
-      { id: 'adam', display: 'Adam' },
-    ]}
-    appendSpaceOnAdd
-  />,
-  <Mention
-    key="tag"
-    trigger="#"
-    data={[]}
-    renderEmpty={() => 'Nothing here'}
-    renderError={() => 'Broken'}
-  />,
-]
-
 const suggestions = {
   0: {
     queryInfo: {
@@ -57,170 +26,12 @@ const suggestions = {
 }
 
 describe('MentionsInputSelectors', () => {
-  it('collects mention children and exposes child lookup helpers', () => {
-    const children = (
-      <>
-        {mentionChildren[0]}
-        <>{mentionChildren[1]}</>
-      </>
-    )
-
-    const collected = getMentionChildren(children)
-
-    expect(collected).toHaveLength(2)
-    expect(getMentionChild(children, 0)?.props.trigger).toBe(collected[0]?.props.trigger)
-    expect(getMentionChildFromArray(collected, 1)?.props.trigger).toBe(collected[1]?.props.trigger)
-  })
-
-  it('sorts integer query-state keys and prefers the first valid entry', () => {
-    const queryStates = {
-      2: { status: 'success' as const, results: [], queryInfo: { ...suggestions[0].queryInfo } },
-      0: {
-        status: 'loading' as const,
-        results: [],
-        queryInfo: { ...suggestions[0].queryInfo, childIndex: 0 },
-      },
-      invalid: {
-        status: 'error' as const,
-        results: [],
-        error: new Error('boom'),
-        queryInfo: { ...suggestions[0].queryInfo, childIndex: 9 },
-      },
-    }
-
-    expect(getSuggestionQueryStateEntries(queryStates as never)).toEqual([
-      [0, queryStates[0]],
-      [2, queryStates[2]],
-    ])
-    expect(getPreferredQueryState(queryStates as never)).toBe(queryStates[0])
-  })
-
-  it('changes suggestions layout keys for render-affecting suggestion signals', () => {
-    const queryInfo = suggestions[0].queryInfo
-    const alice = { id: 'alice', display: 'Alice' }
-    const baseArgs = {
-      suggestions: {
-        0: {
-          queryInfo,
-          results: [alice],
-        },
-      },
-      queryStates: {
-        0: {
-          queryInfo,
-          results: [alice],
-          status: 'success' as const,
-        },
-      },
-      isLoading: false,
-      statusType: null,
-      hasInlineSuggestion: false,
-    }
-    const baseKey = getSuggestionsLayoutKey(baseArgs)
-
-    expect(getSuggestionsLayoutKey({ ...baseArgs, isLoading: true })).not.toBe(baseKey)
-    expect(getSuggestionsLayoutKey({ ...baseArgs, statusType: 'empty' })).not.toBe(baseKey)
-    expect(getSuggestionsLayoutKey({ ...baseArgs, hasInlineSuggestion: true })).not.toBe(baseKey)
-    expect(
-      getSuggestionsLayoutKey({
-        ...baseArgs,
-        suggestions: {
-          0: {
-            queryInfo: { ...queryInfo, query: 'Bo' },
-            results: [alice],
-          },
-        },
-        queryStates: {
-          0: {
-            queryInfo: { ...queryInfo, query: 'Bo' },
-            results: [alice],
-            status: 'success' as const,
-          },
-        },
-      })
-    ).not.toBe(baseKey)
-    expect(
-      getSuggestionsLayoutKey({
-        ...baseArgs,
-        suggestions: {
-          0: {
-            queryInfo,
-            results: [{ id: 'alice', display: 'Alice', detail: 'Different row body' }],
-          },
-        },
-      })
-    ).not.toBe(baseKey)
-  })
-
-  it('keeps separator-heavy suggestion values structured in layout keys', () => {
-    const queryInfo = {
-      childIndex: 0,
-      query: 'Al,|;::',
-      querySequenceStart: 0,
-      querySequenceEnd: 8,
-    }
-    const row = {
-      id: '1:2|3;4,5::6',
-      display: 'A:B|C;D,E::F',
-    }
-    const key = getSuggestionsLayoutKey({
-      suggestions: {
-        0: {
-          queryInfo,
-          results: [row],
-        },
-      },
-      queryStates: {
-        0: {
-          queryInfo,
-          results: [row],
-          status: 'success' as const,
-        },
-      },
-      isLoading: false,
-      statusType: null,
-      hasInlineSuggestion: false,
-    })
-
-    expect(JSON.parse(key)).toEqual([
-      'idle',
-      'none',
-      'no-inline',
-      [[0, [0, 'Al,|;::', 0, 8], [['string', '1:2|3;4,5::6', 'A:B|C;D,E::F', expect.any(Number)]]]],
-      [
-        [
-          0,
-          [0, 'Al,|;::', 0, 8],
-          'success',
-          1,
-          'page-idle',
-          'no-more',
-          'no-error',
-          'no-page-error',
-        ],
-      ],
-    ])
-  })
-
-  it('normalizes suggestion data and falls back to the first focused suggestion', () => {
+  it('normalizes legacy suggestion data', () => {
     // @ts-expect-error Legacy JavaScript providers can still return bare strings.
     expect(getSuggestionData('alice')).toEqual({
       id: 'alice',
       display: 'alice',
     })
-
-    expect(getFocusedSuggestionEntry(<>{mentionChildren}</>, suggestions, 99)).toEqual({
-      queryInfo: suggestions[0].queryInfo,
-      result: suggestions[0].results[0],
-    })
-    expect(getFocusedSuggestionEntryForMentionChildren(mentionChildren, suggestions, 99)).toEqual({
-      queryInfo: suggestions[0].queryInfo,
-      result: suggestions[0].results[0],
-    })
-    expect(getFocusedSuggestionEntry(<>{mentionChildren}</>, {}, 0)).toBeNull()
-    expect(getFocusedSuggestionEntryForMentionChildren(mentionChildren, {}, 0)).toBeNull()
-    expect(getFlattenedSuggestions(<>{mentionChildren}</>, suggestions)).toHaveLength(1)
-    expect(getPreferredQueryState({})).toBeNull()
   })
 
   it('computes inline suggestion remainders and details', () => {
@@ -232,265 +43,55 @@ describe('MentionsInputSelectors', () => {
       getInlineSuggestionRemainder('Alice', { ...suggestions[0].queryInfo, query: 'zz' })
     ).toBe('Alice')
 
-    expect(
-      getInlineSuggestionDetailsForMentionChildren(
-        mentionChildren,
-        {
-          0: {
-            queryInfo: suggestions[0].queryInfo,
-            results: [{ id: 'alice', display: 'Alice' }],
-          },
-        },
-        0
-      )
-    ).toMatchObject({
-      announcement: 'Alice',
-      hiddenPrefix: 'Al',
+    const { queryInfo, results } = suggestions[0]
+    expect(inlineDetails(queryInfo, results[0], () => 'Alice', true)).toMatchObject({
       visibleText: 'ice ',
-    })
-
-    expect(
-      getInlineSuggestionDetailsForMentionChildren(
-        mentionChildren,
-        {
-          0: {
-            queryInfo: { ...suggestions[0].queryInfo, query: 'zz' },
-            results: [{ id: 'alice', display: 'Alice' }],
-          },
-        },
-        0
-      )
-    ).toMatchObject({
-      hiddenPrefix: '',
+      hiddenPrefix: 'Al',
       announcement: 'Alice',
     })
-
-    expect(
-      getInlineSuggestionDetailsForMentionChildren(
-        [
-          <Mention
-            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => '' }}
-            key="blank"
-            trigger="@"
-            data={[]}
-
-            appendSpaceOnAdd
-          />,
-        ],
-        {
-          0: {
-            queryInfo: { ...suggestions[0].queryInfo, query: '' },
-            results: [{ id: 'alice', display: 'Alice' }],
-          },
-        },
-        0
-      )
-    ).toMatchObject({
-      announcement: ' ',
-    })
-
-    expect(
-      getInlineSuggestionDetailsForMentionChildren(
-        mentionChildren,
-        {
-          0: {
-            queryInfo: { ...suggestions[0].queryInfo, childIndex: 99 },
-            results: [{ id: 'alice', display: 'Alice' }],
-          },
-        },
-        0
-      )
-    ).toBeNull()
-
-    expect(
-      getInlineSuggestionDetails(
-        <>
-          <Mention
-            definition={{ kind: '@', serializer: mentionSerializer1, displayTransform: () => 'Al' }}
-            trigger="@"
-            data={[]}
-          />
-        </>,
-        {
-          0: {
-            queryInfo: { ...suggestions[0].queryInfo, query: 'Al', querySequenceEnd: 2 },
-            results: [{ id: 'alice', display: 'Alice' }],
-          },
-        },
-        0
-      )
-    ).toBeNull()
+    expect(inlineDetails(queryInfo, results[0], () => 'Al', false)).toBeNull()
+    expect(inlineDetails(queryInfo, results[0], () => '', true)?.announcement).toBe(' ')
   })
 
-  it('resolves status content for empty states', () => {
-    const children = (
-      <>
-        <Mention trigger="@" data={[]} />
-        <Mention trigger="#" data={[]} renderEmpty={() => undefined} />
-        <Mention trigger="$" data={[]} renderEmpty={() => false} />
-      </>
-    )
-    const resolvedChildren = getMentionChildren(children)
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(
-        resolvedChildren,
-        { 0: { ...suggestions[0] } },
-        {}
-      )
-    ).toEqual({
-      statusContent: null,
-      statusType: null,
-    })
-
-    expect(
-      getSuggestionsStatusContent(children, {}, {
-        0: { status: 'loading', results: [], queryInfo: suggestions[0].queryInfo },
-      } as never)
-    ).toEqual({
-      statusContent: null,
-      statusType: null,
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        0: { status: 'success', results: [], queryInfo: suggestions[0].queryInfo },
-      } as never)
-    ).toEqual({
-      statusContent: DEFAULT_EMPTY_SUGGESTIONS_MESSAGE,
-      statusType: 'empty',
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        1: {
-          status: 'success',
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 1 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: DEFAULT_EMPTY_SUGGESTIONS_MESSAGE,
-      statusType: 'empty',
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        2: {
-          status: 'success',
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 2 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: null,
-      statusType: null,
-    })
-  })
-
-  it('resolves status content for error states', () => {
-    const children = (
-      <>
-        <Mention trigger="@" data={[]} />
-        <Mention trigger="#" data={[]} renderError={() => undefined} />
-        <Mention trigger="$" data={[]} renderError={() => 'Broken'} />
-        <Mention trigger="%" data={[]} renderError={() => null} />
-      </>
-    )
-    const resolvedChildren = getMentionChildren(children)
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        1: {
-          status: 'error',
-          error: new Error('boom'),
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 1 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: DEFAULT_ERROR_SUGGESTIONS_MESSAGE,
-      statusType: 'error',
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        2: {
-          status: 'error',
-          error: new Error('boom'),
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 2 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: 'Broken',
-      statusType: 'error',
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        3: {
-          status: 'error',
-          error: new Error('boom'),
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 3 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: null,
-      statusType: null,
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        99: {
-          status: 'error',
-          error: new Error('boom'),
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 99 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: null,
-      statusType: null,
-    })
-  })
-
-  it('uses custom empty render output and falls back for undefined empty content', () => {
-    const children = (
-      <>
-        <Mention trigger="@" data={[]} renderEmpty={() => 'Nothing here'} />
-        <Mention trigger="#" data={[]} renderEmpty={() => undefined} />
-      </>
-    )
-    const resolvedChildren = getMentionChildren(children)
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        0: {
-          status: 'success',
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 0 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: 'Nothing here',
-      statusType: 'empty',
-    })
-
-    expect(
-      getSuggestionsStatusContentForMentionChildren(resolvedChildren, {}, {
-        1: {
-          status: 'success',
-          results: [],
-          queryInfo: { ...suggestions[0].queryInfo, childIndex: 1 },
-        },
-      } as never)
-    ).toEqual({
-      statusContent: DEFAULT_EMPTY_SUGGESTIONS_MESSAGE,
-      statusType: 'empty',
-    })
-  })
+  const children = [
+    <Mention key="default" data={[]} />,
+    <Mention
+      key="undefined"
+      data={[]}
+      renderEmpty={() => undefined}
+      renderError={() => undefined}
+    />,
+    <Mention
+      key="custom"
+      data={[]}
+      renderEmpty={() => 'Nothing here'}
+      renderError={() => 'Broken'}
+    />,
+    <Mention key="hidden" data={[]} renderEmpty={() => false} renderError={() => null} />,
+  ]
+  it.each([
+    [0, DEFAULT_EMPTY_SUGGESTIONS_MESSAGE, DEFAULT_ERROR_SUGGESTIONS_MESSAGE],
+    [1, DEFAULT_EMPTY_SUGGESTIONS_MESSAGE, DEFAULT_ERROR_SUGGESTIONS_MESSAGE],
+    [2, 'Nothing here', 'Broken'],
+    [3, null, null],
+    [99, null, null],
+  ] as const)(
+    'presents empty, error and loading states for child %i',
+    (childIndex, empty, error) => {
+      const entry = { results: [], queryInfo: { ...suggestions[0].queryInfo, childIndex } }
+      expect(renderQueryStatus(children, { ...entry, status: 'success' })).toEqual({
+        statusContent: empty,
+        statusType: empty === null ? null : 'empty',
+      })
+      expect(
+        renderQueryStatus(children, { ...entry, status: 'error', error: new Error('boom') })
+      ).toEqual({ statusContent: error, statusType: error === null ? null : 'error' })
+      expect(renderQueryStatus(children, { ...entry, status: 'loading' })).toEqual({
+        statusContent: null,
+        statusType: null,
+      })
+    }
+  )
 
   it('prefers inline announcements, then string status text, then the fallback announcement', () => {
     expect(

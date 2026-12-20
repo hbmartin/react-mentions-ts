@@ -1,25 +1,18 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { cva } from 'class-variance-authority'
 import LoadingIndicator from './LoadingIndicator'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import Suggestion from './Suggestion'
-import { cn, flattenSuggestions, getSuggestionHtmlId } from './utils'
+import { cn, getSuggestionHtmlId } from './utils'
 import { useEventCallback } from './utils/useEventCallback'
-import type {
-  MentionComponentProps,
-  MentionRenderSuggestion,
-  QueryInfo,
-  SuggestionDataItem,
-  SuggestionsMap,
-} from './types'
+import type { MentionComponentProps, QueryInfo, SuggestionDataItem } from './types'
 import type { FlattenedSuggestion } from './utils/flattenSuggestions'
-import { collectMentionElements } from './utils/readConfigFromChildren'
 
 interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly id?: string
-  readonly rows?: FlattenedSuggestion<Extra>[]
-  readonly suggestions?: SuggestionsMap<Extra>
+  readonly rows: FlattenedSuggestion<Extra>[]
+  readonly onFocusedOption?: (option: HTMLLIElement | null, row: FlattenedSuggestion<Extra>) => void
   readonly a11ySuggestionsListLabel?: string
   readonly focusIndex: number
   readonly position?: 'absolute' | 'fixed'
@@ -32,8 +25,7 @@ interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record
   readonly isOpened: boolean
   readonly onSelect?: (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => void
   readonly containerRef?: (node: HTMLDivElement | null) => void
-  readonly children: React.ReactNode
-  readonly mentionChildren?: React.ReactElement<MentionComponentProps<Extra>>[]
+  readonly mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
   readonly className?: string
   readonly listClassName?: string
   readonly itemClassName?: string
@@ -93,7 +85,7 @@ const statusStyles = cva('px-4 py-2.5 text-left text-sm leading-relaxed', {
 function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
   rows,
-  suggestions = {},
+  onFocusedOption,
   a11ySuggestionsListLabel,
   focusIndex,
   position,
@@ -106,8 +98,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   isOpened,
   onSelect,
   containerRef,
-  children,
-  mentionChildren: mentionChildrenProp,
+  mentionChildren,
   className,
   listClassName,
   itemClassName,
@@ -131,19 +122,18 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   const lastMousePosition = useRef<MousePosition | null>(null)
   const suppressedMouseEnterPosition = useRef<MousePosition | null>(null)
   const pendingLoadMoreRef = useRef(false)
-  const mentionChildren = useMemo(
-    () => mentionChildrenProp ?? collectMentionElements(children),
-    [children, mentionChildrenProp]
-  )
-  const childRenderSuggestions: (MentionRenderSuggestion<Extra> | null)[] = useMemo(
-    () =>
-      mentionChildren.map((child) =>
-        React.isValidElement<MentionComponentProps<Extra>>(child) &&
-        typeof child.props.renderSuggestion === 'function'
-          ? child.props.renderSuggestion
-          : null
-      ),
-    [mentionChildren]
+  // Custom containers can withhold either the list or its children.
+  const focusedOption = useRef<HTMLLIElement | null>(null)
+  const focusedRow = rows[focusIndex]
+  // Capture the row that actually mounted, even if a custom container
+  // defers its children or keeps an older version of the list.
+  const mountFocused = useCallback(
+    (option: HTMLLIElement | null) => {
+      focusedOption.current = option
+      const list = option?.closest('[role="listbox"]')
+      onFocusedOption?.(list && list.id === id ? option : null, focusedRow)
+    },
+    [focusedRow, id, onFocusedOption]
   )
 
   useEffect(() => {
@@ -168,8 +158,8 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       return
     }
 
-    const focusedChild = ulElement.children.item(focusIndex)
-    if (!focusedChild) {
+    const focusedChild = focusedOption.current
+    if (!focusedChild || !ulElement.contains(focusedChild)) {
       return
     }
 
@@ -241,16 +231,6 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
     }
   )
 
-  const flattenedSuggestions = useMemo<FlattenedSuggestion<Extra>[]>(() => {
-    return rows ?? flattenSuggestions(mentionChildren, suggestions)
-  }, [rows, mentionChildren, suggestions])
-
-  const handleListMouseDown = useEventCallback<React.MouseEventHandler<HTMLUListElement>>(
-    (event) => {
-      onMouseDown?.(event)
-    }
-  )
-
   const flushPendingLoadMore = useEventCallback(() => {
     if (isLoading === true || !pendingLoadMoreRef.current || ulElement === null) {
       return
@@ -290,15 +270,16 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
         aria-label={a11ySuggestionsListLabel}
         className={listClassNameResolved}
         data-slot="suggestions-list"
-        onMouseDown={handleListMouseDown}
+        onMouseDown={onMouseDown}
         onMouseLeave={handleListMouseLeave}
         onMouseMove={handleListMouseMove}
         onScroll={handleListScroll}
       >
-        {flattenedSuggestions.map(({ result: suggestionItem, queryInfo }, index) => {
+        {rows.map(({ result: suggestionItem, queryInfo }, index) => {
           const { childIndex, query } = queryInfo
           const renderSuggestionFromChild =
-            childRenderSuggestions[childIndex] ?? DEFAULT_MENTION_PROPS.renderSuggestion
+            mentionChildren.at(childIndex)?.props.renderSuggestion ??
+            DEFAULT_MENTION_PROPS.renderSuggestion
 
           return (
             <Suggestion<Extra>
@@ -320,6 +301,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
               renderSuggestion={renderSuggestionFromChild}
               suggestion={suggestionItem}
               focused={index === focusIndex}
+              focusedRef={index === focusIndex ? mountFocused : undefined}
               onSelect={selectSuggestion}
               onMouseEnter={handleMouseEnter}
             />
@@ -398,7 +380,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       ref={containerRef}
       style={mergedStyle}
     >
-      {flattenedSuggestions.length > 0 ? renderSuggestions() : renderStatus()}
+      {rows.length > 0 ? renderSuggestions() : renderStatus()}
       {renderLoadingIndicator()}
     </div>
   )

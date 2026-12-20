@@ -54,8 +54,10 @@ const createPlainTextSerializer = (
     return matches
   }
 
-  const insert: MentionSerializer['insert'] = ({ id }) => {
-    const text = `${trigger}${String(id)}`
+  const format: NonNullable<MentionSerializer['preview']> = ({ id }) => `${trigger}${String(id)}`
+  const insert: MentionSerializer['insert'] = (choice) => {
+    const { id } = choice
+    const text = format(choice)
     // Stored only if it reads back as one mention with the same id: `@john doe` would read
     // back as `john`, and with /a|a-b/ `@a-b` reads back as `a`.
     const readBack = findAll(text).at(0)
@@ -69,14 +71,22 @@ const createPlainTextSerializer = (
 
   // Plain text tells the input where a mention can start.
   const start = createInternalRegExp(MENTION_START, 'uy')
-  return {
+  const serializer: MentionSerializer = {
     insert,
+    preview(this: MentionSerializer | undefined, choice) {
+      // The formatter belongs to this serializer. A spread copy can
+      // reuse it only while it keeps the same writer.
+      return this === undefined || this === serializer || this.insert === insert
+        ? format(choice)
+        : choice.display
+    },
     findAll,
     canStart(value, index) {
       start.lastIndex = index
       return start.test(value)
     },
   }
+  return serializer
 }
 
 export default createPlainTextSerializer
