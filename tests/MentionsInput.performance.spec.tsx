@@ -165,35 +165,74 @@ describe('MentionsInput performance', () => {
     expect(metrics.deriveMentionValueSnapshotCalls).toBe(0)
   })
 
-  it('reports layout measurement counts for inline autocomplete interactions', async () => {
-    const overlayPositionSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
-    const inlinePositionSpy = vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+  describe('inline autocomplete layout', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
 
-    render(<ControlledMentionsInput initialValue="@a" suggestionsDisplay="inline" />)
+    const openHint = async () => {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      render(<ControlledMentionsInput initialValue="@a" suggestionsDisplay="inline" />)
+      const overlay = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition').mockClear()
+      const inline = vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition').mockClear()
+      const combobox = screen.getByRole<TextControl>('combobox')
+      focusControlAt(combobox, 2)
 
-    overlayPositionSpy.mockClear()
-    inlinePositionSpy.mockClear()
-
-    const combobox = screen.getByRole<TextControl>('combobox')
-    fireEvent.focus(combobox)
-    combobox.setSelectionRange(2, 2)
-    fireEvent.select(combobox)
-    // Drain the provider promise before accepting. Waiting on real timer polls
-    // also measures unrelated animation frames on slower runners.
-    await flushMicrotasks()
-    expect(combobox.selectionStart).toBe(2)
-    expect(screen.getByRole('status')).toHaveTextContent('Alice')
-    fireEvent.keyDown(combobox, { key: 'ArrowRight' })
-    expect(combobox).toHaveValue('Alice')
-
-    const metrics = {
-      calculateSuggestionsPositionCalls: overlayPositionSpy.mock.calls.length,
-      calculateInlineSuggestionPositionCalls: inlinePositionSpy.mock.calls.length,
+      // Layout offsets are integers, but the rendered hint keeps subpixel precision.
+      const caret = document.querySelector<HTMLSpanElement>('[data-mentions-caret]')!
+      let left = 12
+      Object.defineProperty(caret, 'offsetLeft', { get: () => left })
+      vi.spyOn(caret, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(left + 0.25, 0, 1, 16)
+      )
+      await flushMicrotasks()
+      expect(screen.getByRole('status')).toHaveTextContent('Alice')
+      const hint = document.querySelector('[data-slot="inline-suggestion"]')
+      expect(hint).toHaveStyle({ left: '12.25px' })
+      expect(inline).toHaveBeenCalledTimes(1)
+      return {
+        combobox,
+        overlay,
+        inline,
+        hint,
+        moveCaret: () => {
+          left = 30
+        },
+      }
     }
-    emitPerformanceMetric('inline-layout', metrics)
 
-    expect(metrics.calculateSuggestionsPositionCalls).toBe(0)
-    expect(metrics.calculateInlineSuggestionPositionCalls).toBeLessThanOrEqual(3)
+    const flushCaretFrames = () => {
+      // The highlighter samples first. Any resulting placement runs on the next frame.
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+    }
+
+    it('positions the hint once when the caret stays still', async () => {
+      const { combobox, overlay, inline } = await openHint()
+      flushCaretFrames()
+      fireEvent.keyDown(combobox, { key: 'ArrowRight' })
+      expect(combobox).toHaveValue('Alice')
+
+      const metrics = {
+        calculateSuggestionsPositionCalls: overlay.mock.calls.length,
+        calculateInlineSuggestionPositionCalls: inline.mock.calls.length,
+      }
+      emitPerformanceMetric('inline-layout', metrics)
+      expect(metrics.calculateSuggestionsPositionCalls).toBe(0)
+      expect(metrics.calculateInlineSuggestionPositionCalls).toBe(1)
+    })
+
+    it('repositions the hint exactly once when the caret moves after commit', async () => {
+      const { inline, hint, moveCaret } = await openHint()
+      moveCaret()
+      flushCaretFrames()
+      expect(hint).toHaveStyle({ left: '30.25px' })
+      expect(inline).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('reports layout measurement counts for overlay interactions', async () => {
