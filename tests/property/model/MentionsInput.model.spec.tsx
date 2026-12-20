@@ -170,7 +170,18 @@ class TypeCommand implements MentionsCommand {
     const { selectionStart: start, selectionEnd: end } = model
     const plain = model.value.plain
     const caret = start + this.text.length
-    typeIntoInput(real, plain.slice(0, start) + this.text + plain.slice(end), caret)
+    const typed = plain.slice(0, start) + this.text + plain.slice(end)
+    typeIntoInput(real, typed, caret)
+    // v7 reads a native change before growing it to whole mentions, and allows a no-op
+    // (docs/architecture/v7/README.md section 3, step 1): typing the selected text over
+    // itself changes nothing, even inside a mention, and leaves the caret after it.
+    if (typed === plain) {
+      setCaret(model, caret, true)
+      refreshed(model)
+      await settle(real)
+      checkInvariants(model, real, this.toString())
+      return
+    }
 
     const touches = touchesMention(model.value, start, end) || isInsideMention(model.value, start)
     const next = replaceSelection(model, this.text)
@@ -616,6 +627,20 @@ describe('MentionsInput model (jsdom)', () => {
       new InsertTextCommand('@')
     )
   )
+
+  // Found at 5000 runs: typing "B" over the selected "B" of the mention "Bob" is a no-op.
+  it('typing the selected character over itself inside a mention changes nothing', () =>
+    replay(
+      SCENARIOS[1],
+      new ExternalResetCommand([
+        { text: '@@', mention: [7, 59] },
+        { text: '@@', mention: null },
+        { text: '@@@', mention: [0, 22] },
+      ]),
+      new TypeCommand('$&@'),
+      new SelectCommand(57, 56),
+      new TypeCommand('B')
+    ))
 
   // PBT-013, -015, -016 and -021 are fixed in v7. Their counterexamples replay clean with
   // every check on; the general property now runs without their exclusions.

@@ -309,7 +309,17 @@ class KeysCommand implements BrowserCommand {
 
   async run(model: EditorModel, real: Real): Promise<void> {
     await userEvent.keyboard(this.text)
-    const next = replaceSelection(model, this.text)
+    // v7 reads a native change before growing it to whole mentions, and allows a no-op
+    // (docs/architecture/v7/README.md section 3, step 1): a first key that re-types the
+    // selected text changes nothing, even inside a mention, and leaves the caret after it.
+    const first = [...this.text][0] ?? ''
+    const { selectionStart: start, selectionEnd: end } = model
+    let typed = this.text
+    if (end - start === first.length && model.value.plain.slice(start, end) === first) {
+      model.selectionStart = end
+      typed = this.text.slice(first.length)
+    }
+    const next = replaceSelection(model, typed)
     const touches = typingTouchesMention(model)
     model.value = next.value
     setCaret(model, next.caret, !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)))

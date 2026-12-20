@@ -67,7 +67,7 @@
     "test:perf": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/MentionsInput.performance.spec.tsx tests/MentionsInputSelectors.performance.spec.ts",
     "test:mutation": "BROWSERSLIST_IGNORE_OLD_DATA=true stryker run",
     "test:property": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/property",
-    "test:property:deep": "FC_NUM_RUNS=5000 BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/property",
+    "test:property:deep": "FC_NUM_RUNS=5000 BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/property --testTimeout=60000",
     "test:bombadil": "node ./scripts/bombadil-run.mjs",
     "test:watch": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest",
     "test:coverage": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --coverage",
