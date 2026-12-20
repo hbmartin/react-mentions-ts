@@ -28,6 +28,7 @@ const HANDLED_PROPS: Array<keyof MentionsInputProps> = [
   'className',
   'classNames',
   'suggestionsDisplay',
+  'rejectedPickKey',
   'autoResize',
 ]
 

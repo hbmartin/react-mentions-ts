@@ -1109,16 +1109,18 @@ describe('MentionsInput', () => {
       singleLine = false,
       inputRef,
       children,
+      ...rest
     }: {
       initialValue: string
       onMentionsChange: (change: MentionsInputChangeEvent) => void
       singleLine?: boolean
       inputRef?: React.Ref<MentionsInputHandle>
       children: MentionsInputProps['children']
-    }) => {
+    } & Pick<MentionsInputProps, 'rejectedPickKey' | 'onKeyDown'>) => {
       const [value, setValue] = React.useState(initialValue)
       return (
         <MentionsInput
+          {...rest}
           ref={inputRef}
           singleLine={singleLine}
           value={value}
@@ -1132,7 +1134,7 @@ describe('MentionsInput', () => {
       )
     }
 
-    const pickFirstAt = async (
+    const openAt = async (
       caret: number,
       root: HTMLElement = document.body
     ): Promise<HTMLTextAreaElement> => {
@@ -1143,6 +1145,14 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(within(root).getAllByRole('option', { hidden: true }).length).toBeGreaterThan(0)
       })
+      return textarea
+    }
+
+    const pickFirstAt = async (
+      caret: number,
+      root: HTMLElement = document.body
+    ): Promise<HTMLTextAreaElement> => {
+      const textarea = await openAt(caret, root)
       fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13 })
       return textarea
     }
@@ -1176,7 +1186,10 @@ describe('MentionsInput', () => {
         expect(onMentionsChange).not.toHaveBeenCalled()
         expect(reportError).toHaveBeenCalledOnce()
         expect(reportError).toHaveBeenCalledWith(expect.any(TypeError))
-        expect(String(reportError.mock.calls[0][0])).toContain('"#news"')
+        // The kind only: the markup, id and display can hold what the person typed or chose.
+        const message = String(reportError.mock.calls[0][0])
+        expect(message).toContain('"mention"')
+        expect(message).not.toMatch(/news|ice|topic/i)
       } finally {
         vi.unstubAllGlobals()
       }
@@ -1209,6 +1222,101 @@ describe('MentionsInput', () => {
       } finally {
         vi.unstubAllGlobals()
       }
+    })
+
+    describe('rejectedPickKey', () => {
+      // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
+      const fixtures = {
+        'unreadable-pick': {
+          initialValue: '#topic @alice',
+          caret: 10,
+          children: [
+            <Mention
+              key="tag"
+              definition={{ kind: 'mention', serializer: createPlainTextSerializer('#') }}
+              trigger={/(#([^#]*))$/}
+              data={() => [{ id: 'news', display: 'News' }]}
+            />,
+            <Mention
+              key="user"
+              definition={{ kind: '@', serializer: defaultHandles }}
+              trigger="@"
+              data={plainTextData}
+            />,
+          ],
+        },
+        serializer: {
+          initialValue: 'hi @a',
+          caret: 5,
+          children: (
+            <Mention
+              definition={{
+                kind: '@',
+                serializer: createPlainTextSerializer('@', { idPattern: /a|a-b/ }),
+              }}
+              trigger="@"
+              data={() => [{ id: 'a-b', display: 'A-B' }]}
+            />
+          ),
+        },
+      }
+      const press = async (
+        reason: keyof typeof fixtures,
+        key: string,
+        rejectedPickKey?: 'consume' | 'native'
+      ) => {
+        const { initialValue, caret, children } = fixtures[reason]
+        const onKeyDown = vi.fn()
+        const onMentionsChange = vi.fn()
+        vi.stubGlobal('reportError', vi.fn())
+        try {
+          render(
+            <PickInput
+              initialValue={initialValue}
+              onMentionsChange={onMentionsChange}
+              onKeyDown={onKeyDown}
+              rejectedPickKey={rejectedPickKey}
+            >
+              {children}
+            </PickInput>
+          )
+          const textarea = await openAt(caret)
+          const native = fireEvent.keyDown(textarea, { key })
+          expect(textarea.value).toBe(initialValue)
+          expect(onMentionsChange).not.toHaveBeenCalled()
+          return { native, onKeyDown: onKeyDown.mock.calls.length }
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      }
+
+      it.each([
+        ['unreadable-pick', 'Enter'],
+        ['unreadable-pick', 'Tab'],
+        ['serializer', 'Enter'],
+        ['serializer', 'Tab'],
+      ] as const)(
+        'a rejected pick (%s) ends the %s by default, as a successful pick does',
+        async (reason, key) => {
+          expect(await press(reason, key)).toEqual({ native: false, onKeyDown: 0 })
+        }
+      )
+
+      it.each([
+        ['unreadable-pick', 'Enter'],
+        ['serializer', 'Tab'],
+      ] as const)('a rejected pick (%s) lets the %s go on with "native"', async (reason, key) => {
+        expect(await press(reason, key, 'native')).toEqual({ native: true, onKeyDown: 1 })
+      })
+
+      it('never reaches the textarea as an attribute', () => {
+        render(
+          <MentionsInput value="" rejectedPickKey="native">
+            <Mention trigger="@" data={[]} />
+          </MentionsInput>
+        )
+        expect(screen.getByRole('combobox').hasAttribute('rejectedpickkey')).toBe(false)
+      })
     })
 
     it('accepts a custom insert that puts text before the mention', async () => {
