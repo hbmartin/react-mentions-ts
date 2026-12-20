@@ -100,6 +100,7 @@ function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
     left.appendSpaceOnAdd === right.appendSpaceOnAdd &&
     left.query.regex.source === right.query.regex.source &&
     left.query.regex.flags === right.query.regex.flags &&
+    left.query.ignoreAccents === right.query.ignoreAccents &&
     left.definition?.kind === right.definition?.kind &&
     left.displayTransform === right.displayTransform &&
     left.definition?.serializer === right.definition?.serializer
@@ -232,8 +233,9 @@ function present<Extra extends Fields>(
             result,
             rule.displayTransform,
             rule.appendSpaceOnAdd === true,
-            rule.serializer.preview,
-            context.view.text
+            rule.serializer,
+            context.view.text,
+            rule.query.ignoreAccents
           )
         : null
       if (context.inline && !hint) {
@@ -416,14 +418,21 @@ export interface InlineSuggestionDetails<
 export const getInlineSuggestionRemainder = (
   displayValue: string,
   queryInfo: QueryInfo,
-  typed?: string
+  typed?: string,
+  ignoreAccents = false
 ): string => {
-  const prefix = findSubstring(displayValue, typed ?? queryInfo.query)
+  // Handles include the trigger. Labels (including transformed previews)
+  // complete only the query, as they do for ordinary markup serializers.
+  if (typed !== undefined) {
+    const full = findSubstring(displayValue, typed, ignoreAccents)
+    if (full?.start === 0) {
+      return displayValue.slice(full.end)
+    }
+  }
+  const prefix = findSubstring(displayValue, queryInfo.query, ignoreAccents)
   if (prefix?.start === 0) {
     return displayValue.slice(prefix.end)
   }
-  // An explicit preview represents the entire replacement. A suffix
-  // cannot express a replacement that would also change the prefix.
   return typed === undefined ? displayValue : ''
 }
 
@@ -432,21 +441,29 @@ export function inlineDetails<Extra extends Fields>(
   result: SuggestionDataItem<Extra>,
   transform: DisplayTransform,
   appendSpaceOnAdd: boolean,
-  preview?: Rule<Extra>['serializer']['preview'],
-  text?: string
+  serializer?: Rule<Extra>['serializer'],
+  text?: string,
+  ignoreAccents = false
 ): InlineSuggestionDetails<Extra> | null {
   const choice = getSuggestionData(result)
-  let displayValue = transform(choice.id, preview?.(choice) ?? choice.display)
+  let displayValue: string
+  let typed: string | undefined
+  try {
+    const preview = serializer?.preview?.(choice)
+    displayValue = transform(choice.id, preview ?? choice.display)
+    if (preview !== undefined) {
+      typed = text?.slice(queryInfo.querySequenceStart, queryInfo.querySequenceEnd)
+    }
+  } catch {
+    // A faulty preview invalidates one hint, never the provider's page.
+    return null
+  }
 
   if (appendSpaceOnAdd) {
     displayValue += ' '
   }
 
-  const visibleText = getInlineSuggestionRemainder(
-    displayValue,
-    queryInfo,
-    preview && text?.slice(queryInfo.querySequenceStart, queryInfo.querySequenceEnd)
-  )
+  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo, typed, ignoreAccents)
   if (!visibleText) {
     return null
   }

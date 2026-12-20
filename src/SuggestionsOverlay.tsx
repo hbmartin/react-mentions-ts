@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { cva } from 'class-variance-authority'
 import LoadingIndicator from './LoadingIndicator'
@@ -12,7 +12,7 @@ import type { FlattenedSuggestion } from './utils/flattenSuggestions'
 interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly id?: string
   readonly rows: FlattenedSuggestion<Extra>[]
-  readonly listRef?: (list: HTMLUListElement | null) => void
+  readonly onFocusedOption?: (option: HTMLLIElement | null, row: FlattenedSuggestion<Extra>) => void
   readonly a11ySuggestionsListLabel?: string
   readonly focusIndex: number
   readonly position?: 'absolute' | 'fixed'
@@ -85,7 +85,7 @@ const statusStyles = cva('px-4 py-2.5 text-left text-sm leading-relaxed', {
 function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
   rows,
-  listRef,
+  onFocusedOption,
   a11ySuggestionsListLabel,
   focusIndex,
   position,
@@ -123,9 +123,18 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   const suppressedMouseEnterPosition = useRef<MousePosition | null>(null)
   const pendingLoadMoreRef = useRef(false)
   // Custom containers can withhold either the list or its children.
-  const mountFocused = useEventCallback((option: HTMLLIElement | null) => {
-    listRef?.(option?.closest<HTMLUListElement>('ul[role="listbox"]') ?? null)
-  })
+  const focusedOption = useRef<HTMLLIElement | null>(null)
+  const focusedRow = rows[focusIndex]
+  // Capture the row that actually mounted, even if a custom container
+  // defers its children or keeps an older version of the list.
+  const mountFocused = useCallback(
+    (option: HTMLLIElement | null) => {
+      focusedOption.current = option
+      const list = option?.closest('[role="listbox"]')
+      onFocusedOption?.(list && list.id === id ? option : null, focusedRow)
+    },
+    [focusedRow, id, onFocusedOption]
+  )
 
   useEffect(() => {
     if (!isOpened) {
@@ -149,8 +158,8 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       return
     }
 
-    const focusedChild = ulElement.children.item(focusIndex)
-    if (!focusedChild) {
+    const focusedChild = focusedOption.current
+    if (!focusedChild || !ulElement.contains(focusedChild)) {
       return
     }
 
@@ -292,7 +301,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
               renderSuggestion={renderSuggestionFromChild}
               suggestion={suggestionItem}
               focused={index === focusIndex}
-              focusedRef={mountFocused}
+              focusedRef={index === focusIndex ? mountFocused : undefined}
               onSelect={selectSuggestion}
               onMouseEnter={handleMouseEnter}
             />

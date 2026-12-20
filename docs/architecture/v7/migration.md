@@ -53,6 +53,8 @@ Both providers answer `@`. A team pick writes the team template. The shared defi
 
 An optional pure `preview({ id, display })` returns the display a serializer would read back before applying `displayTransform`. Supply it if an inline pick writes different text from the provider label. The built-in plain-text serializer shares the handle formatter between preview and insertion. For a result labeled Alice Liddell with ID `alice`, typing `@ali` offers `ce`. A complete handle has no remaining suffix.
 
+A preview can return a full handle or a label without its trigger. The hint first matches the typed sequence, then the query alone for labels. Both comparisons use the same locale and accent settings as static search. A preview that throws suppresses only that row. If you spread the plain-text serializer and override `insert`, its inherited preview falls back to the provider label. Supply a matching `preview` when the new writer displays something else. The editor only calls `insert` on acceptance.
+
 The serializer keeps `findAll` and may declare `canStart(value, storedOffset)`. The latter is a cheap eligibility check, especially useful for plain-text names. Replace the implicit template metadata and serializer ID with the explicit definition and insertion contract. In this example the writer adds a leading space, and the display determines the decoded ID.
 
 ```ts

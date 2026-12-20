@@ -195,8 +195,11 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
 
   // A custom container may defer or omit the supplied list.
-  const [list, setList] = useState<HTMLUListElement | null>(null)
-  const handleKeyDown = useSuggestionKeys(props, suggestionsQuery, editing, list)
+  const { handleKeyDown, onFocusedOption, hasOption } = useSuggestionKeys(
+    props,
+    suggestionsQuery,
+    editing
+  )
 
   useImperativeHandle(
     ref,
@@ -216,10 +219,11 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       inlineSuggestion: isInlineAutocomplete ? suggestionsQuery.inlineSuggestionDetails : null,
       isSuggestionsOpened:
         suggestionsQuery.isOpened &&
-        (isInlineAutocomplete || suggestionsQuery.visible.length === 0 || list !== null),
+        (isInlineAutocomplete || suggestionsQuery.visible.length === 0 || hasOption),
       suggestionsOverlayId: caretLayout.suggestionsOverlayId,
       inlineAutocompleteLiveRegionId: caretLayout.inlineAutocompleteLiveRegionId,
-      focusIndex: list && suggestionsQuery.visible.length > 0 ? suggestionsQuery.focusIndex : -1,
+      focusIndex:
+        hasOption && suggestionsQuery.visible.length > 0 ? suggestionsQuery.focusIndex : -1,
       onScroll: caretLayout.handleInputScroll,
       onChange: editing.handleChange,
       onSelect: editing.handleSelect,
@@ -284,7 +288,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         scrollFocusedIntoView={state.scrollFocusedIntoView}
         containerRef={caretLayout.setSuggestionsElement}
         rows={suggestionsQuery.visible}
-        listRef={setList}
+        onFocusedOption={onFocusedOption}
         customSuggestionsContainer={props.customSuggestionsContainer}
         onSelect={editing.addMention}
         onMouseDown={editing.handleSuggestionsMouseDown}

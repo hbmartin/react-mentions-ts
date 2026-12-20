@@ -155,8 +155,11 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       requestHighlighterScrollSync: caretLayout.requestHighlighterScrollSync,
     })
 
-    const [list, setList] = React.useState<HTMLUListElement | null>(null)
-    const handleKeyDown = useSuggestionKeys(props, suggestionsQuery, editing, list)
+    const { handleKeyDown, onFocusedOption, hasOption } = useSuggestionKeys(
+      props,
+      suggestionsQuery,
+      editing
+    )
     const selectFocused = () => {
       const row = suggestionsQuery.getFocusedSuggestionEntry()
       if (row) editing.addMention(row.result, row.queryInfo)
@@ -263,7 +266,10 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
         <textarea
           aria-label="test harness input"
           aria-controls="test-harness-suggestions"
-          aria-expanded="false"
+          aria-expanded={hasOption}
+          aria-activedescendant={
+            hasOption ? `test-option-${suggestionsQuery.focusIndex}` : undefined
+          }
           ref={caretLayout.setInputRef}
           role="combobox"
           value={currentSnapshot.plainText}
@@ -273,10 +279,20 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           onCompositionStart={editing.handleCompositionStart}
           onSelect={editing.handleSelect}
         />
-        <div id="test-harness-suggestions" ref={caretLayout.setSuggestionsElement}>
-          <ul ref={setList}>
-            {suggestionsQuery.visible.map(({ result }, index) => (
-              <li key={result.id} aria-selected={index === suggestionsQuery.focusIndex} />
+        <div ref={caretLayout.setSuggestionsElement}>
+          <ul id="test-harness-suggestions" role="listbox">
+            {suggestionsQuery.visible.map((row, index) => (
+              <li
+                key={row.result.id}
+                id={`test-option-${index}`}
+                role="option"
+                ref={
+                  index === suggestionsQuery.focusIndex
+                    ? (node) => onFocusedOption(node, row)
+                    : undefined
+                }
+                aria-selected={index === suggestionsQuery.focusIndex}
+              />
             ))}
           </ul>
         </div>

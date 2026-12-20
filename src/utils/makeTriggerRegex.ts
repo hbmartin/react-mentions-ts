@@ -6,6 +6,11 @@ interface TriggerOptions {
   ignoreAccents?: boolean
 }
 
+// A helper may need Unicode mode for a trigger even when accent folding
+// is off. Preserve the historical /u convention for caller-written regexes.
+const accentPolicies = new WeakMap<RegExp, boolean>()
+export const ignoresAccents = (trigger: RegExp) => accentPolicies.get(trigger) ?? trigger.unicode
+
 export const makeTriggerRegex = (
   trigger: string | RegExp = '@',
   options: TriggerOptions = {}
@@ -27,8 +32,10 @@ export const makeTriggerRegex = (
       break
     }
   }
-  return createInternalRegExp(
+  const regex = createInternalRegExp(
     `(?:^|\\s)(${escapedTriggerChar}([^${allowSpacesInQuery ? '' : '\\s'}${triggerClassChars}]*))$`,
     unicode ? 'u' : ''
   )
+  accentPolicies.set(regex, ignoreAccents === true)
+  return regex
 }

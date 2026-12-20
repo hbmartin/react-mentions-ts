@@ -15,8 +15,8 @@ export function findSubstring(
   indexOf: IndexOf = (text, query) => text.indexOf(query)
 ) {
   function fold(value: string) {
-    const text = ignoreAccents ? value.normalize('NFD').replaceAll(/\p{M}/gu, '') : value
-    return caseInsensitive ? text.toLowerCase() : text
+    const text = caseInsensitive ? value.toLocaleLowerCase() : value
+    return ignoreAccents ? text.normalize('NFD').replaceAll(/\p{M}/gu, '') : text
   }
   const text = fold(haystack)
   const query = fold(needle)
@@ -31,8 +31,10 @@ export function findSubstring(
   let start = 0
   let end = 0
   let offset = 0
-  for (const character of haystack) {
-    const width = fold(character).length
+  // Locale-sensitive casing may contract a base and its marks together
+  // (e.g. Turkish I + combining dot). Measure them together as well.
+  for (const [cluster] of haystack.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    const width = fold(cluster).length
     // Removed combining marks belong to the preceding matched base.
     if (offset >= limit && width > 0) {
       break
@@ -40,7 +42,7 @@ export function findSubstring(
     if (offset <= index) {
       start = end
     }
-    end += character.length
+    end += cluster.length
     offset += width
   }
   return { start, end }
