@@ -1,0 +1,333 @@
+// Review traces from bce95d3. Each temporary expected failure names its owning stage.
+import { createRef } from 'react'
+import { userEvent } from 'vitest/browser'
+import {
+  Mention,
+  MentionsInput,
+  createPlainTextSerializer,
+  createMarkupSerializer,
+  type MentionsInputHandle,
+  type MentionsInputChangeEvent,
+} from '../../src'
+import { renderBrowser } from './render'
+
+const people = [
+  { id: '1', display: 'Ada' },
+  { id: '2', display: 'Abe' },
+]
+async function paint(count = 4) {
+  for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
+}
+async function place(at: number) {
+  const input = document.querySelector('textarea')!
+  input.focus()
+  input.setSelectionRange(at, at)
+  input.ownerDocument.dispatchEvent(new Event('selectionchange'))
+  await paint()
+  return input
+}
+
+// Stage 6
+it.fails('composes two synchronous insertText calls in one uncontrolled editor', async () => {
+  const ref = createRef<MentionsInputHandle>()
+  const events: string[][] = []
+  await renderBrowser(
+    <>
+      <MentionsInput
+        ref={ref}
+        defaultValue="X"
+        onMentionsChange={(e) => events.push([e.previousValue, e.value])}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+      <button
+        onClick={() => {
+          ref.current!.insertText('a')
+          ref.current!.insertText('b')
+        }}
+      >
+        Run
+      </button>
+    </>
+  )
+  const input = await place(1)
+  document.querySelector('button')!.click()
+  await paint()
+  expect({ value: input.value, events }).toEqual({
+    value: 'Xab',
+    events: [
+      ['X', 'Xa'],
+      ['Xa', 'Xab'],
+    ],
+  })
+})
+
+// Stage 6
+it.fails('preserves an atomic mention when typing at its visible left edge across a folded CRLF', async () => {
+  const definition = {
+    kind: 'person',
+    serializer: createMarkupSerializer('@[__display__](__id__)'),
+    displayTransform: () => '\nAda',
+  }
+  const events: MentionsInputChangeEvent[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue={'x\r@[Ada](1)!'} onMentionsChange={(e) => events.push(e)}>
+      <Mention definition={definition} data={people} />
+    </MentionsInput>
+  )
+  const input = await place(2)
+  expect(input.value).toBe('x\nAda!')
+  await userEvent.keyboard('T')
+  await paint()
+  expect(events).toHaveLength(1)
+  expect({ stored: events[0].value, removed: events[0].removedAtomic.map((a) => a.id) }).toEqual({
+    stored: expect.stringContaining('@[Ada](1)'),
+    removed: [],
+  })
+})
+
+// Stage 7
+it.fails('allows Tab out after accepting the exact plain-text name', async () => {
+  const definition = { kind: 'handle', serializer: createPlainTextSerializer('@') }
+  const changes: string[] = []
+  await renderBrowser(
+    <>
+      <MentionsInput defaultValue="@Ada" onMentionsChange={(e) => changes.push(e.value)}>
+        <Mention definition={definition} data={[{ id: 'Ada', display: 'Ada' }]} />
+      </MentionsInput>
+      <button>Next</button>
+    </>
+  )
+  const input = await place(4)
+  expect(input.getAttribute('aria-expanded')).toBe('true')
+  for (let i = 0; i < 2; i++) {
+    await userEvent.keyboard('{Tab}')
+    await paint()
+  }
+  expect({
+    focused: document.activeElement === input,
+    open: input.getAttribute('aria-expanded'),
+    changes,
+  }).toEqual({ focused: false, open: 'false', changes: [] })
+})
+
+// Stage 7
+it.fails('suspends queries during a paste between compositionstart and compositionend', async () => {
+  const calls: string[] = []
+  await renderBrowser(
+    <MentionsInput>
+      <Mention
+        data={(q) => {
+          calls.push(q)
+          return people
+        }}
+      />
+    </MentionsInput>
+  )
+  const input = await place(0)
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  await paint()
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', '@a')
+  input.dispatchEvent(
+    new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
+  )
+  await paint()
+  expect({ value: input.value, calls, open: input.getAttribute('aria-expanded') }).toEqual({
+    value: '@a',
+    calls: [],
+    open: 'false',
+  })
+})
+
+// Stage 6
+it.fails('observes only the actual focused caret after external replacements', async () => {
+  const calls: string[] = []
+  const data = (q: string) => {
+    calls.push(q)
+    return people
+  }
+  const field = (value: string) => (
+    <MentionsInput value={value}>
+      <Mention data={data} />
+    </MentionsInput>
+  )
+  const { rerender } = await renderBrowser(field('@a'))
+  const input = await place(2)
+  await rerender(field('@bob'))
+  await paint()
+  expect(input.selectionStart).toBe(4)
+  await rerender(field('prefix @ab'))
+  await paint()
+  expect(input.selectionStart).toBe(10)
+  expect({ calls, open: input.getAttribute('aria-expanded') }).toEqual({
+    calls: ['a', 'bob', 'ab'],
+    open: 'true',
+  })
+})
+
+// Stage 7
+it.fails('never points aria-controls at a missing element in a status-only overlay', async () => {
+  await renderBrowser(
+    <MentionsInput defaultValue="@zz">
+      <Mention data={[]} />
+    </MentionsInput>
+  )
+  const input = await place(3)
+  const id = input.getAttribute('aria-controls')
+  expect(id === null || document.getElementById(id) !== null).toBe(true)
+})
+
+// Stage 7
+it.fails('keeps focus on the fallback item if a missing item later returns', async () => {
+  const data = (q: string) => (q === 'ab' ? people.slice(0, 1) : people)
+  await renderBrowser(
+    <MentionsInput defaultValue="@a">
+      <Mention data={data} />
+    </MentionsInput>
+  )
+  const input = await place(2)
+  const focused = () =>
+    document.getElementById(input.getAttribute('aria-activedescendant')!)?.textContent
+  const trace = []
+  for (const key of ['{ArrowDown}', 'b', 'c']) {
+    await userEvent.keyboard(key)
+    await paint()
+    trace.push(focused())
+  }
+  expect(trace).toEqual(['Abe', 'Ada', 'Ada'])
+})
+
+// Stage 7
+it.fails('does not treat an old pointer gesture as a fresh pick after a query changes', async () => {
+  const ref = createRef<MentionsInputHandle>()
+  const changes: string[] = []
+  const data = (q: string) => (q === 'a' ? people : new Promise<typeof people>(() => {}))
+  await renderBrowser(
+    <MentionsInput ref={ref} defaultValue="@a" onMentionsChange={(e) => changes.push(e.value)}>
+      <Mention data={data} />
+    </MentionsInput>
+  )
+  await place(2)
+  const row = document.querySelector<HTMLElement>('[role=option]')!
+  row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+  ref.current!.insertText('b')
+  await paint()
+  row.click()
+  await paint()
+  expect(changes).toEqual(['@ab'])
+})
+
+const css =
+  '[data-slot=highlighter],[data-slot=input] {font:16px/24px monospace; padding:0; border:none; height:72px; width:300px; box-sizing:border-box;}'
+// Stage 8
+it.fails('PBT-020 positions the overlay at the new caret from the first frame', async () => {
+  await renderBrowser(
+    <>
+      <style>{css}</style>
+      <MentionsInput>
+        <Mention data={[{ id: 'a', display: 'Alice' }]} />
+      </MentionsInput>
+    </>
+  )
+  const input = await place(0)
+  await userEvent.keyboard('ab{Enter}cd @Al{Escape}{Enter}f xyz')
+  await paint()
+  const trace: number[] = []
+  const sample = (n: number) => {
+    const rect = document.querySelector('[data-slot=suggestions]')?.getBoundingClientRect()
+    if (rect) trace.push(Math.round(rect.top - input.getBoundingClientRect().top))
+    if (n > 0 && trace.length < 5) requestAnimationFrame(() => sample(n - 1))
+  }
+  input.addEventListener('keydown', () => sample(30), { once: true })
+  await userEvent.keyboard('{ArrowUp}')
+  await paint(12)
+  expect(input.selectionStart).toBe(8)
+  expect(trace.length).toBeGreaterThan(1)
+  expect(trace).toEqual(trace.map(() => trace.at(-1)))
+})
+
+it('PBT-023 keeps scroll aligned after deleting the final character of the last line', async () => {
+  await renderBrowser(
+    <>
+      <style>{css}</style>
+      <MentionsInput>
+        <Mention data={people} />
+      </MentionsInput>
+    </>
+  )
+  const input = await place(0)
+  await userEvent.keyboard('abc{Enter}def{Enter}ghi{Enter}jkl{Enter}x{Home}')
+  await paint()
+  expect(input.scrollTop).toBeGreaterThan(0)
+  await userEvent.keyboard('{Delete}')
+  await paint()
+  expect(document.querySelector('[data-slot=highlighter]')?.scrollTop).toBe(input.scrollTop)
+})
+
+// Stage 6
+it.fails('keeps a serializer eligibility failure from aborting delivery of a valid edit', async () => {
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const definition = {
+    kind: 'person',
+    serializer: {
+      findAll: serializer.findAll,
+      insert: serializer.insert,
+      canStart: () => {
+        throw new Error('eligibility failed')
+      },
+    },
+  }
+  const ref = createRef<MentionsInputHandle>()
+  const events: string[] = []
+  await renderBrowser(
+    <MentionsInput ref={ref} onMentionsChange={(e) => events.push(e.value)}>
+      <Mention definition={definition} data={people} />
+    </MentionsInput>
+  )
+  const input = await place(0)
+  let thrown: string | undefined
+  try {
+    ref.current!.insertText('@a')
+  } catch (error) {
+    thrown = String(error)
+  }
+  await paint()
+  expect({ value: input.value, events, thrown }).toEqual({
+    value: '@a',
+    events: ['@a'],
+    thrown: undefined,
+  })
+})
+
+it('review 15 preserves focus across an overlay to inline change and Escape advances from the visible hint', async () => {
+  const data = [
+    { id: 'a1', display: 'a' },
+    { id: 'ada', display: 'Ada' },
+    { id: 'a2', display: 'a' },
+    { id: 'amy', display: 'Amy' },
+  ]
+  const field = (inline: boolean) => (
+    <MentionsInput
+      value="@a"
+      suggestionsDisplay={inline ? 'inline' : 'overlay'}
+      onMentionsChange={() => {}}
+    >
+      <Mention data={data} />
+    </MentionsInput>
+  )
+  const { rerender } = await renderBrowser(field(false))
+  await place(2)
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+  await paint()
+  await rerender(field(true))
+  await paint()
+  const hint = () => document.querySelector('[data-slot=inline-suggestion-suffix]')?.textContent
+  const trace = [hint()]
+  for (let count = 0; count < 2; count++) {
+    await userEvent.keyboard('{Escape}')
+    await paint()
+    trace.push(hint())
+  }
+  expect(trace).toEqual(['my', 'da', 'my'])
+})
