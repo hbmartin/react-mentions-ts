@@ -118,7 +118,7 @@ export const KNOWN_BUGS = {
     'PBT-024',
     'after a case fold that changes length (İ), getSubstringIndex reports a needle that starts with a combining mark at the base character before it'
   ),
-  sameTextInsertKeepsSelection: bug(
+  sameTextInsertKeepsSelection: fixed(
     'PBT-025',
     'a paste or insertText whose text equals the selected text leaves the range selected, where 6.0 and a native paste put the caret after the inserted text'
   ),

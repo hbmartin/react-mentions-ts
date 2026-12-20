@@ -13,12 +13,11 @@ import {
 import { buildValueModel, createMentionSegment } from '../arbitraries/value'
 import type { Segment } from '../arbitraries/value'
 import { propertyTimeout, scaledRuns } from '../fcConfig'
-import { KNOWN_BUGS, knownBug } from '../knownBugs'
+import { KNOWN_BUGS } from '../knownBugs'
 import {
   Harness,
   checkInvariants,
   relaxFor,
-  sameTextKeepsSelection,
   showStats,
   stepCounts,
   whileReplaying,
@@ -324,9 +323,8 @@ class PasteCommand implements MentionsCommand {
       this.text === null
         ? replaceSelection(model, model.clipboard ?? [])
         : replaceSelectionWithText(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, !keepsSelection)
+    setCaret(model, next.caret, true)
     model.suggestionsCheck = afterUnrefreshedEdit(model)
     await settle(real)
     checkInvariants(model, real, this.toString())
@@ -384,9 +382,8 @@ class InsertTextCommand implements MentionsCommand {
       real.handle.current?.insertText(this.text)
     })
     const next = replaceSelectionWithText(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, !keepsSelection)
+    setCaret(model, next.caret, true)
     refreshed(model)
     await settle(real)
     checkInvariants(model, real, this.toString())
@@ -604,18 +601,17 @@ describe('MentionsInput model (jsdom)', () => {
     })
   })
 
-  knownBug(KNOWN_BUGS.sameTextInsertKeepsSelection, 'pasting "@" over a selected "@"', () =>
-    replay(SCENARIOS[0], new TypeCommand('x@y'), new SelectCommand(1, 2), new PasteCommand('@'))
-  )
+  // PBT-025, fixed: a paste or insertText of the selected text puts the caret after it.
+  it('pasting "@" over a selected "@" puts the caret after it', () =>
+    replay(SCENARIOS[0], new TypeCommand('x@y'), new SelectCommand(1, 2), new PasteCommand('@')))
 
-  knownBug(KNOWN_BUGS.sameTextInsertKeepsSelection, 'insertText("@") over a selected "@"', () =>
+  it('insertText("@") over a selected "@" puts the caret after it', () =>
     replay(
       SCENARIOS[0],
       new TypeCommand('x@y'),
       new SelectCommand(1, 2),
       new InsertTextCommand('@')
-    )
-  )
+    ))
 
   // PBT-013, -015, -016 and -021 are fixed in v7. Their counterexamples replay clean with
   // every check on; the general property now runs without their exclusions.

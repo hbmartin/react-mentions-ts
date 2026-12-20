@@ -7,12 +7,7 @@ import type { MentionsInputClassNames, MentionsInputHandle } from '../../src/typ
 import { deletionLosesCaret, isInsideMention, touchesMention } from '../property/arbitraries/edits'
 import { BROWSER_NUM_RUNS } from '../property/fcConfig'
 import { KNOWN_BUGS } from '../property/knownBugs'
-import {
-  Harness,
-  checkInvariants,
-  relaxFor,
-  sameTextKeepsSelection,
-} from '../property/model/harness'
+import { Harness, checkInvariants, relaxFor } from '../property/model/harness'
 import type { HarnessControls, Recorder, View } from '../property/model/harness'
 import {
   afterUnrefreshedEdit,
@@ -620,9 +615,8 @@ class InsertTextCommand implements BrowserCommand {
   async run(model: EditorModel, real: Real): Promise<void> {
     real.handle.current?.insertText(this.text)
     const next = replaceSelection(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, !keepsSelection)
+    setCaret(model, next.caret, true)
     refreshed(model)
     real.anchor = null
     await settle()
@@ -677,13 +671,8 @@ class PasteCommand implements BrowserCommand {
     )
     const touches = typingTouchesMention(model)
     const next = replaceSelectionWithText(model, this.text)
-    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(
-      model,
-      next.caret,
-      !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)) && !keepsSelection
-    )
+    setCaret(model, next.caret, !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)))
     model.suggestionsCheck = relaxFor(KNOWN_BUGS.staleSuggestionsAfterPaste)
       ? 'unchecked'
       : afterUnrefreshedEdit(model)

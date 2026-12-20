@@ -155,6 +155,26 @@ it('PBT-021 leaves the caret at the start of an atom deleted before trailing tex
   expect({ text: input.value, caret: input.selectionStart }).toEqual({ text: 'ab xyz', caret: 3 })
 })
 
+it('PBT-025 puts the caret after a paste of the selected text', async () => {
+  const edits: string[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue="x@y" onMentionsChange={(e) => edits.push(e.value)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(1, 2)
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', '@')
+  input.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+  )
+  await paint()
+  expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['x@y', 2, 2])
+  await userEvent.keyboard('z')
+  await paint()
+  expect(edits).toEqual(['x@zy'])
+})
+
 it('restores the proposed caret if the owner merely reorders the same definitions on echo', async () => {
   const ref = createRef<MentionsInputHandle>()
   function Composer() {
