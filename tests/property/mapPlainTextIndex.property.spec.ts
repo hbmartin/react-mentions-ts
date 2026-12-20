@@ -3,6 +3,7 @@ import { describe, expect } from 'vitest'
 import { parse, toPlain, toStored } from '../../src/engine/document'
 import type { Plain, Stored } from '../../src/engine/document'
 import { domainValueModel } from './arbitraries/domain'
+import { propertyTimeout } from './fcConfig'
 import type { Segment, ValueModel } from './arbitraries/value'
 
 // Contract (src/engine/document.ts; it replaces 6.0's mapPlainTextIndex): `toStored` maps an
@@ -47,6 +48,7 @@ const expectedIndex = (model: ValueModel, index: number, bias: Bias, from: 'plai
 
 const docOf = (model: ValueModel) => parse(model.value, model.configCase.config)
 
+// Each run walks every index of a value, so a 5000-run budget needs more than 5 s.
 describe('toStored and toPlain properties', () => {
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
     'toStored maps every plain-text index the way the model does',
@@ -55,7 +57,8 @@ describe('toStored and toPlain properties', () => {
       for (let index = 0; index <= model.plain.length + 1; index += 1) {
         expect(toStored(doc, index as Plain, bias)).toBe(expectedIndex(model, index, bias, 'plain'))
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -67,7 +70,8 @@ describe('toStored and toPlain properties', () => {
           expectedIndex(model, index, bias, 'stored')
         )
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -86,7 +90,8 @@ describe('toStored and toPlain properties', () => {
         expect(mapped).toBeGreaterThanOrEqual(previous)
         previous = mapped
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -101,6 +106,7 @@ describe('toStored and toPlain properties', () => {
           expect(toPlain(doc, toStored(doc, index as Plain, bias), bias)).toBe(index)
         }
       }
-    }
+    },
+    propertyTimeout(2)
   )
 })
