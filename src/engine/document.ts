@@ -195,6 +195,14 @@ function boundary(view: Projection, at: Control, late: boolean): Plain {
   // reachable. A wholly folded atom belongs before an insertion but
   // outside a selection ending here.
   if (!view.singleLine) {
+    // A zero-width occurrence between the two units of a CRLF belongs
+    // outside a range ending here. Edits consume the LF across that gap.
+    if (
+      !late &&
+      occurrences.some((item) => item.plain.start === first && item.plain.end === first)
+    ) {
+      return first
+    }
     const next = occurrences.at(lowerBound(occurrences, (item) => item.plain.end <= first))
     return next?.editing === 'atomic' &&
       next.plain.start === first &&
@@ -215,19 +223,23 @@ function boundary(view: Projection, at: Control, late: boolean): Plain {
   return point
 }
 
+export function validRange(range: RangeAt<Control>, text: string): boolean {
+  return (
+    Number.isInteger(range.start) &&
+    Number.isInteger(range.end) &&
+    range.start >= 0 &&
+    range.start <= range.end &&
+    range.end <= text.length
+  )
+}
+
 export function resolveRange(
   view: Projection,
   range: RangeAt<Control>,
   purpose: 'selection' | 'edit' | 'query'
 ): Extent | null {
   const { doc } = view
-  if (
-    !Number.isInteger(range.start) ||
-    !Number.isInteger(range.end) ||
-    range.start < 0 ||
-    range.end > view.text.length ||
-    range.start > range.end
-  ) {
+  if (!validRange(range, view.text)) {
     return null
   }
   const start = boundary(view, range.start, true)

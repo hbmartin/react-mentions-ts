@@ -59,7 +59,7 @@ describe('useMentionValueSnapshot', () => {
     const { getApi, rerender, onApi } = renderSnapshotHarness({ value: 'seed' })
 
     act(() => {
-      getApi().cacheSnapshot('', getApi().getCurrentConfig(), cachedSnapshot)
+      getApi().cacheSnapshot(cachedSnapshot)
     })
 
     rerender(
@@ -69,44 +69,23 @@ describe('useMentionValueSnapshot', () => {
     )
 
     expect(getApi().currentSnapshot).toBe(cachedSnapshot)
-    expect(getApi().getCurrentSnapshot()).toBe(cachedSnapshot)
   })
-
-  it('prepares replacement children and derives snapshots for uncached values or configs', () => {
-    const { getApi } = renderSnapshotHarness({ value: '@[Ada](1)' })
-
-    expect(getApi().getPreparedChildren()).toBe(getApi().preparedChildren)
-
-    const replacementChildren = getApi().getPreparedChildren(tagMention)
-    expect(replacementChildren).not.toBe(getApi().preparedChildren)
-    expect(replacementChildren.config[0]?.trigger).toBe('#')
-
-    const uncachedByValue = getApi().getCurrentSnapshot('@[Grace](2)')
-    expect(uncachedByValue.plainText).toBe('Grace')
-    expect(uncachedByValue.idValue).toBe('2')
-
-    const uncachedByConfig = getApi().getCurrentSnapshot('@[Ada](1)', replacementChildren.config)
-    expect(uncachedByConfig.plainText).toBe('@[Ada](1)')
-    expect(uncachedByConfig.occurrences).toEqual([])
-  })
-
-  it('returns a cached snapshot only when both requested value and config match', () => {
-    const cachedSnapshot: MentionValueSnapshot = {
-      value: '@[Grace](2)',
-      spans: [],
-      plainText: 'cached',
-      idValue: 'cached',
-      occurrences: [],
-    }
-    const { getApi } = renderSnapshotHarness({ value: '@[Ada](1)' })
-    const currentConfig = getApi().getCurrentConfig()
-    const replacementConfig = getApi().getPreparedChildren(tagMention).config
-
-    act(() => {
-      getApi().cacheSnapshot('@[Grace](2)', currentConfig, cachedSnapshot)
-    })
-
-    expect(getApi().getCurrentSnapshot('@[Grace](2)', currentConfig)).toBe(cachedSnapshot)
-    expect(getApi().getCurrentSnapshot('@[Grace](2)', replacementConfig)).not.toBe(cachedSnapshot)
+  it('binds a new value and invalidates a proposed document when its definition changes', () => {
+    const { getApi, rerender, onApi } = renderSnapshotHarness({ value: '@[Ada](1)' })
+    rerender(
+      <SnapshotHarness value="@[Grace](2)" onApi={onApi}>
+        {userMention}
+      </SnapshotHarness>
+    )
+    const proposal = getApi().currentSnapshot
+    expect(proposal).toMatchObject({ plainText: 'Grace', idValue: '2' })
+    getApi().cacheSnapshot(proposal)
+    rerender(
+      <SnapshotHarness value={proposal.value} onApi={onApi}>
+        {tagMention}
+      </SnapshotHarness>
+    )
+    expect(getApi().preparedChildren.config[0]?.trigger).toBe('#')
+    expect(getApi().currentSnapshot).toMatchObject({ plainText: proposal.value, occurrences: [] })
   })
 })

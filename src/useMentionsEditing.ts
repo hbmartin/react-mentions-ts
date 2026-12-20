@@ -7,7 +7,7 @@ import type {
   SyntheticEvent,
 } from 'react'
 import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
-import type { Projection } from './engine/document'
+import { toControl, toPlain, type Projection } from './engine/document'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import type {
@@ -20,10 +20,7 @@ import type {
 } from './types'
 import { getMentionsAndPlainText } from './utils'
 import { toControlText } from './utils/controlText'
-import {
-  buildMentionsClipboardHtml,
-  extractMentionsMarkupFromHtml,
-} from './utils/mentionsClipboard'
+import { clipboardHtml, extractMentionsMarkupFromHtml } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
@@ -37,13 +34,9 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   stateRef: React.RefObject<MentionsInputState<Extra>>
   setState: SetMentionsInputState<Extra>
   inputElementRef: React.RefObject<InputElement | null>
-  getCurrentConfig: () => ReadonlyArray<PreparedMentionChildConfig<Extra>>
+  config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
   acceptRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => EditResult<Extra>
-  cacheSnapshot: (
-    value: string,
-    config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
-    snapshot: MentionValueSnapshot<Extra>
-  ) => MentionValueSnapshot<Extra>
+  cacheSnapshot: (snapshot: MentionValueSnapshot<Extra>) => void
   updateMentionsQueries: (view: Projection, caret: number, reason: 'edit' | 'move') => void
   clearSuggestions: (extraPatch?: MentionsInputStatePatch<Extra>) => void
   requestHighlighterScrollSync: () => void
@@ -106,7 +99,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const { composition } = args
 
   const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
-    const { inputElementRef, props, projection, getCurrentConfig } = argsRef.current
+    const { inputElementRef, props, projection, config } = argsRef.current
     const input = inputElementRef.current
     if (
       !input ||
@@ -118,7 +111,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     const proposed = command ? argsRef.current.nextCommand(input) : null
     return {
       view: proposed?.view ?? projection,
-      config: getCurrentConfig(),
+      config,
       selection:
         proposed?.selection ?? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
     }
@@ -127,7 +120,6 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const commit = useEventCallback(
     (before: Frame<Extra>, result: EditResult<Extra>, nativeEvent?: Event): boolean => {
       const {
-        getCurrentConfig,
         cacheSnapshot,
         inputElementRef,
         setState,
@@ -158,8 +150,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return false
       }
       const isCurrent = argsRef.current.propose(result, input)
-      const config = getCurrentConfig()
-      cacheSnapshot(doc.value, config, doc)
+      cacheSnapshot(doc)
       if (cause.type === 'pick' || cause.type === 'insert-text') {
         inputElementRef.current?.focus()
       }
@@ -201,7 +192,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     event.clipboardData.setData('text/react-mentions', fragment.markup)
     event.clipboardData.setData(
       'text/html',
-      buildMentionsClipboardHtml(fragment.markup, before.config)
+      clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
     )
     return true
   })
@@ -225,7 +216,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         commit(before, edit(before, { type: 'cut' }), event)
         return
       }
-      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.getCurrentConfig())
+      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.config)
       commit(before, edit(before, { type: 'paste', text }), event)
     }
   )
@@ -233,16 +224,44 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const handleCopy = useEventCallback((event: ClipboardEvent) => clipboard(event, 'copy'))
   const handleCut = useEventCallback((event: ClipboardEvent) => clipboard(event, 'cut'))
 
+  // Capture the pre-mutation control, not React's last selection event.
+  // A canceled beforeinput cannot carry a range across a target or value change.
+  const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
+  const capture = useEventCallback((event: Event) => {
+    const input = argsRef.current.inputElementRef.current
+    if (input && event.target === input) {
+      const before = frame()
+      const snapshot = before && before.view.text === input.value ? { input, before, event } : null
+      captured.current = snapshot
+      // A no-op has no matching input. Keep the range through native default
+      // processing, but never lend it to a later task or a newer capture.
+      setTimeout(() => {
+        if (captured.current === snapshot) {
+          captured.current = null
+        }
+      }, 0)
+    }
+  })
+
   const handleChange = useEventCallback((event: ChangeEvent<InputElement>): void => {
+    const snapshot = captured.current
+    captured.current = null
     const before = frame()
     if (!before) {
       return
     }
     const native = event.nativeEvent as NativeInputEvent
     const input = event.target
-    const change = composition.resolveChange(native, input, input.value)
+    const change = composition.resolveChange(native, input)
+    const range =
+      snapshot?.input === input &&
+      snapshot.before.view === before.view &&
+      !snapshot.event.defaultPrevented &&
+      !change.isCompositionInput
+        ? snapshot.before.selection
+        : selection(change.selectionStartBefore, change.selectionEndBefore)
     const result = edit(
-      { ...before, selection: selection(change.selectionStartBefore, change.selectionEndBefore) },
+      { ...before, selection: range },
       {
         type: 'input',
         textAfter: input.value,
@@ -256,8 +275,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
     )
     if (change.isCompositionInput && result.type === 'changed') {
-      const { start, end } = result.selection
-      composition.updateSelection(change, start, end)
+      const start = toControl(
+        result.view,
+        toPlain(result.doc, result.splice.inserted.start, 'start')
+      )
+      composition.updateSelection(start, result.selection.end)
     }
     commit(before, result, event.nativeEvent)
     argsRef.current.props.onChange?.(event)
@@ -286,6 +308,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
       const selectionStart = input.selectionStart ?? null
       const selectionEnd = input.selectionEnd ?? null
+      const pending = captured.current?.before.selection
+      if (
+        pending &&
+        input.value === projection.text &&
+        (pending.start !== selectionStart || pending.end !== selectionEnd)
+      ) {
+        captured.current = null
+      }
       const selectionChanged =
         selectionStart !== stateRef.current.selectionStart ||
         selectionEnd !== stateRef.current.selectionEnd
@@ -329,6 +359,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const handleBlur = useEventCallback((event: ReactFocusEvent<InputElement>): void => {
+    captured.current = null
     const clickedSuggestion = suggestionsMouseDownRef.current
     suggestionsMouseDownRef.current = false
 
@@ -380,11 +411,13 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   const handleCompositionStart = useEventCallback(
     (event?: React.CompositionEvent<InputElement>) => {
+      captured.current = null
       composition.handleCompositionStart(event)
       clearSuggestions()
     }
   )
   const handleCompositionEnd = useEventCallback(() => {
+    captured.current = null
     composition.handleCompositionEnd()
     syncSelectionFromInput('select')
   })
@@ -394,6 +427,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   useMentionsDocumentEvents({
     inputElementRef: args.inputElementRef,
+    onBeforeInput: capture,
     onCopy: handleCopy,
     onCut: handleCut,
     onPaste: handlePaste,

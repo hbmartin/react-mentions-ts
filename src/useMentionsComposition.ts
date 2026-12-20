@@ -20,8 +20,6 @@ interface MentionsCompositionChange {
   selectionStartBefore: number
   selectionEndBefore: number
   selectionEndAfter: number
-  trackedSelectionEnd: number | null
-  insertedText: string
 }
 
 interface ResolveMentionsCompositionChangeArgs {
@@ -32,7 +30,6 @@ interface ResolveMentionsCompositionChangeArgs {
   stateSelectionEnd: number | null
   targetSelectionStart: number | null
   targetSelectionEnd: number | null
-  newPlainTextValue: string
 }
 
 interface UseMentionsCompositionArgs<Extra extends Record<string, unknown>> {
@@ -48,54 +45,23 @@ export const resolveMentionsCompositionChange = ({
   stateSelectionEnd,
   targetSelectionStart,
   targetSelectionEnd,
-  newPlainTextValue,
 }: ResolveMentionsCompositionChangeArgs): MentionsCompositionChange => {
   const isCompositionInput =
     wasComposing ||
     nativeEvent.isComposing === true ||
     nativeEvent.inputType === 'insertCompositionText'
-  const trackedSelectionEnd =
-    (isCompositionInput ? compositionSelection?.end : undefined) ?? stateSelectionEnd
-
-  let selectionStartBefore =
-    (isCompositionInput ? compositionSelection?.start : undefined) ?? stateSelectionStart
-  if (selectionStartBefore === null) {
-    selectionStartBefore = targetSelectionStart ?? 0
-  }
-
-  let selectionEndBefore =
-    (isCompositionInput ? compositionSelection?.end : undefined) ?? stateSelectionEnd
-  if (selectionEndBefore === null) {
-    selectionEndBefore = targetSelectionEnd ?? selectionStartBefore
-  }
-
+  const tracked = isCompositionInput ? compositionSelection : null
+  const selectionStartBefore = tracked?.start ?? stateSelectionStart ?? targetSelectionStart ?? 0
+  const selectionEndBefore =
+    tracked?.end ?? stateSelectionEnd ?? targetSelectionEnd ?? selectionStartBefore
   const selectionEndAfter = targetSelectionEnd ?? selectionEndBefore
-  const insertedText =
-    typeof nativeEvent.data === 'string'
-      ? nativeEvent.data
-      : newPlainTextValue.slice(selectionStartBefore, selectionEndAfter)
-
   return {
     isCompositionInput,
     selectionStartBefore,
     selectionEndBefore,
     selectionEndAfter,
-    trackedSelectionEnd,
-    insertedText,
   }
 }
-
-export const getNextCompositionSelection = (
-  change: MentionsCompositionChange,
-  nextSelectionStart: number,
-  nextSelectionEnd: number
-): SelectionRange => ({
-  start:
-    change.insertedText.length > 0
-      ? Math.max(0, nextSelectionStart - change.insertedText.length)
-      : change.selectionStartBefore,
-  end: nextSelectionEnd,
-})
 
 export const useMentionsComposition = <Extra extends Record<string, unknown>>({
   stateRef,
@@ -105,11 +71,7 @@ export const useMentionsComposition = <Extra extends Record<string, unknown>>({
   const compositionSelectionRef = useRef<SelectionRange | null>(null)
 
   const resolveChange = useEventCallback(
-    (
-      nativeEvent: NativeInputEvent,
-      target: InputElement,
-      newPlainTextValue: string
-    ): MentionsCompositionChange => {
+    (nativeEvent: NativeInputEvent, target: InputElement): MentionsCompositionChange => {
       const wasComposing = isComposingRef.current
       if (typeof nativeEvent.isComposing === 'boolean') {
         isComposingRef.current = nativeEvent.isComposing
@@ -123,24 +85,13 @@ export const useMentionsComposition = <Extra extends Record<string, unknown>>({
         stateSelectionEnd: stateRef.current.selectionEnd,
         targetSelectionStart: target.selectionStart,
         targetSelectionEnd: target.selectionEnd,
-        newPlainTextValue,
       })
     }
   )
 
-  const updateSelection = useEventCallback(
-    (
-      change: MentionsCompositionChange,
-      nextSelectionStart: number,
-      nextSelectionEnd: number
-    ): void => {
-      compositionSelectionRef.current = getNextCompositionSelection(
-        change,
-        nextSelectionStart,
-        nextSelectionEnd
-      )
-    }
-  )
+  const updateSelection = useEventCallback((start: number, end: number): void => {
+    compositionSelectionRef.current = { start, end }
+  })
 
   const handleCompositionStart = useEventCallback(
     (event?: ReactCompositionEvent<InputElement>): void => {
