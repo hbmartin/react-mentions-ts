@@ -44,6 +44,10 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   requestHighlighterScrollSync: () => void
 }
 
+// The rejections that come from a mention's serializer: they go to reportError.
+const reported = (reason: string): boolean =>
+  reason === 'serializer' || reason === 'unreadable-pick'
+
 const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
   markup: string,
   plainText: string,
@@ -139,7 +143,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         if (result.reason !== 'stale') {
           clearSuggestions()
         }
-        if (result.reason === 'serializer' || result.reason === 'unreadable-pick') {
+        if (reported(result.reason)) {
           ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
         }
         return false
@@ -426,8 +430,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     clearSuggestions()
   })
 
+  // `'rejected'`: the pick was made, and its serializer threw or its markup doesn't read
+  // back where it lands. `false`: nothing was picked, so the key that asked keeps its meaning.
   const addMention = useEventCallback(
-    (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): boolean => {
+    (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo): boolean | 'rejected' => {
       const before = frame()
       if (!before) {
         return false
@@ -440,7 +446,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return false
       }
       const result = argsRef.current.acceptRow(queryInfo, suggestion, before.selection.end)
-      return commit(before, result)
+      return (
+        commit(before, result) ||
+        (result.type === 'rejected' && reported(result.reason) ? 'rejected' : false)
+      )
     }
   )
 

@@ -297,8 +297,10 @@ function apply<Extra extends Record<string, unknown>>(
       return {
         type: 'rejected',
         reason: 'unreadable-pick',
+        // Only the kind: the markup, id and display can hold what the person typed or chose,
+        // and reportError hands the error to every global error handler.
         error: new TypeError(
-          `The ${JSON.stringify(origin.kind)} serializer stored ${JSON.stringify(markup)} for the id ${JSON.stringify(expectedId)}, which doesn't read back as that mention where it was inserted.`
+          `A ${JSON.stringify(origin.kind)} pick doesn't read back as that mention where it lands`
         ),
       }
     }

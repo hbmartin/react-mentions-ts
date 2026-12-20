@@ -283,6 +283,15 @@ export interface MentionsInputProps<
   classNames?: MentionsInputClassNames
   suggestionsPortalHost?: Element | Document | null
   suggestionsDisplay?: 'overlay' | 'inline'
+  /**
+   * What Enter, Tab or inline ArrowRight does when the suggestion it picks can't be stored:
+   * the mention's serializer throws, or its markup doesn't read back as that mention where it
+   * lands. The pick inserts nothing either way, and the error goes to `reportError`.
+   * `'consume'` (the default) ends the key there, as a successful pick does. `'native'` lets
+   * the key do what it would with no list open, such as add a line break or submit the form,
+   * and calls `onKeyDown`.
+   */
+  rejectedPickKey?: 'consume' | 'native'
   /** Markup value for controlled usage; omit it (optionally with `defaultValue`) for uncontrolled usage */
   value?: string
   /** Initial markup value for uncontrolled usage; ignored when `value` is provided */

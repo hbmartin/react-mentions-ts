@@ -9,7 +9,8 @@ interface PlainTextSerializerOptions {
   /**
    * What an id may contain, e.g. `/[A-Za-z0-9_]{1,25}/`. Runs in Unicode mode and must not
    * contain capturing groups or match an empty string. Defaults to a word in any script:
-   * letters, combining marks, digits and connector punctuation such as `_`.
+   * letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as
+   * `_`, and the zero-width non-joiner and joiner.
    */
   readonly idPattern?: RegExp
 }

@@ -11,7 +11,8 @@ interface MarkupSerializerOptions {
    * What an id may contain, e.g. `/[A-Za-z0-9_]{1,25}/`. Runs in Unicode mode and must not
    * contain capturing groups. Defaults to everything up to the character that follows the
    * placeholder in the markup, or, when nothing follows it, to one word in any script: letters,
-   * combining marks, digits, connector punctuation such as `_`, and the zero-width joiners.
+   * combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and
+   * the zero-width non-joiner and joiner.
    */
   readonly idPattern?: RegExp
   /** What a display may contain; same rules and default as `idPattern`. */

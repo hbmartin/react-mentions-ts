@@ -3,8 +3,8 @@ import escapeRegex, { escapeRegexClass } from './escapeRegex'
 import PLACEHOLDERS from './placeholders'
 
 // A character that continues a word in any script: letters, combining marks (so `é` written
-// as `e` + U+0301, or the vowel signs of Devanagari, stay in the word), digits, connector
-// punctuation such as `_`, and the zero-width joiners.
+// as `e` + U+0301, or the vowel signs of Devanagari, stay in the word), Unicode numbers (`7`,
+// `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner.
 export const WORD_CHARACTER_CLASS = String.raw`[\p{L}\p{M}\p{N}\p{Pc}\p{Join_Control}]`
 
 // A placeholder that ends the markup has no closing character to stop at, so it takes a

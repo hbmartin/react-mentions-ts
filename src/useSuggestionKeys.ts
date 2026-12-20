@@ -76,7 +76,8 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
       (key === KEY.TAB && !event.shiftKey) ||
       (inline && key === KEY.RIGHT)
     ) {
-      if (!editing.addMention(entry.result, entry.queryInfo)) {
+      const picked = editing.addMention(entry.result, entry.queryInfo)
+      if (picked === false || (picked === 'rejected' && props.rejectedPickKey === 'native')) {
         pass()
         return
       }
