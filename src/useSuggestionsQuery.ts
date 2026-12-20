@@ -18,20 +18,16 @@ import type {
   PreparedMentionChildConfig,
   QueryInfo,
   SuggestionDataItem,
-  SuggestionQueryStateMap,
-  SuggestionsMap,
+  SuggestionQueryState,
 } from './types'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
-import {
-  getDataProvider,
-  getInlineSuggestionsForMentionChildren,
-  getSuggestionsStatusContentForMentionChildren,
-} from './MentionsInputSelectors'
+import { getDataProvider, renderQueryStatus } from './MentionsInputSelectors'
 import getSubstringIndex from './utils/getSubstringIndex'
 import { useEventCallback } from './utils/useEventCallback'
 
 type Fields = Record<string, unknown>
 interface Args<Extra extends Fields> {
+  composing: React.RefObject<boolean>
   owner: { frame: BoundFrame; committed: React.RefObject<BoundFrame | null>; rejected: boolean }
   props: MentionsInputProps<Extra>
   setState: SetMentionsInputState<Extra>
@@ -39,73 +35,36 @@ interface Args<Extra extends Fields> {
   config: readonly PreparedMentionChildConfig<Extra>[]
 }
 
-function present<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Extra>) {
-  const { config, mentionChildren } = args
-  const suggestions: SuggestionsMap<Extra> = {}
-  const queryStates: SuggestionQueryStateMap<Extra> = {}
-  const rows: { queryInfo: QueryInfo; result: SuggestionDataItem<Extra> }[] = []
+// Status callbacks belong to the React adapter. The engine has already
+// filtered, ordered and focused the rows, including eligible inline hints.
+function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Extra>) {
+  let preferred: SuggestionQueryState<Extra> | null = null
   let isLoading = false
   if (state) {
     for (const { query, items, phase } of state.sessions.values()) {
-      const { childIndex } = query
-      const status =
-        phase.status === 'failed' ? 'error' : phase.status === 'loading' ? 'loading' : 'success'
-      queryStates[childIndex] = {
-        queryInfo: query,
-        results: items,
-        status,
-        error: 'error' in phase ? phase.error : undefined,
-      }
-      if ('request' in phase || config[childIndex].isLoading === true) {
+      if ('request' in phase || args.config[query.childIndex].isLoading === true) {
         isLoading = true
       }
-      if (items.length > 0) {
-        suggestions[childIndex] = { queryInfo: query, results: items }
-        for (const item of items) {
-          rows.push({ queryInfo: query, result: item })
+      if (!preferred && state.visible.length === 0 && items.length === 0) {
+        preferred = {
+          queryInfo: query,
+          results: items,
+          status:
+            phase.status === 'failed'
+              ? 'error'
+              : phase.status === 'loading'
+                ? 'loading'
+                : 'success',
+          error: 'error' in phase ? phase.error : undefined,
         }
       }
     }
   }
-  const hints =
-    state?.context.inline === true
-      ? getInlineSuggestionsForMentionChildren(mentionChildren, suggestions)
-      : []
-  const visible =
-    state?.context.inline === true
-      ? hints.map((hint) => ({ queryInfo: hint.queryInfo, result: hint.suggestion }))
-      : rows
-  const key = state?.focus
-  const focusIndex = key
-    ? Math.max(
-        0,
-        visible.findIndex(
-          ({ queryInfo, result }) =>
-            result.id === key.id &&
-            key.kind ===
-              (config[queryInfo.childIndex].definition?.kind ??
-                String(config[queryInfo.childIndex].trigger))
-        )
-      )
-    : 0
-  const inlineSuggestionDetails = hints.at(focusIndex) ?? null
-  const suggestionsStatusContent = getSuggestionsStatusContentForMentionChildren(
-    mentionChildren,
-    suggestions,
-    queryStates
-  )
+  const suggestionsStatusContent = renderQueryStatus(args.mentionChildren, preferred)
   const isOpened =
-    state !== null && (rows.length > 0 || isLoading || suggestionsStatusContent.statusType !== null)
-  return {
-    suggestions,
-    queryStates,
-    visible,
-    focusIndex,
-    inlineSuggestionDetails,
-    suggestionsStatusContent,
-    isLoading,
-    isOpened,
-  }
+    state !== null &&
+    (state.visible.length > 0 || isLoading || suggestionsStatusContent.statusType !== null)
+  return { isLoading, suggestionsStatusContent, isOpened }
 }
 
 export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => {
@@ -115,20 +74,22 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const { config, props, owner } = args
   const projection = owner.frame.view
   const inline = props.suggestionsDisplay === 'inline'
+  const eligible = (view: Projection, caret: number) =>
+    props.readOnly === true || props.disabled === true || args.composing.current
+      ? null
+      : contextAt(view, config, caret, inline)
   const observeFrame = (frame: BoundFrame | null) => {
     const range = frame?.selection
-    return props.readOnly !== true &&
-      props.disabled !== true &&
-      frame &&
-      range &&
-      range.start === range.end
-      ? contextAt(frame.view, config, range.start, inline)
-      : null
+    return frame && range && range.start === range.end ? eligible(frame.view, range.start) : null
   }
   const context = observeFrame(owner.frame)
   const valid =
     !owner.rejected && context && sessions && matches(context, sessions.context) ? sessions : null
-  const presentation = present(args, valid)
+  const status = renderStatus(args, valid)
+  const visible = valid?.visible ?? []
+  const focusIndex = valid?.focusIndex ?? 0
+  const focused = visible.at(focusIndex)
+  const inlineSuggestionDetails = focused?.hint ?? null
 
   const dispatch = useEventCallback((action: Action<Extra>): void => {
     const { next, effects } = transition(live.current, action)
@@ -210,9 +171,8 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
 
   const updateMentionsQueries = useEventCallback(
     (view: Projection, caret: number, reason: 'edit' | 'move') => {
-      if (props.disabled !== true && props.readOnly !== true) {
-        dispatch({ type: 'observe', context: contextAt(view, config, caret, inline), reason })
-      }
+      const next = eligible(view, caret)
+      dispatch(next ? { type: 'observe', context: next, reason } : { type: 'close' })
     }
   )
   const clearSuggestions = useEventCallback((patch?: MentionsInputStatePatch<Extra>) => {
@@ -229,45 +189,43 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     }
   })
   const focus = useEventCallback((index: number, scroll: boolean) => {
-    const row = presentation.visible.at(index)
+    const row = visible.at(index)
     if (!row || !valid || valid !== live.current) {
       return
     }
-    const rule = config[row.queryInfo.childIndex]
-    dispatch({
-      type: 'focus',
-      key: { kind: rule.definition?.kind ?? String(rule.trigger), id: row.result.id },
-    })
+    dispatch({ type: 'focus', key: { kind: row.queryInfo.kind, id: row.result.id } })
     args.setState({ scrollFocusedIntoView: scroll })
   })
   const shiftFocus = useEventCallback((delta: number) => {
-    const count = presentation.visible.length
+    const count = visible.length
     if (count > 0) {
-      focus((count + presentation.focusIndex + delta) % count, true)
+      focus((count + focusIndex + delta) % count, true)
     }
   })
   const handleSuggestionsMouseEnter = useEventCallback((index: number) => focus(index, false))
-  const getFocusedSuggestionEntry = useEventCallback(
-    () => presentation.visible.at(presentation.focusIndex) ?? null
-  )
-  const getInlineSuggestionDetails = useEventCallback(() => presentation.inlineSuggestionDetails)
+  const getFocusedSuggestionEntry = useEventCallback(() => focused ?? null)
+  const getInlineSuggestionDetails = useEventCallback(() => inlineSuggestionDetails)
   const acceptRow = useEventCallback(
     (queryInfo: QueryInfo, item: SuggestionDataItem<Extra>, caret: number): EditResult<Extra> => {
-      const hint = presentation.inlineSuggestionDetails
-      if (
-        !valid ||
-        (valid.context.inline && (hint?.suggestion !== item || hint.queryInfo !== queryInfo))
-      ) {
+      const current = eligible(projection, caret)
+      if (!current || !valid) {
         return { type: 'rejected', reason: 'stale' }
       }
-      return accept(contextAt(projection, config, caret, inline), live.current, {
+      // A hover can move focus between press and click. Validate the
+      // actual row against the latest session, including the inline hint.
+      return accept(current, live.current, {
         queryInfo,
         result: item,
       })
     }
   )
   return {
-    ...presentation,
+    ...status,
+    visible,
+    focusIndex,
+    inlineSuggestionDetails,
+    inline: context?.inline ?? inline,
+    layoutKey: valid?.sessions ?? null,
     active: valid !== null,
     acceptRow,
     updateMentionsQueries,

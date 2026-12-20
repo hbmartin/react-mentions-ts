@@ -50,7 +50,7 @@ interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
   getHasInlineSuggestion: () => boolean
-  suggestionsLayoutKey: string | null
+  suggestionsLayoutKey: object | string | null
 }
 
 const getExplicitId = (id: unknown): string | null =>

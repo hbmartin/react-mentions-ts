@@ -44,8 +44,27 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
   const displayClassNameResolved = cn(suggestionDisplayStyles, displayClassName)
   const highlightClassNameResolved = cn(suggestionHighlightStyles, highlightClassName)
 
+  // The DOM node survives same-ID refreshes. Validate the identity that
+  // received the press, even when the click sees newer React props.
+  const press = React.useRef<{ suggestion: typeof suggestion; queryInfo: QueryInfo } | null>(null)
+  const rememberPress = useEventCallback(() => {
+    press.current = { suggestion, queryInfo }
+  })
+  const rememberMousePress = useEventCallback(() => {
+    // A compatibility mousedown follows pointerdown on modern browsers.
+    if (!press.current) {
+      rememberPress()
+    }
+  })
+  const cancelPress = useEventCallback(() => {
+    press.current = null
+  })
   const handleClick = useEventCallback((): void => {
-    onSelect(suggestion, queryInfo)
+    const row = press.current
+    cancelPress()
+    if (!row || (row.queryInfo === queryInfo && row.suggestion === suggestion)) {
+      onSelect(suggestion, queryInfo)
+    }
   })
 
   const handleKeyDown = useEventCallback((event: React.KeyboardEvent<HTMLLIElement>): void => {
@@ -108,6 +127,9 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
       className={itemClassName}
       data-slot="suggestion-item"
       data-focused={isFocused ? 'true' : undefined}
+      onPointerDown={rememberPress}
+      onPointerCancel={cancelPress}
+      onMouseDown={rememberMousePress}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       onMouseEnter={handleMouseEnter}

@@ -1,4 +1,9 @@
-import { getSuggestionData } from './engine/suggestions'
+import {
+  getSuggestionData,
+  inlineDetails,
+  type InlineSuggestionDetails,
+} from './engine/suggestions'
+export { getInlineSuggestionRemainder, type InlineSuggestionDetails } from './engine/suggestions'
 import type React from 'react'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import type {
@@ -19,16 +24,6 @@ import type {
 import type { FlattenedSuggestion } from './utils/flattenSuggestions'
 import { flattenSuggestions } from './utils'
 import { collectMentionElements } from './utils/readConfigFromChildren'
-
-export interface InlineSuggestionDetails<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  hiddenPrefix: string
-  visibleText: string
-  queryInfo: QueryInfo
-  suggestion: SuggestionDataItem<Extra>
-  announcement: string
-}
 
 export interface SuggestionsStatusContent {
   statusContent: React.ReactNode
@@ -279,25 +274,6 @@ export const getFocusedSuggestionEntryForMentionChildren = <Extra extends Record
   return flattened[focusIndex] ?? flattened[0]
 }
 
-export const getInlineSuggestionRemainder = (
-  displayValue: string,
-  queryInfo: QueryInfo
-): string => {
-  const query = queryInfo.query
-  if (query.length === 0) {
-    return displayValue
-  }
-
-  const normalizedDisplay = displayValue.toLocaleLowerCase()
-  const normalizedQuery = query.toLocaleLowerCase()
-
-  if (normalizedDisplay.startsWith(normalizedQuery)) {
-    return displayValue.slice(query.length)
-  }
-
-  return displayValue
-}
-
 const toInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
   mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
   { queryInfo, result }: FlattenedSuggestion<Extra>
@@ -309,31 +285,12 @@ const toInlineSuggestionDetails = <Extra extends Record<string, unknown>>(
 
   const { appendSpaceOnAdd = DEFAULT_MENTION_PROPS.appendSpaceOnAdd } = mentionChild.props
 
-  const { id, display } = getSuggestionData(result)
-  let displayValue = (
-    mentionChild.props.definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform
-  )(id, display)
-
-  if (appendSpaceOnAdd) {
-    displayValue += ' '
-  }
-
-  const visibleText = getInlineSuggestionRemainder(displayValue, queryInfo)
-  if (!visibleText) {
-    return null
-  }
-
-  const hiddenPrefixLength = displayValue.length - visibleText.length
-  const hiddenPrefix = hiddenPrefixLength > 0 ? displayValue.slice(0, hiddenPrefixLength) : ''
-  const announcement = displayValue.trimEnd()
-
-  return {
-    hiddenPrefix,
-    visibleText,
+  return inlineDetails(
     queryInfo,
-    suggestion: result,
-    announcement: announcement.length > 0 ? announcement : displayValue,
-  }
+    result,
+    mentionChild.props.definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
+    appendSpaceOnAdd
+  )
 }
 
 /** The inline hints the suggestions show, in order: those that complete their query. */
@@ -395,7 +352,13 @@ export const getSuggestionsStatusContentForMentionChildren = <
     return { statusContent: null, statusType: null }
   }
 
-  const preferredQueryState = getPreferredQueryState(queryStates)
+  return renderQueryStatus(mentionChildren, getPreferredQueryState(queryStates))
+}
+
+export const renderQueryStatus = <Extra extends Record<string, unknown>>(
+  mentionChildren: ReadonlyArray<React.ReactElement<MentionComponentProps<Extra>>>,
+  preferredQueryState: SuggestionQueryState<Extra> | null
+): SuggestionsStatusContent => {
   if (!preferredQueryState || preferredQueryState.status === 'loading') {
     return { statusContent: null, statusType: null }
   }

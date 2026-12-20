@@ -170,3 +170,68 @@ describe('query sessions', () => {
     expect(closures).toEqual(Array.from({ length: 27 }, () => 1))
   })
 })
+
+it('replays seeded page races across provider swaps, child reorders and dismissals', () => {
+  let seed = 0x5e_ed
+  const choose = () => {
+    seed = (seed * 1_664_525 + 1_013_904_223) % 2 ** 32
+    return seed >= 0x80_00_00_00
+  }
+  for (let trace = 0; trace < 64; trace++) {
+    const order = choose() ? [user, team] : [team, user]
+    const first = transition<Fields>(null, observe('@a', order))
+    const starts = first.effects.map((effect) => effect.request)
+    const fast = choose() ? 0 : 1
+    const ready = transition(first.next, resolve(starts[fast])).next
+    const kind = starts[fast].query.kind
+    const page = transition(ready, { type: 'more', kind })
+    const stale = [starts[1 - fast], page.effects[0].request]
+    const config = choose() ? order.toReversed() : order
+    const sources = config.map((source) => ({ ...source, data: [...items] }))
+    const change = observe('@ab', sources)
+    const refresh = transition(page.next, { ...change, reason: 'external' })
+    expect(refresh.effects.filter((e) => e.type === 'cancel').map((e) => e.request)).toEqual(
+      expect.arrayContaining(stale)
+    )
+    const current = refresh.effects.filter((e) => e.type === 'start').map((e) => e.request)
+    expect(current).toHaveLength(2)
+    let state = refresh.next
+    const delivered = new Set<string>()
+    // A separate model only knows which new source succeeded, and if
+    // the user closed the menu. It never reads the reducer's phases.
+    const events = [...stale, ...current]
+    let closed = false
+    while (events.length > 0) {
+      if (choose() && choose()) {
+        state = transition(state, { type: 'close' }).next
+        closed = true
+      }
+      const request = events.splice(choose() ? 0 : events.length - 1, 1)[0]
+      const ok = choose()
+      if (ok && current.includes(request)) {
+        delivered.add(request.query.kind)
+      }
+      state = transition(
+        state,
+        ok ? resolve(request) : { type: 'failed', request, error: 'offline' }
+      ).next
+      const expected = closed
+        ? []
+        : sources.flatMap((source) => {
+            const name = source.definition!.kind
+            return delivered.has(name)
+              ? [
+                  [name, 7],
+                  [name, '7'],
+                ]
+              : []
+          })
+      expect(state?.visible.map((row) => [row.queryInfo.kind, row.result.id]) ?? []).toEqual(
+        expected
+      )
+      for (const old of stale) {
+        expect(currentRow(change.context, state, old.query, ada)).toBeNull()
+      }
+    }
+  }
+})

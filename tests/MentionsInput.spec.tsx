@@ -4,7 +4,6 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import type { Mock, MockInstance } from 'vitest'
-import * as utils from '../src/utils'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as readConfigFromChildrenModule from '../src/utils/readConfigFromChildren'
 import { makeTriggerRegex } from '../src/utils/makeTriggerRegex'
@@ -14,10 +13,8 @@ import {
   createMarkupSerializer,
   createPlainTextSerializer,
 } from '../src/index'
-import {
-  getFocusedSuggestionEntryForMentionChildren,
-  getSuggestionsLayoutKey,
-} from '../src/MentionsInputSelectors'
+import { useMentionsComposition } from '../src/useMentionsComposition'
+import { useSuggestionKeys } from '../src/useSuggestionKeys'
 import { useCaretLayout } from '../src/useCaretLayout'
 import { useMentionValueSnapshot } from '../src/useMentionValueSnapshot'
 import { useMentionsEditing } from '../src/useMentionsEditing'
@@ -105,34 +102,26 @@ const scrollSuggestionsNearBottom = (): HTMLUListElement => {
   return list
 }
 
-const INTERNAL_KEY = {
-  TAB: 'Tab',
-  RETURN: 'Enter',
-  ESC: 'Escape',
-  UP: 'ArrowUp',
-  DOWN: 'ArrowDown',
-  RIGHT: 'ArrowRight',
-} as const
-
 const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, MentionsInputProps>(
   (props, ref) => {
     const { state, stateRef, setState } = useMentionsInputState()
     const value = props.value ?? ''
-    const suggestionsDisplay = props.suggestionsDisplay ?? 'overlay'
     const { preparedChildren, currentSnapshot, getCurrentConfig, cacheSnapshot } =
       useMentionValueSnapshot(props.children, props.value)
     const config = preparedChildren.config
     const mentionChildren = preparedChildren.mentionChildren
-    const isInlineAutocomplete = suggestionsDisplay === 'inline'
     const inputElementRef = React.useRef<InputElement | null>(null)
     const owner = useOwnerBinding(currentSnapshot, false, inputElementRef, state, setState)
+    const composition = useMentionsComposition({ stateRef, inputElementRef })
     const suggestionsQuery = useSuggestionsQuery({
       props,
       owner,
+      composing: composition.isComposingRef,
       setState,
       mentionChildren,
       config,
     })
+    const isInlineAutocomplete = suggestionsQuery.inline
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const canApplyInlineSuggestion = () => suggestionsQuery.getInlineSuggestionDetails() !== null
     const caretLayout = useCaretLayout({
@@ -146,17 +135,10 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       isInlineAutocomplete,
       hasInlineSuggestion,
       getHasInlineSuggestion: () => suggestionsQuery.getInlineSuggestionDetails() !== null,
-      suggestionsLayoutKey: isInlineAutocomplete
-        ? null
-        : getSuggestionsLayoutKey({
-            suggestions: suggestionsQuery.suggestions,
-            queryStates: suggestionsQuery.queryStates,
-            isLoading: suggestionsQuery.isLoading,
-            statusType: suggestionsQuery.suggestionsStatusContent.statusType,
-            hasInlineSuggestion,
-          }),
+      suggestionsLayoutKey: suggestionsQuery.layoutKey,
     })
     const editing = useMentionsEditing({
+      composition,
       propose: owner.propose,
       nextCommand: owner.nextCommand,
       projection: owner.frame.view,
@@ -172,111 +154,16 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       requestHighlighterScrollSync: caretLayout.requestHighlighterScrollSync,
     })
 
-    const selectFocused = React.useCallback((): void => {
-      const entry = getFocusedSuggestionEntryForMentionChildren(
-        mentionChildren,
-        suggestionsQuery.suggestions,
-        suggestionsQuery.focusIndex
-      )
-      if (entry === null) {
-        return
-      }
-
-      editing.addMention(entry.result, entry.queryInfo)
-    }, [editing, mentionChildren, suggestionsQuery])
-
-    const handleKeyDown = React.useCallback(
-      (event: React.KeyboardEvent<InputElement>): void => {
-        if (suggestionsDisplay === 'inline') {
-          const inlineSuggestion = suggestionsQuery.getInlineSuggestionDetails()
-          if (inlineSuggestion === null) {
-            props.onKeyDown?.(event)
-            return
-          }
-
-          switch (event.key) {
-            case INTERNAL_KEY.ESC: {
-              if (utils.countSuggestions(suggestionsQuery.suggestions) > 0) {
-                event.preventDefault()
-                event.stopPropagation()
-                suggestionsQuery.shiftFocus(1)
-                return
-              }
-              break
-            }
-            case INTERNAL_KEY.RETURN:
-            case INTERNAL_KEY.TAB:
-            case INTERNAL_KEY.RIGHT: {
-              if (
-                (event.key === INTERNAL_KEY.TAB && event.shiftKey) ||
-                !canApplyInlineSuggestion()
-              ) {
-                break
-              }
-              event.preventDefault()
-              event.stopPropagation()
-              selectFocused()
-              return
-            }
-            default:
-          }
-
-          props.onKeyDown?.(event)
-          return
-        }
-
-        if (
-          utils.countSuggestions(suggestionsQuery.suggestions) === 0 ||
-          caretLayout.suggestionsElementRef.current === null
-        ) {
-          props.onKeyDown?.(event)
-          return
-        }
-
-        if (
-          event.key === INTERNAL_KEY.ESC ||
-          event.key === INTERNAL_KEY.DOWN ||
-          event.key === INTERNAL_KEY.UP ||
-          event.key === INTERNAL_KEY.RETURN ||
-          event.key === INTERNAL_KEY.TAB
-        ) {
-          event.preventDefault()
-          event.stopPropagation()
-        }
-
-        switch (event.key) {
-          case INTERNAL_KEY.ESC: {
-            suggestionsQuery.clearSuggestions()
-            return
-          }
-          case INTERNAL_KEY.DOWN: {
-            suggestionsQuery.shiftFocus(1)
-            return
-          }
-          case INTERNAL_KEY.UP: {
-            suggestionsQuery.shiftFocus(-1)
-            return
-          }
-          case INTERNAL_KEY.RETURN:
-          case INTERNAL_KEY.TAB: {
-            selectFocused()
-            return
-          }
-          default:
-        }
-
-        props.onKeyDown?.(event)
-      },
-      [
-        caretLayout.suggestionsElementRef,
-        props,
-        selectFocused,
-        stateRef,
-        suggestionsDisplay,
-        suggestionsQuery,
-      ]
+    const handleKeyDown = useSuggestionKeys(
+      props,
+      suggestionsQuery,
+      editing,
+      caretLayout.suggestionsElementRef
     )
-
+    const selectFocused = () => {
+      const row = suggestionsQuery.getFocusedSuggestionEntry()
+      if (row) editing.addMention(row.result, row.queryInfo)
+    }
     React.useImperativeHandle(ref, () => {
       const handle = Object.assign(
         {

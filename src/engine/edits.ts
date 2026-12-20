@@ -65,7 +65,7 @@ export type EditResult<Extra extends Record<string, unknown>> =
       restoreSelection: boolean
       queries: 'refresh' | 'close' | 'suspend'
     }
-  | { type: 'unchanged' }
+  | { type: 'unchanged'; queries?: 'close' }
   | {
       type: 'rejected'
       reason: 'invalid-range' | 'unreadable-pick' | 'serializer' | 'stale'
@@ -202,10 +202,11 @@ function apply<Extra extends Record<string, unknown>>(
     )
   const insert = guard ? `\n${text}` : text
   const value = doc.value.slice(0, start) + insert + doc.value.slice(end)
-  if (value === doc.value) {
+  const unchanged = value === doc.value
+  if (unchanged && origin.type !== 'pick') {
     return { type: 'unchanged' }
   }
-  const next = parse(value, before.config)
+  const next = unchanged ? doc : parse(value, before.config)
   const inserted = { start, end: (start + insert.length) as Stored }
   const splice = { replaced: target, inserted }
   let cause: Cause
@@ -221,6 +222,9 @@ function apply<Extra extends Record<string, unknown>>(
     )
     if (!found || mention.start < 0 || mention.end > markup.length) {
       return { type: 'rejected', reason: 'unreadable-pick' }
+    }
+    if (unchanged) {
+      return { type: 'unchanged', queries: 'close' }
     }
     cause = { type: 'pick', choice: origin.choice, mention: found }
   } else {
