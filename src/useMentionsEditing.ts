@@ -138,7 +138,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         if (result.reason !== 'stale') {
           clearSuggestions()
         }
-        if (result.reason === 'serializer') {
+        if (result.reason === 'serializer' || result.reason === 'unreadable-pick') {
           ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
         }
         return false

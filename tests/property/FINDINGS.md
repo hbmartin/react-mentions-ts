@@ -412,7 +412,7 @@ The port to master's 7.0.0 API changed no file under `src/`.
 **Concerns that are not pinned as bugs.**
 
 - **A trailing placeholder absorbs a following word.** With `#__id__`, typing `x` right after `#news` stores `#newsx`: a different mention, reported in `removedAtomic`. Deleting the space in `:alice bob` gives `:alicebob`. README documents the word rule but not this effect on editing.
-- **An unreadable pick fails silently.** `createMarkupSerializer(':__id__').insert({ id: 'a-b' })` writes markup that reads back as `a`. `accept()` rejects the pick (`unreadable-pick`), and `useMentionsEditing` only closes the list: nothing is inserted and nothing is reported. The `idPattern` JSDoc says "letters, digits and underscores", while the code also takes marks and connector punctuation.
+- **An unreadable pick fails silently.** `createMarkupSerializer(':__id__').insert({ id: 'a-b' })` writes markup that reads back as `a`. `accept()` rejects the pick (`unreadable-pick`), and `useMentionsEditing` only closes the list: nothing is inserted and nothing is reported. The `idPattern` JSDoc says "letters, digits and underscores", while the code also takes marks and connector punctuation. _Fixed after 7.0.0:_ the rejection carries a `TypeError` that names the kind, markup and id, `commit` passes it to `reportError`, and the JSDoc lists the word class.
 - **DOC-1 is still in README** (line 341).
 - **The L2 and L3 models never store a CR.** Their pastes fold to LF and their scenarios start without one; teaching their caret logic the textarea projection is left for later. L1 covers CR. The general edit properties also still leave out mentions stored as shown; only native edits of plain-text mentions have a property.
 

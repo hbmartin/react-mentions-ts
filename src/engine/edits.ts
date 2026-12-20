@@ -289,7 +289,13 @@ function apply<Extra extends Record<string, unknown>>(
         item.id === expectedId
     )
     if (!found || mention.start < 0 || mention.end > markup.length) {
-      return { type: 'rejected', reason: 'unreadable-pick' }
+      return {
+        type: 'rejected',
+        reason: 'unreadable-pick',
+        error: new TypeError(
+          `The ${JSON.stringify(origin.kind)} serializer stored ${JSON.stringify(markup)} for the id ${JSON.stringify(expectedId)}, which doesn't read back as that mention where it was inserted.`
+        ),
+      }
     }
     if (unchanged) {
       return { type: 'unchanged', queries: 'close' }
