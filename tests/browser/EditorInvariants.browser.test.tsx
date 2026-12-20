@@ -27,8 +27,7 @@ async function place(at: number) {
   return input
 }
 
-// Stage 6
-it.fails('composes two synchronous insertText calls in one uncontrolled editor', async () => {
+it('composes two synchronous insertText calls in one uncontrolled editor', async () => {
   const ref = createRef<MentionsInputHandle>()
   const events: string[][] = []
   await renderBrowser(
@@ -62,8 +61,7 @@ it.fails('composes two synchronous insertText calls in one uncontrolled editor',
   })
 })
 
-// Stage 6
-it.fails('preserves an atomic mention when typing at its visible left edge across a folded CRLF', async () => {
+it('preserves an atomic mention when typing at its visible left edge across a folded CRLF', async () => {
   const definition = {
     kind: 'person',
     serializer: createMarkupSerializer('@[__display__](__id__)'),
@@ -140,8 +138,7 @@ it.fails('suspends queries during a paste between compositionstart and compositi
   })
 })
 
-// Stage 6
-it.fails('observes only the actual focused caret after external replacements', async () => {
+it('observes only the actual focused caret after external replacements', async () => {
   const calls: string[] = []
   const data = (q: string) => {
     calls.push(q)
@@ -265,8 +262,7 @@ it('PBT-023 keeps scroll aligned after deleting the final character of the last 
   expect(document.querySelector('[data-slot=highlighter]')?.scrollTop).toBe(input.scrollTop)
 })
 
-// Stage 6
-it.fails('keeps a serializer eligibility failure from aborting delivery of a valid edit', async () => {
+it('keeps a serializer eligibility failure from aborting delivery of a valid edit', async () => {
   const serializer = createMarkupSerializer('@[__display__](__id__)')
   const definition = {
     kind: 'person',

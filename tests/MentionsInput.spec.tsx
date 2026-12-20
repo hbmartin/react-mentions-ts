@@ -1,5 +1,5 @@
 import * as documentEngine from '../src/engine/document'
-import { project } from '../src/engine/document'
+import { useOwnerBinding } from '../src/useOwnerBinding'
 import React from 'react'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
@@ -124,16 +124,16 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     const config = preparedChildren.config
     const mentionChildren = preparedChildren.mentionChildren
     const isInlineAutocomplete = suggestionsDisplay === 'inline'
+    const inputElementRef = React.useRef<InputElement | null>(null)
+    const owner = useOwnerBinding(currentSnapshot, false, inputElementRef, state, setState)
     const suggestionsQuery = useSuggestionsQuery({
       props,
-      state,
+      owner,
       setState,
       mentionChildren,
       config,
-      projection: project(currentSnapshot, false),
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
-    const inputElementRef = React.useRef<InputElement | null>(null)
     const canApplyInlineSuggestion = () => suggestionsQuery.getInlineSuggestionDetails() !== null
     const caretLayout = useCaretLayout({
       props,
@@ -157,8 +157,9 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           }),
     })
     const editing = useMentionsEditing({
-      propose: () => {},
-      projection: project(currentSnapshot, false),
+      propose: owner.propose,
+      nextCommand: owner.nextCommand,
+      projection: owner.frame.view,
       props,
       stateRef,
       setState,
@@ -6345,15 +6346,27 @@ describe('MentionsInput', () => {
     it('restores composing selections and clears suggestions for range change results.', () => {
       const ref = React.createRef<MentionsInputHandle>()
       const onMentionsChange = vi.fn()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="Hello" onMentionsChange={onMentionsChange}>
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
+      function ComposingOwner() {
+        const [value, setValue] = React.useState('Hello')
+        return (
+          <MentionsInput
+            ref={ref}
+            value={value}
+            onMentionsChange={(change) => {
+              setValue(change.value)
+              onMentionsChange(change)
+            }}
+          >
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+      }
+      const { unmount } = render(<ComposingOwner />)
 
       try {
         const instance = ref.current as unknown as any
         const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+        act(() => textarea.focus())
         const setSelectionRangeSpy = vi.spyOn(textarea, 'setSelectionRange')
 
         act(() => {

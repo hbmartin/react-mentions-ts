@@ -10,11 +10,11 @@ import {
   type Suggestions,
   type Context,
 } from './engine/suggestions'
+import type { BoundFrame } from './engine/adapter'
 import type { Projection } from './engine/document'
 import type {
   MentionComponentProps,
   MentionsInputProps,
-  MentionsInputState,
   PreparedMentionChildConfig,
   QueryInfo,
   SuggestionDataItem,
@@ -32,12 +32,10 @@ import { useEventCallback } from './utils/useEventCallback'
 
 type Fields = Record<string, unknown>
 interface Args<Extra extends Fields> {
-  rejected?: boolean
+  owner: { frame: BoundFrame; committed: React.RefObject<BoundFrame | null>; rejected: boolean }
   props: MentionsInputProps<Extra>
-  state: MentionsInputState<Extra>
   setState: SetMentionsInputState<Extra>
   mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
-  projection: Projection
   config: readonly PreparedMentionChildConfig<Extra>[]
 }
 
@@ -114,19 +112,22 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const [sessions, setSessions] = useState<Suggestions<Extra>>(null)
   const live = useRef<Suggestions<Extra>>(null)
   const pending = useRef(new Map<Request, () => void>())
-  const { config, props, projection, state } = args
+  const { config, props, owner } = args
+  const projection = owner.frame.view
   const inline = props.suggestionsDisplay === 'inline'
-  const context =
-    props.readOnly !== true &&
-    props.disabled !== true &&
-    state.selectionStart !== null &&
-    state.selectionStart === state.selectionEnd
-      ? contextAt(projection, config, state.selectionStart, inline)
+  const observeFrame = (frame: BoundFrame | null) => {
+    const range = frame?.selection
+    return props.readOnly !== true &&
+      props.disabled !== true &&
+      frame &&
+      range &&
+      range.start === range.end
+      ? contextAt(frame.view, config, range.start, inline)
       : null
+  }
+  const context = observeFrame(owner.frame)
   const valid =
-    args.rejected !== true && context && sessions && matches(context, sessions.context)
-      ? sessions
-      : null
+    !owner.rejected && context && sessions && matches(context, sessions.context) ? sessions : null
   const presentation = present(args, valid)
 
   const dispatch = useEventCallback((action: Action<Extra>): void => {
@@ -188,9 +189,10 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   })
   useLayoutEffect(() => {
     if (sessions && !valid && live.current === sessions) {
+      const actual = observeFrame(owner.committed.current)
       dispatch(
-        context && args.rejected !== true
-          ? { type: 'observe', context, reason: 'external' }
+        actual && !owner.rejected
+          ? { type: 'observe', context: actual, reason: 'external' }
           : { type: 'close' }
       )
     }

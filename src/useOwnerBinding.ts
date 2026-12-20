@@ -1,53 +1,78 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
-import type { Projection } from './engine/document'
-import { reconcile, type Pending, type Proposal } from './engine/adapter'
+import type { Document } from './engine/document'
+import { selection } from './engine/edits'
+import { reconcile, type BoundFrame, type Pending, type Proposal } from './engine/adapter'
 import type { InputElement, MentionsInputState } from './types'
 import type { SetMentionsInputState } from './MentionsInputState'
 import { useEventCallback } from './utils/useEventCallback'
 
 export function useOwnerBinding<Extra extends Record<string, unknown>>(
-  projection: Projection,
+  doc: Document,
+  singleLine: boolean,
   inputRef: RefObject<InputElement | null>,
   state: Pick<MentionsInputState<Extra>, 'selectionStart' | 'selectionEnd'>,
   setState: SetMentionsInputState<Extra>
 ) {
-  const previous = useRef<Projection | null>(null)
+  const committed = useRef<BoundFrame | null>(null)
   const pending = useRef<Pending | null>(null)
   const observed = pending.current
-  const decision = reconcile(previous.current, observed, projection)
+  const range =
+    state.selectionStart === null || state.selectionEnd === null
+      ? null
+      : selection(state.selectionStart, state.selectionEnd)
+  const { type, frame, restore } = reconcile(committed.current, observed, doc, singleLine, range)
+  // Commands in a single React batch advance the proposed frame. The owner
+  // still gets one proposal per edit and may reject the entire chain.
+  const nextCommand = useEventCallback((input: InputElement) => {
+    const last = pending.current
+    return last?.target === input && last.base === frame.view ? last.change : null
+  })
   const propose = useEventCallback((change: Proposal, target: InputElement) => {
-    pending.current = { base: projection, change, target }
+    pending.current = { base: frame.view, change, target }
+    return () => pending.current?.change === change || committed.current?.view === change.view
   })
   useLayoutEffect(() => {
-    previous.current = projection
+    committed.current = frame
     if (pending.current !== observed) {
       return
     }
     pending.current = null
     const input = inputRef.current
-    if (!input || decision === 'reuse') {
+    if (!input || type === 'reuse') {
+      return
+    }
+    const focused = input.ownerDocument.activeElement === input
+    if (
+      type === 'echo' &&
+      observed?.target === input &&
+      restore &&
+      focused &&
+      input.value === frame.view.text
+    ) {
+      input.setSelectionRange(restore.start, restore.end)
       return
     }
     if (
-      decision === 'echo' &&
+      type === 'echo' &&
       observed?.target === input &&
-      observed.change.selection.start === state.selectionStart &&
-      observed.change.selection.end === state.selectionEnd
+      frame.selection?.start === observed.change.selection.start &&
+      frame.selection.end === observed.change.selection.end
     ) {
-      const { selection, restoreSelection } = observed.change
-      if (
-        restoreSelection &&
-        input.value === projection.text &&
-        input.ownerDocument.activeElement === input
-      ) {
-        input.setSelectionRange(selection.start, selection.end)
-      }
       return
     }
-    if (input.ownerDocument.activeElement === input) {
-      setState({ selectionStart: input.selectionStart, selectionEnd: input.selectionEnd })
+    // Observe the DOM after React has installed the owner's value. Later
+    // layout effects can use this selection immediately, before a rerender.
+    const actual = focused ? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0) : null
+    committed.current = { view: frame.view, selection: actual }
+    if (
+      actual?.start !== frame.selection?.start ||
+      actual?.end !== frame.selection?.end ||
+      type === 'reject' ||
+      (!actual && range)
+    ) {
+      setState({ selectionStart: actual?.start ?? null, selectionEnd: actual?.end ?? null })
     }
   })
-  return { propose, rejected: decision === 'reject' }
+  return { frame, committed, propose, nextCommand, rejected: type === 'reject' }
 }
