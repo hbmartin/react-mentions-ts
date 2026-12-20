@@ -1,9 +1,6 @@
 import type { MentionSelection, MentionSelectionState } from './types'
 import type { Occurrence } from './engine/document'
 import { mentionFor } from './engine/adapter'
-export const getMentionSelectionKey = (childIndex: number, plainTextIndex: number): string =>
-  `${childIndex}:${plainTextIndex}`
-
 const getCollapsedMentionSelectionState = (
   cursor: number,
   mentionStart: number,
@@ -37,7 +34,7 @@ export const computeMentionSelectionDetails = (
   mentions: readonly Occurrence[],
   selectionStart: number | null,
   selectionEnd: number | null
-): { selections: MentionSelection[]; selectionMap: Record<string, MentionSelectionState> } => {
+): { selections: MentionSelection[]; selectionMap: Record<number, MentionSelectionState> } => {
   if (selectionStart === null || selectionEnd === null || mentions.length === 0) {
     return { selections: [], selectionMap: {} }
   }
@@ -46,7 +43,7 @@ export const computeMentionSelectionDetails = (
   const end = Math.max(selectionStart, selectionEnd)
   const isCollapsed = start === end
   const selections: MentionSelection[] = []
-  const selectionMap: Record<string, MentionSelectionState> = {}
+  const selectionMap: Record<number, MentionSelectionState> = {}
 
   for (const mention of mentions) {
     const mentionStart = mention.plain.start
@@ -60,7 +57,7 @@ export const computeMentionSelectionDetails = (
     }
 
     selections.push({ ...mentionFor(mention), selection: selectionState })
-    selectionMap[getMentionSelectionKey(mention.childIndex, mention.plain.start)] = selectionState
+    selectionMap[mention.stored.start] = selectionState
   }
 
   return { selections, selectionMap }

@@ -1,5 +1,18 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { Mention, MentionsInput, createMarkupSerializer } from '../src'
 import { parse, project } from '../src/engine/document'
 import { edit, selection } from '../src/engine/edits'
+
+const people = [{ id: '7', display: 'Ada' }]
+const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)') }
+const team = { kind: 'team', serializer: createMarkupSerializer('#[__display__](__id__)') }
+function select(start: number, end = start) {
+  const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+  act(() => input.focus())
+  input.setSelectionRange(start, end)
+  fireEvent(document, new Event('selectionchange'))
+  return input
+}
 
 it('rejects an out-of-bounds selection supplied with a native edit', () => {
   const view = project(parse('ab', []), false)
@@ -15,4 +28,41 @@ it('rejects an out-of-bounds selection supplied with a native edit', () => {
     }
   )
   expect(result).toMatchObject({ type: 'rejected', reason: 'invalid-range' })
+})
+
+it('reuses the document when the same definitions change presentation order', () => {
+  const reads = vi.spyOn(person.serializer, 'findAll')
+  const users = <Mention key="users" data={people} definition={person} />
+  const teams = <Mention key="teams" data={people} trigger="#" definition={team} />
+  const field = (reverse: boolean) => (
+    <MentionsInput value="@[Ada](7) #[Ops](4)">
+      {reverse ? [teams, users] : [users, teams]}
+    </MentionsInput>
+  )
+  try {
+    const { rerender } = render(field(false))
+    reads.mockClear()
+    rerender(field(true))
+    expect(reads).not.toHaveBeenCalled()
+  } finally {
+    reads.mockRestore()
+  }
+})
+
+it('distinguishes two occurrences at the same plain offset when highlighting a range', () => {
+  const definition = {
+    ...person,
+    displayTransform: (id: string | number) => (id === '0' ? '' : 'Ada'),
+  }
+  const report = vi.fn()
+  render(
+    <MentionsInput defaultValue="@[Hidden](0)@[Ada](7)" onMentionSelectionChange={report}>
+      <Mention definition={definition} data={people} />
+    </MentionsInput>
+  )
+  select(0, 3)
+  const selected = report.mock.calls.at(-1)?.[0]
+  expect(selected).toMatchObject([{ id: '7', selection: 'full' }])
+  const spans = Array.from(document.querySelectorAll('[data-slot=mention]'))
+  expect(spans.map((node) => node.getAttribute('data-mention-selection'))).toEqual([null, 'full'])
 })

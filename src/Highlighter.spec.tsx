@@ -1,9 +1,28 @@
 import React from 'react'
 import { getByText, render, waitFor } from '@testing-library/react'
-import Highlighter from './Highlighter'
+import ProjectionHighlighter from './Highlighter'
+import { prepareMentionsInputChildren } from './MentionsInputChildren'
+import { parse, project } from './engine/document'
 import { Mention, createPlainTextSerializer } from './index'
 import createMarkupSerializer from './utils/createMarkupSerializer'
 const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)')
+
+function Highlighter({
+  children,
+  value = '',
+  controlDropsLineBreaks,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof ProjectionHighlighter>,
+  'projection' | 'config' | 'mentionChildren'
+> & { children: React.ReactNode; value?: string; controlDropsLineBreaks?: boolean }) {
+  const prepared = React.useMemo(() => prepareMentionsInputChildren(children), [children])
+  const projection = React.useMemo(
+    () => project(parse(value, prepared.config), controlDropsLineBreaks ?? props.singleLine),
+    [value, prepared, controlDropsLineBreaks, props.singleLine]
+  )
+  return <ProjectionHighlighter {...props} {...prepared} projection={projection} />
+}
 
 const setFrameApi = (
   property: 'requestAnimationFrame' | 'cancelAnimationFrame',

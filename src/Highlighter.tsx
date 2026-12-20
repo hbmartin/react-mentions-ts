@@ -7,9 +7,9 @@ import {
   highlighterSubstringStructuralStyle,
 } from './structuralStyles'
 import { isNumber, cn } from './utils'
-import { parse, project, toControl } from './engine/document'
+import { toControl } from './engine/document'
 import type { Projection } from './engine/document'
-import readConfigFromChildren, { collectMentionElements } from './utils/readConfigFromChildren'
+import { kindOf } from './utils/iterateMentionsMarkup'
 import { useEventCallback } from './utils/useEventCallback'
 import type {
   CaretCoordinates,
@@ -31,22 +31,18 @@ interface HighlighterProps<Extra extends Record<string, unknown> = Record<string
   /** The selection as the control holds it, whose line breaks the highlighter draws alike. */
   readonly selectionStart: number | null
   readonly selectionEnd: number | null
-  readonly projection?: Projection
-  readonly value?: string
+  readonly projection: Projection
   readonly onCaretPositionChange: (position: CaretCoordinates) => void
   readonly containerRef?: (node: HTMLDivElement | null) => void
-  readonly children: React.ReactNode
-  readonly mentionChildren?: React.ReactElement<MentionComponentProps<Extra>>[]
-  readonly config?: MentionChildConfig<Extra>[]
+  readonly mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
+  readonly config: MentionChildConfig<Extra>[]
   /** Lays the text out on one line. */
   readonly singleLine: boolean
-  /** Whether the control drops line breaks, as an input does; by default, as `singleLine`. */
-  readonly controlDropsLineBreaks?: boolean
   readonly className?: string
   readonly substringClassName?: string
   readonly caretClassName?: string
   readonly recomputeVersion?: number
-  readonly mentionSelectionMap?: Record<string, MentionSelectionState>
+  readonly mentionSelectionMap?: Record<number, MentionSelectionState>
 }
 
 // `value` and `display` are drawn as the control holds them, from `shownIndex` in its text;
@@ -66,8 +62,7 @@ interface MentionHighlighterSegment {
   readonly index: number
   readonly shownIndex: number
   readonly display: string
-  readonly mentionChildIndex: number
-  readonly plainTextIndex: number
+  readonly kind: string
   readonly storedAsShown: boolean
 }
 
@@ -257,16 +252,12 @@ const buildHighlighterSegments = (view: Projection): HighlighterSegment[] => {
       index,
       shownIndex,
       display: shown,
-      mentionChildIndex: span.childIndex,
-      plainTextIndex: span.plain.start,
+      kind: span.kind,
       storedAsShown: span.editing === 'text',
     })
   }
   return result
 }
-
-const getSelectionKey = (segment: MentionHighlighterSegment): string =>
-  `${segment.mentionChildIndex.toString()}:${segment.plainTextIndex.toString()}`
 
 const toTextSegment = (segment: MentionHighlighterSegment): TextHighlighterSegment => ({
   type: 'text',
@@ -324,34 +315,23 @@ const findCaret = (
 function Highlighter<Extra extends Record<string, unknown> = Record<string, unknown>>({
   selectionStart,
   selectionEnd,
-  value = '',
   projection,
   onCaretPositionChange,
   containerRef,
-  children,
-  mentionChildren: mentionChildrenProp,
-  config: configProp,
+  mentionChildren,
+  config,
   singleLine,
-  controlDropsLineBreaks = singleLine,
   className,
   substringClassName,
   caretClassName,
   recomputeVersion,
   mentionSelectionMap,
 }: HighlighterProps<Extra>) {
-  const mentionChildren = useMemo(
-    () => mentionChildrenProp ?? collectMentionElements<Extra>(children),
-    [children, mentionChildrenProp]
+  const childrenByKind = useMemo(
+    () => new Map(config.map((rule, i) => [kindOf(rule), mentionChildren[i]])),
+    [config, mentionChildren]
   )
-  const config: MentionChildConfig<Extra>[] = useMemo(
-    () => configProp ?? readConfigFromChildren<Extra>(mentionChildren),
-    [configProp, mentionChildren]
-  )
-  const segments = useMemo(
-    () =>
-      buildHighlighterSegments(projection ?? project(parse(value, config), controlDropsLineBreaks)),
-    [config, controlDropsLineBreaks, value, projection]
-  )
+  const segments = useMemo(() => buildHighlighterSegments(projection), [projection])
 
   const rootClassName = cn(className)
   const substringClass = cn(substringClassName)
@@ -361,7 +341,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     segments,
     selectionStart,
     selectionEnd,
-    (segment) => selectionMap[getSelectionKey(segment)] === 'inside'
+    (segment) => selectionMap[segment.index] === 'inside'
   )
 
   const resultComponents: React.ReactNode[] = segments.map((parsedSegment, at) => {
@@ -374,9 +354,9 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
         : parsedSegment
 
     if (segment.type === 'mention') {
-      const child = mentionChildren[
-        segment.mentionChildIndex
-      ] as React.ReactElement<HighlighterMentionCloneProps>
+      const child = childrenByKind.get(
+        segment.kind
+      ) as React.ReactElement<HighlighterMentionCloneProps>
 
       return (
         <HighlighterMentionSegment
@@ -384,7 +364,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
           display={segment.display}
           id={segment.id}
           key={segment.key}
-          selectionState={selectionMap[getSelectionKey(segment)]}
+          selectionState={selectionMap[segment.index]}
         />
       )
     }
@@ -408,7 +388,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
       <HighlighterCaret
         className={caretClass}
         key="caret:trailing-mention"
-        measureKey={value}
+        measureKey={projection.doc.value}
         onCaretPositionChange={onCaretPositionChange}
         recomputeVersion={recomputeVersion}
         singleLine={singleLine}

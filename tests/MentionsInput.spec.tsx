@@ -105,7 +105,6 @@ const scrollSuggestionsNearBottom = (): HTMLUListElement => {
 const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, MentionsInputProps>(
   (props, ref) => {
     const { state, stateRef, setState } = useMentionsInputState()
-    const value = props.value ?? ''
     const { preparedChildren, currentSnapshot, cacheSnapshot } = useMentionValueSnapshot(
       props.children,
       props.value
@@ -133,8 +132,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       state,
       stateRef,
       setState,
-      value,
-      config,
       isInlineAutocomplete,
       hasInlineSuggestion,
       getHasInlineSuggestion: () => suggestionsQuery.getInlineSuggestionDetails() !== null,

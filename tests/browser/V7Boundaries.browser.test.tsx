@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -11,6 +11,7 @@ import { renderBrowser } from './render'
 
 const people = [{ id: 7, display: 'Ada' }]
 const person = { kind: 'person', serializer: createMarkupSerializer('@[__display__](__id__)') }
+const team = { kind: 'team', serializer: createMarkupSerializer('#[__display__](__id__)') }
 async function paint(count = 4) {
   for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
 }
@@ -150,4 +151,24 @@ it('PBT-021 leaves the caret at the start of an atom deleted before trailing tex
   await userEvent.keyboard('{Delete}')
   await paint()
   expect({ text: input.value, caret: input.selectionStart }).toEqual({ text: 'ab xyz', caret: 3 })
+})
+
+it('restores the proposed caret if the owner merely reorders the same definitions on echo', async () => {
+  const ref = createRef<MentionsInputHandle>()
+  function Composer() {
+    const [value, setValue] = useState('ab')
+    const users = <Mention key="person" data={people} definition={person} />
+    const teams = <Mention key="team" trigger="#" data={people} definition={team} />
+    return (
+      <MentionsInput value={value} ref={ref} onMentionsChange={(e) => setValue(e.value)}>
+        {value === 'ab' ? [users, teams] : [teams, users]}
+      </MentionsInput>
+    )
+  }
+  await renderBrowser(<Composer />)
+  const input = await select(1)
+  ref.current!.insertText('X')
+  await paint()
+  expect(input.value).toBe('aXb')
+  expect(input.selectionStart).toBe(2)
 })

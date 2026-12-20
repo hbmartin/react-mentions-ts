@@ -1,3 +1,4 @@
+import { kindOf } from './utils/iterateMentionsMarkup'
 import { useMemo, useRef, useLayoutEffect } from 'react'
 import { prepareMentionsInputChildren } from './MentionsInputChildren'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
@@ -13,19 +14,18 @@ function sameDefinitions<Extra extends Record<string, unknown>>(
   left: readonly PreparedMentionChildConfig<Extra>[],
   right: readonly PreparedMentionChildConfig<Extra>[]
 ) {
-  return (
-    left.length === right.length &&
-    left.every((rule, i) => {
-      const other = right[i]
-      return (
-        rule.displayTransform === other.displayTransform &&
-        (rule.definition
-          ? rule.definition.kind === other.definition?.kind &&
-            rule.definition.serializer === other.definition.serializer
-          : !other.definition && rule.trigger === other.trigger)
-      )
-    })
-  )
+  if (left.length !== right.length) {
+    return false
+  }
+  const definitions = new Map(right.map((rule) => [kindOf(rule), rule]))
+  return left.every((rule) => {
+    const other = definitions.get(kindOf(rule))
+    return (
+      other !== undefined &&
+      rule.displayTransform === other.displayTransform &&
+      rule.definition?.serializer === other.definition?.serializer
+    )
+  })
 }
 
 export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(

@@ -34,12 +34,25 @@ module.exports = function migrate(file, api, options = {}) {
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
     const element = path.node
-    if (attr(element, 'definition')) {
-      return
-    }
     const container = path.parent.parent.node
     const group = groups.get(container) ?? []
     groups.set(container, group)
+    const definition = attr(element, 'definition')
+    if (definition) {
+      const properties = expr(definition)?.properties
+      const field = (name) =>
+        properties?.find((property) => (property.key?.name ?? property.key?.value) === name)?.value
+      const writer = field('serializer')
+      const template =
+        writer?.type === 'CallExpression' && writer.callee.name === factory
+          ? literal(writer.arguments[0])
+          : undefined
+      const dynamic =
+        properties?.some((property) => property.computed || !property.key) ||
+        element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute')
+      group.push({ existing: true, kind: dynamic ? undefined : literal(field('kind')), template })
+      return
+    }
     const triggerNode = expr(attr(element, 'trigger'))
     const trigger = triggerNode ? literal(triggerNode) : '@'
     const markup = expr(attr(element, 'markup'))
@@ -53,24 +66,37 @@ module.exports = function migrate(file, api, options = {}) {
         !markup)
     group.push({ element, trigger, base, markup, transform, uncertain })
   })
-  for (const group of groups.values()) {
+  for (const siblings of groups.values()) {
+    const group = siblings.filter((item) => !item.existing)
+    if (group.length === 0) continue
+    const reserved = new Set(siblings.map((item) => (item.existing ? item.kind : item.trigger)))
+    const existing = new Set(siblings.filter((item) => item.existing).map((item) => item.kind))
     if (
+      existing.has(undefined) ||
       group.some(
         ({ uncertain, base }) => uncertain || (base === undefined && !options.serializerExpressions)
       )
     ) {
       api.report(
-        'Review dynamic markup, trigger or spread at line ' +
+        'Review dynamic definition, markup, trigger or spread at line ' +
           group[0].element.loc.start.line +
           ' with its siblings'
       )
       continue
     }
-    const counts = new Map()
+    if (!planWriterTemplates(siblings, group)) {
+      api.report(
+        'Review legacy writer numbering with siblings at line ' + group[0].element.loc.start.line
+      )
+      continue
+    }
     for (const item of group) {
       const { element, trigger, markup, transform, base } = item
-      const duplicate = group.filter((other) => other.trigger === trigger).length > 1
-      const shared = base !== undefined && group.filter((other) => other.base === base).length > 1
+      const duplicate =
+        existing.has(trigger) || group.filter((other) => other.trigger === trigger).length > 1
+      const shared =
+        item.template !== undefined ||
+        (base !== undefined && group.filter((other) => other.base === base).length > 1)
       if (attr(element, 'onAdd') || attr(element, 'onRemove')) {
         api.report('Move child callbacks to onMentionsChange at line ' + element.loc.start.line)
       }
@@ -84,15 +110,17 @@ module.exports = function migrate(file, api, options = {}) {
       ) {
         api.report('Review identical explicit templates at line ' + element.loc.start.line)
       }
-      const index = group.indexOf(item)
-      const kind = (trigger ?? 'mention') + (duplicate ? '-' + String(index + 1) : '')
+      let kind = trigger
+      if (duplicate || kind === undefined) {
+        let suffix = group.indexOf(item) + 1
+        do {
+          kind = (trigger ?? 'mention') + '-' + String(suffix++)
+        } while (reserved.has(kind))
+      }
+      reserved.add(kind)
       let serializer
       if (base !== undefined) {
-        const number = counts.get(base) ?? 0
-        if (!markup) {
-          counts.set(base, number + 1)
-        }
-        const template = shared && !markup ? base + '|' + String(number) : base
+        const template = item.template ?? base
         if (!constants.has(template)) {
           let suffix = constants.size + 1
           while (
@@ -153,3 +181,40 @@ module.exports = function migrate(file, api, options = {}) {
     )
 }
 module.exports.parser = 'tsx'
+
+// Plan storage before changing any sibling. v6 counted all matching
+// formats but advanced the ordinal only for automatic writers.
+function planWriterTemplates(siblings, group) {
+  const automatic = new Set(group.filter((item) => !item.markup).map((item) => item.base))
+  for (const base of automatic) {
+    let ordinal = 0
+    let shared = group.filter((item) => item.base === base).length > 1
+    let unknown = false
+    for (const item of siblings) {
+      if (item.existing || (item.markup && item.base === undefined)) {
+        if (item.template === undefined) {
+          unknown = true
+        } else if (item.template === base) {
+          shared = true
+        } else if (
+          item.template.startsWith(base + '|') &&
+          /^\d+$/u.test(item.template.slice(base.length + 1))
+        ) {
+          if (unknown || item.template !== base + '|' + String(ordinal)) return false
+          ordinal++
+          shared = true
+        }
+      } else if (item.base === base && !item.markup) {
+        if (unknown) return false
+        item.ordinal = ordinal++
+      }
+    }
+    if (unknown && !shared) return false
+    if (shared) {
+      for (const item of group) {
+        if (item.base === base && !item.markup) item.template = base + '|' + String(item.ordinal)
+      }
+    }
+  }
+  return true
+}

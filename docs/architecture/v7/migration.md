@@ -12,9 +12,11 @@ This guide describes the v7 [editing engine](README.md) on the draft branch. See
 
 Keep `defaultValue`, `name`, form reset, `inputComponent`, refs including `insertText`, render callbacks, portal hosts, custom suggestion containers, the styling slots and provider call signature. Keep `onChange` as the native React input event and `onMentionsChange` as the synchronous markup proposal.
 
+When migrating a partially converted group, keep the original sibling order. The codemod counts inline literal markup serializers with legacy numbered suffixes toward the matching automatic writers. If an unknown writer or out-of-order marker makes numbering ambiguous, it leaves the group unchanged and reports the line. Compare the templates with saved values before completing that group manually.
+
 ### 1. Share one definition between the input and saved text
 
-The shorthand above implies kind `@` and template `@[__display__](__id__)`. Each unique literal trigger can supply its own default. For custom formats, transformed labels, regex triggers or multiple children with the same trigger, pass an explicit `definition` to each affected child. Require one distinct kind per child. A kind identifies a family of mentions, independent of JSX order and provider results.
+The shorthand above implies kind `@` and template `@[__display__](__id__)`. Each unique literal trigger can supply its own default. Use an explicit `definition` for custom formats, transformed labels and regex triggers. Each child needs a distinct kind. Children may share a literal trigger, with at most one using its shorthand kind. Give the others explicit kinds and distinguishable stored formats. A kind identifies a family of mentions, independent of JSX order and provider results.
 
 ```tsx
 const person = {

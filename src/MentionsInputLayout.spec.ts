@@ -1,6 +1,5 @@
 import { parse, project } from './engine/document'
 import { selection } from './engine/edits'
-import createMarkupSerializer from './utils/createMarkupSerializer'
 import {
   applyHighlighterViewPatch,
   applyTextareaResizePatch,
@@ -18,7 +17,6 @@ import {
   sameMeasurement,
   type MeasurementKey,
 } from './MentionsInputLayout'
-import type { PreparedMentionChildConfig } from './types'
 
 describe('MentionsInputLayout', () => {
   it('invalidates queued placement when the frame, portal, content, mode or either DOM node changes', () => {
@@ -44,24 +42,11 @@ describe('MentionsInputLayout', () => {
       expect(sameMeasurement(original, { ...original, ...change })).toBe(false)
     }
   })
-  const defaultMentionQuery = {
-    regex: /(@(\w*))$/,
-    ignoreAccents: false,
-  }
-  const createMentionConfig = (
-    query: PreparedMentionChildConfig['query'] = defaultMentionQuery
-  ): PreparedMentionChildConfig => ({
-    trigger: '@',
-    data: [],
-    displayTransform: (_id, display) => display ?? '',
-    serializer: createMarkupSerializer('@[__display__](__id__)'),
-    query,
-  })
+  const view = project(parse('Hello', []), false)
   const createViewSyncCommit = (
     overrides: Partial<Parameters<typeof getViewSyncDecision>[1]> = {}
   ): Parameters<typeof getViewSyncDecision>[1] => ({
-    value: 'Hello',
-    config: [],
+    view,
     autoResize: false,
     singleLine: false,
     anchorMode: 'caret',
@@ -92,7 +77,10 @@ describe('MentionsInputLayout', () => {
     const previousCommit = createViewSyncCommit()
 
     expect(
-      getViewSyncDecision(previousCommit, createViewSyncCommit({ value: 'Hello world' }))
+      getViewSyncDecision(
+        previousCommit,
+        createViewSyncCommit({ view: project(parse('Hello world', []), false) })
+      )
     ).toEqual({
       flags: {
         resizeTextarea: true,
@@ -113,19 +101,9 @@ describe('MentionsInputLayout', () => {
     })
   })
 
-  it('treats query config changes as value-affecting view sync changes', () => {
-    const previousCommit = createViewSyncCommit({
-      config: [createMentionConfig()],
-    })
-    const currentCommit = createViewSyncCommit({
-      config: [
-        createMentionConfig({
-          regex: /(@([\p{L}\d_]*))$/u,
-          ignoreAccents: true,
-        }),
-      ],
-    })
-
+  it('remeasures when the same stored text has a new projection', () => {
+    const previousCommit = createViewSyncCommit()
+    const currentCommit = createViewSyncCommit({ view: project(view.doc, true) })
     expect(getViewSyncDecision(previousCommit, currentCommit)).toEqual({
       flags: {
         resizeTextarea: true,
