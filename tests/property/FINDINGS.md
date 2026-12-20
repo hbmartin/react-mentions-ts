@@ -69,7 +69,7 @@ A model-based failure (L2 or L3) replays only as its command list, never by seed
 | PBT-022 | Escape does nothing while the list shows only its loading status, so the results open it anyway                            | Contract review, then L2 | Fixed in 7.0.0                                        |
 | PBT-023 | After Delete empties the last line of a scrolled textarea, the highlighter sits a line above the input until the next edit | Bombadil, then L3        | Fixed in 7.0.0                                        |
 | PBT-024 | After a case fold that changes length (`İ`), a query that starts with a combining mark is reported at the base letter      | L1                       | **New in 7.0.0 port**; what is left of PBT-011        |
-| PBT-025 | Pasting or `insertText` of the same text over a selection leaves the selection in place                                    | L3, then L2              | **Regression in 7.0.0**                               |
+| PBT-025 | Pasting or `insertText` of the same text over a selection leaves the selection in place                                    | L3, then L2              | **Regression in 7.0.0**; fixed after 7.0.0            |
 | PBT-026 | On a single-line input, a hidden line break outlives every visible character, and select-all plus Delete cannot remove it  | Bombadil, then L1        | **New in 7.0.0**; follows from PBT-014's new contract |
 | PBT-027 | A line break that comes to follow a mention whose display ends with CR folds into it, so the textarea does not show it     | L1                       | **New in 7.0.0**; not a regression                    |
 
@@ -272,6 +272,7 @@ README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?
 - **Cause.** `apply()` in `src/engine/edits.ts` returns `unchanged` when the new value equals the old one. The paste handler has already called `preventDefault()`, and `commit` in `src/useMentionsEditing.ts` does not move the selection for `unchanged`.
 - **6.0.0.** `applyInsertTextToMentionsValue` always set a collapsed selection after the inserted text, so this is a regression. Minor: the value is right, only the caret is.
 - **Pins.** "pasting "@" over a selected "@"" and "insertText("@") over a selected "@"" (L2). L2 and L3 relax only a non-collapsed selection whose result equals the current value (`sameTextKeepsSelection` in `harness.tsx`).
+- **Fix (after 7.0.0).** `apply()` returns `unchanged` with the caret after the inserted text when that differs from the selection, and `commit` puts it there and reads the queries as for any other paste, with no `onMentionsChange`. The pins replay as ordinary tests, and L1, L2 and L3 check the caret after every same-text paste or `insertText` again.
 
 ### PBT-026 A hidden line break outlives the text
 

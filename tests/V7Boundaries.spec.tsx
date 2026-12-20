@@ -154,3 +154,40 @@ it('PBT-012 maps both highlight boundaries back to the decomposed display', asyn
   const highlight = items[0].highlights![0]
   expect(display.slice(highlight.start, highlight.end)).toBe('c\u0327o')
 })
+
+describe('PBT-025 a paste or insertText of the selected text', () => {
+  const setup = () => {
+    const onMentionsChange = vi.fn()
+    const ref = createRef<MentionsInputHandle>()
+    render(
+      <MentionsInput ref={ref} value="x@y" onMentionsChange={onMentionsChange}>
+        <Mention trigger="@" data={people} definition={person} />
+      </MentionsInput>
+    )
+    return { input: select(1, 2), onMentionsChange, ref }
+  }
+
+  it('puts the caret after the pasted text, as a native paste does', () => {
+    const { input, onMentionsChange } = setup()
+    const paste = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), {
+      clipboardData: { getData: (type: string) => (type === 'text/plain' ? '@' : '') },
+    })
+    fireEvent(input, paste)
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['x@y', 2, 2])
+    expect(onMentionsChange).not.toHaveBeenCalled()
+  })
+
+  it('puts the caret after the inserted text', () => {
+    const { input, onMentionsChange, ref } = setup()
+    act(() => ref.current?.insertText('@'))
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['x@y', 2, 2])
+    expect(onMentionsChange).not.toHaveBeenCalled()
+  })
+
+  it('leaves a caret that is already there, and changes nothing', () => {
+    const view = project(parse('x@y', []), false)
+    expect(
+      edit({ view, config: [], selection: selection(2) }, { type: 'insert-text', text: '' })
+    ).toEqual({ type: 'unchanged' })
+  })
+})

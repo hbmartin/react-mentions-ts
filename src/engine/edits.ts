@@ -67,7 +67,8 @@ export type EditResult<Extra extends Record<string, unknown>> =
       restoreSelection: boolean
       queries: 'refresh' | 'close' | 'suspend'
     }
-  | { type: 'unchanged'; queries?: 'close' }
+  // A paste or insertText of the selected text changes nothing but still moves the caret.
+  | { type: 'unchanged'; queries?: 'close'; selection?: Selection }
   | {
       type: 'rejected'
       reason: 'invalid-range' | 'unreadable-pick' | 'serializer' | 'stale'
@@ -248,6 +249,15 @@ function apply<Extra extends Record<string, unknown>>(
   const value = prefix + retained + text + suffix
   const unchanged = value === doc.value
   if (unchanged && origin.type !== 'pick') {
+    // Pasting the selected text over itself still puts the caret after it, as a
+    // native paste does.
+    if (origin.type === 'paste' || origin.type === 'insert-text') {
+      const end = (start + retained.length + text.length) as Stored
+      const caret = toControl(before.view, toPlain(doc, end, 'end'))
+      if (caret !== before.selection.start || caret !== before.selection.end) {
+        return { type: 'unchanged', selection: selection(caret) }
+      }
+    }
     return { type: 'unchanged' }
   }
   let next = unchanged ? doc : parse(value, before.config)

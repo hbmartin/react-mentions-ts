@@ -77,30 +77,13 @@ const insertCase = editableModel.chain((model) =>
           )
       ),
     })
-    .filter(
-      ({ model, selection: range, inserted }) =>
-        editIsModeled(model, range.start, range.end, inserted) &&
-        !(
-          avoids(KNOWN_BUGS.sameTextInsertKeepsSelection) &&
-          replacesWithSameText(model, range, inserted)
-        )
+    .filter(({ model, selection: range, inserted }) =>
+      editIsModeled(model, range.start, range.end, inserted)
     )
 )
 
 const markupOf = (segments: ReadonlyArray<Segment>): string =>
   segments.map((segment) => (segment.kind === 'text' ? segment.text : segment.markup)).join('')
-
-/** PBT-025: text equal to the selection it replaces leaves the selection where it was. */
-function replacesWithSameText(
-  model: ValueModel,
-  range: { start: number; end: number },
-  inserted: ReadonlyArray<Segment>
-): boolean {
-  return (
-    range.start !== range.end &&
-    applyControlEditToModel(model, range.start, range.end, inserted).model.value === model.value
-  )
-}
 
 /** Whether plain offset `at` holds a CR in free text, outside every mention's display. */
 const isFreeCarriageReturn = (model: ValueModel, at: number): boolean =>
@@ -154,7 +137,7 @@ const outcome = (before: Frame, result: Result): { value: string; caret: number 
   }
   return result.type === 'changed'
     ? { value: result.doc.value, caret: result.selection.start }
-    : { value: before.view.doc.value, caret: before.selection.start }
+    : { value: before.view.doc.value, caret: (result.selection ?? before.selection).start }
 }
 
 const run = (model: ValueModel, start: number, end: number, intent: Intent) => {
