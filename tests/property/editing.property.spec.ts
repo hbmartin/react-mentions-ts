@@ -518,28 +518,104 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
       })
     }
 
-    knownBug(
-      KNOWN_BUGS.hiddenBreakOutlivesText,
-      'Backspace over every character of "ac\\nd"',
-      () => {
-        let frame = frameFor('ac\nd', config, 3, 3, true)
-        while (frame.view.text.length > 0) {
-          const result = deleteBackward(frame)
+    // PBT-026, fixed: an edit that leaves no visible text takes the whole value.
+    it('Backspace over every character of "ac\\nd" empties it', () => {
+      let frame = frameFor('ac\nd', config, 3, 3, true)
+      while (frame.view.text.length > 0) {
+        const result = deleteBackward(frame)
+        expect(result.type).toBe('changed')
+        if (result.type !== 'changed') {
+          return
+        }
+        frame = { view: result.view, config, selection: result.selection }
+      }
+      expect(frame.view.doc.value).toBe('')
+    })
+
+    it('select all and Delete on "ab\\n" empties it', () => {
+      const frame = frameFor('ab\n', config, 0, 2, true)
+      const result = deleteBackward(frame)
+
+      expect(result.type === 'changed' ? result.doc.value : frame.view.doc.value).toBe('')
+    })
+
+    // Free text, hidden breaks (LF, CRLF, CR), a mention, one whose display starts with a
+    // break, and one the input hides whole.
+    const PIECES = ['a', 'b', ' ', '\n', '\r\n', '\r', '@[Ada](1)', '@[\nBo](2)', '@[\n](3)']
+
+    test.prop([
+      fc
+        .array(fc.constantFrom(...PIECES), { minLength: 1, maxLength: 8 })
+        .map((pieces) => pieces.join('')),
+      fc.array(fc.tuple(fc.nat(), fc.nat()), { minLength: 30, maxLength: 30 }),
+    ])(
+      'deleting everything the input shows, in any order and any ranges, leaves an empty value',
+      (value, picks) => {
+        let frame = frameFor(value, config, 0, 0, true)
+        fc.pre(frame.view.text.length > 0)
+        for (const [first, second] of picks) {
+          const { text } = frame.view
+          if (text.length === 0) {
+            break
+          }
+          const start = first % text.length
+          const end = start + 1 + (second % (text.length - start))
+          // One character goes with Backspace at a caret after it, more with Delete on a selection.
+          const result = edit(
+            { ...frame, selection: end - start === 1 ? selection(end) : selection(start, end) },
+            {
+              type: 'input',
+              textAfter: text.slice(0, start) + text.slice(end),
+              selectionAfter: selection(start),
+              inputType: end - start === 1 ? 'deleteContentBackward' : 'deleteContentForward',
+              composing: false,
+            }
+          )
           expect(result.type).toBe('changed')
           if (result.type !== 'changed') {
             return
           }
           frame = { view: result.view, config, selection: result.selection }
         }
+        expect(frame.view.text).toBe('')
         expect(frame.view.doc.value).toBe('')
       }
     )
 
-    knownBug(KNOWN_BUGS.hiddenBreakOutlivesText, 'select all and Delete on "ab\\n"', () => {
-      const frame = frameFor('ab\n', config, 0, 2, true)
-      const result = deleteBackward(frame)
-
-      expect(result.type === 'changed' ? result.doc.value : frame.view.doc.value).toBe('')
-    })
+    test.prop([
+      fc
+        .array(fc.constantFrom(...PIECES), { minLength: 1, maxLength: 8 })
+        .map((pieces) => pieces.join('')),
+      fc.nat(),
+      fc.nat(),
+    ])(
+      'deleting some of what the input shows keeps every stored byte outside the grown range',
+      (value, first, second) => {
+        const view = frameFor(value, config, 0, 0, true).view
+        fc.pre(view.text.length > 1)
+        const start = first % view.text.length
+        const end = start + 1 + (second % (view.text.length - start))
+        const result = edit(
+          { view, config, selection: selection(start, end) },
+          {
+            type: 'input',
+            textAfter: view.text.slice(0, start) + view.text.slice(end),
+            selectionAfter: selection(start),
+            inputType: 'deleteContentForward',
+            composing: false,
+          }
+        )
+        expect(result.type).toBe('changed')
+        if (result.type !== 'changed') {
+          return
+        }
+        const { replaced } = result.splice
+        if (result.view.text === '') {
+          expect(result.doc.value).toBe('')
+          return
+        }
+        expect(result.doc.value).toBe(value.slice(0, replaced.start) + value.slice(replaced.end))
+      }
+    )
   })
 })

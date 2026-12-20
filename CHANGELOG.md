@@ -9,6 +9,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - Receive one synchronous change with `cause`, splice ranges, occurrences and `removedAtomic`. Remove child add/remove callbacks and serializer IDs. Restore the caret only when the owner accepts the proposed edit.
 - A pick that doesn't read back as that mention where it was inserted, such as one running into the next word, still changes nothing, and now passes a `TypeError` to `reportError`.
 - A paste or `insertText` of the selected text puts the caret after it, as a native paste does, and calls no `onMentionsChange`.
+- In a single-line input, an edit that leaves no visible text, such as select-all and Delete or Backspace over the last character or mention, also removes the line breaks and mentions the input hides, so an input that shows nothing holds nothing. An edit that leaves some text keeps the hidden breaks beside it.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
 ## 6.1.0

@@ -18,7 +18,7 @@ async function paint(count = 4) {
   for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
 }
 async function select(start: number, end = start) {
-  const input = document.querySelector('textarea')!
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('textarea, input')!
   input.focus()
   input.setSelectionRange(start, end)
   input.ownerDocument.dispatchEvent(new Event('selectionchange'))
@@ -173,6 +173,20 @@ it('PBT-025 puts the caret after a paste of the selected text', async () => {
   await userEvent.keyboard('z')
   await paint()
   expect(edits).toEqual(['x@zy'])
+})
+
+it('PBT-026 empties a single-line input when select all and Delete remove its text', async () => {
+  const edits: string[] = []
+  await renderBrowser(
+    <MentionsInput singleLine defaultValue={'a\nb\n'} onMentionsChange={(e) => edits.push(e.value)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(0, 2)
+  expect(input.value).toBe('ab')
+  await userEvent.keyboard('{Delete}')
+  await paint()
+  expect(edits).toEqual([''])
 })
 
 it('restores the proposed caret if the owner merely reorders the same definitions on echo', async () => {

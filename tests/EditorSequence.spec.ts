@@ -32,7 +32,14 @@ function cuts(parts: Token[], single: boolean) {
     (_, i) => visible(parts.slice(0, i), single).length
   )
 }
-function target(parts: Token[], edges: number[], start: number, end: number, single: boolean) {
+function target(
+  parts: Token[],
+  edges: number[],
+  start: number,
+  end: number,
+  single: boolean,
+  purpose: 'edit' | 'selection' | 'query' = 'edit'
+) {
   // Latest start, earliest end. If inside a token take the surrounding edges.
   const left = edges.filter((at) => at <= start).length - 1
   let right = edges.findIndex((at) => at >= end)
@@ -45,6 +52,16 @@ function target(parts: Token[], edges: number[], start: number, end: number, sin
     edges[right] === edges[right + 1]
   )
     right++
+  // A single-line edit that leaves nothing visible takes every hidden token too.
+  if (
+    single &&
+    purpose === 'edit' &&
+    start < end &&
+    visible(parts.slice(0, left), single) === '' &&
+    visible(parts.slice(right), single) === ''
+  ) {
+    return [0, parts.length]
+  }
   return [left, right]
 }
 
@@ -54,14 +71,14 @@ function verifyRanges(parts: Token[], single: boolean) {
   expect(view.text).toBe(visible(parts, single))
   for (let start = 0; start <= view.text.length; start++) {
     for (let end = start; end <= view.text.length; end++) {
-      const [left, right] = target(parts, edges, start, end, single)
-      const stored = {
-        start: raw(parts.slice(0, left)).length,
-        end: raw(parts.slice(0, right)).length,
-      }
       const range = selection(start, end)
-      const crosses = parts.slice(left, right).some((p) => p.raw !== p.shown)
       for (const purpose of ['edit', 'selection', 'query'] as const) {
+        const [left, right] = target(parts, edges, start, end, single, purpose)
+        const stored = {
+          start: raw(parts.slice(0, left)).length,
+          end: raw(parts.slice(0, right)).length,
+        }
+        const crosses = parts.slice(left, right).some((p) => p.raw !== p.shown)
         expect(
           resolveRange(view, range, purpose)?.stored,
           JSON.stringify({ parts, single, start, end, purpose })
