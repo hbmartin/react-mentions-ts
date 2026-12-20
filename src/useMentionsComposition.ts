@@ -50,18 +50,10 @@ export const resolveMentionsCompositionChange = ({
     wasComposing ||
     nativeEvent.isComposing === true ||
     nativeEvent.inputType === 'insertCompositionText'
-  let selectionStartBefore =
-    (isCompositionInput ? compositionSelection?.start : undefined) ?? stateSelectionStart
-  if (selectionStartBefore === null) {
-    selectionStartBefore = targetSelectionStart ?? 0
-  }
-
-  let selectionEndBefore =
-    (isCompositionInput ? compositionSelection?.end : undefined) ?? stateSelectionEnd
-  if (selectionEndBefore === null) {
-    selectionEndBefore = targetSelectionEnd ?? selectionStartBefore
-  }
-
+  const tracked = isCompositionInput ? compositionSelection : null
+  const selectionStartBefore = tracked?.start ?? stateSelectionStart ?? targetSelectionStart ?? 0
+  const selectionEndBefore =
+    tracked?.end ?? stateSelectionEnd ?? targetSelectionEnd ?? selectionStartBefore
   const selectionEndAfter = targetSelectionEnd ?? selectionEndBefore
   return {
     isCompositionInput,
