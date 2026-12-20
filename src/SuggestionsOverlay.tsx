@@ -304,7 +304,10 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
               focusedClassName={focusedItemClassName}
               displayClassName={displayClassName}
               highlightClassName={highlightClassName}
-              key={`${childIndex.toString()}-${suggestionItem.id}`}
+              key={JSON.stringify([
+                mentionChildren.at(childIndex)?.props.definition?.kind ?? childIndex,
+                suggestionItem.id,
+              ])}
               id={
                 id === undefined ? `suggestion-${index.toString()}` : getSuggestionHtmlId(id, index)
               }

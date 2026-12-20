@@ -1,6 +1,22 @@
 import createMarkupSerializer from './createMarkupSerializer'
 import createPlainTextSerializer from './createPlainTextSerializer'
-import mapPlainTextIndex, { mapPlainTextIndices } from './mapPlainTextIndex'
+import { parse, toStored, type Plain } from '../engine/document'
+import type { MentionChildConfig } from '../types'
+function mapPlainTextIndex(
+  value: string,
+  config: MentionChildConfig[],
+  index: number,
+  edge: 'START' | 'END' | 'NULL' = 'START'
+) {
+  const doc = parse(value, config)
+  const at = index as Plain
+  const start = toStored(doc, at, 'start')
+  const end = toStored(doc, at, 'end')
+  if (edge === 'NULL' && start !== end) {
+    return null
+  }
+  return edge === 'END' ? end : start
+}
 
 describe('#mapPlainTextIndex', () => {
   const userMarkup = '@[__display__](user:__id__)'
@@ -120,29 +136,6 @@ describe('#mapPlainTextIndex', () => {
     const plainText = 'Hi John Doe'
     const result = mapPlainTextIndex(value, config, plainText.length, 'END')
     expect(result).toEqual(value.length)
-  })
-
-  it('maps multiple plain-text indices in one call with equivalent results', () => {
-    const requests = [
-      { indexInPlainText: plainText.indexOf('John Doe'), inMarkupCorrection: 'START' as const },
-      {
-        indexInPlainText: plainText.indexOf('joe@smoe.com') + 3,
-        inMarkupCorrection: 'END' as const,
-      },
-      {
-        indexInPlainText: plainText.indexOf('joe@smoe.com') + 3,
-        inMarkupCorrection: 'NULL' as const,
-      },
-      { indexInPlainText: plainText.indexOf('...'), inMarkupCorrection: 'START' as const },
-      { indexInPlainText: null, inMarkupCorrection: 'START' as const },
-      { indexInPlainText: undefined, inMarkupCorrection: 'START' as const },
-    ]
-
-    expect(mapPlainTextIndices(value, config, requests)).toEqual(
-      requests.map(({ indexInPlainText, inMarkupCorrection }) =>
-        mapPlainTextIndex(value, config, indexInPlainText, inMarkupCorrection)
-      )
-    )
   })
 
   it('maps indices inside a mention stored as shown one to one, whatever the correction', () => {

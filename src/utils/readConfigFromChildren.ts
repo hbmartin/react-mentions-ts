@@ -1,3 +1,4 @@
+import createInternalRegExp from './createInternalRegExp'
 import React, { Children } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import type {
@@ -56,12 +57,11 @@ const isReactFragment = (child: unknown): child is ReactElement<{ children?: Rea
   React.isValidElement(child) && child.type === React.Fragment
 
 export const createMentionQueryConfig = (trigger: MentionTrigger): MentionQueryConfig => {
-  const regex =
-    typeof trigger === 'string'
-      ? makeTriggerRegex(trigger)
-      : // eslint-disable-next-line security/detect-non-literal-regexp -- reconstructing a vetted RegExp to strip stateful flags
-        new RegExp(trigger.source, stripStatefulRegexFlags(trigger.flags))
-
+  const source = typeof trigger === 'string' ? makeTriggerRegex(trigger) : trigger
+  const regex = createInternalRegExp(
+    source.source,
+    `${stripStatefulRegexFlags(source.flags).replace('d', '')}d`
+  )
   return {
     regex,
     ignoreAccents: regex.flags.includes('u'),

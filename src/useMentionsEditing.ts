@@ -6,9 +6,9 @@ import type {
   SyntheticEvent,
 } from 'react'
 import { edit, accept, copy, selection, type Frame, type EditResult } from './engine/edits'
-import { toStored, toPlain, type Plain, type Projection } from './engine/document'
+import type { Projection } from './engine/document'
+import type { Query } from './engine/suggestions'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
-import { findReplacedMention, getQueryCarets } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
 import { getSuggestionData } from './MentionsInputSelectors'
 import type {
@@ -20,7 +20,7 @@ import type {
   SuggestionDataItem,
 } from './types'
 import { getMentionsAndPlainText } from './utils'
-import { isSingleLineControl, toControlText } from './utils/controlText'
+import { toControlText } from './utils/controlText'
 import {
   buildMentionsClipboardHtml,
   extractMentionsMarkupFromHtml,
@@ -37,21 +37,13 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   setState: SetMentionsInputState<Extra>
   inputElementRef: React.RefObject<InputElement | null>
   getCurrentConfig: () => ReadonlyArray<PreparedMentionChildConfig<Extra>>
-  getCurrentSnapshot: (
-    value?: string,
-    config?: ReadonlyArray<PreparedMentionChildConfig<Extra>>
-  ) => MentionValueSnapshot<Extra>
+  validateRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => Query | null
   cacheSnapshot: (
     value: string,
     config: ReadonlyArray<PreparedMentionChildConfig<Extra>>,
     snapshot: MentionValueSnapshot<Extra>
   ) => MentionValueSnapshot<Extra>
-  /** Reads the queries at the first of `carets` where any reads. */
-  updateMentionsQueries: (
-    plainTextValue: string,
-    carets: number | readonly number[],
-    value?: string
-  ) => void
+  updateMentionsQueries: (view: Projection, caret: number, reason: 'edit' | 'move') => void
   clearSuggestions: (extraPatch?: MentionsInputStatePatch<Extra>) => void
   requestHighlighterScrollSync: () => void
 }
@@ -183,7 +175,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       clearSuggestions(patch)
     } else {
       setState(patch)
-      updateMentionsQueries(doc.plainText, toPlain(doc, splice.inserted.end, 'end'), doc.value)
+      updateMentionsQueries(view, range.end, 'edit')
     }
     // Transitional v6 notifications are removed with the public adapter migration.
     const picked = cause.type === 'pick'
@@ -307,7 +299,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         stateRef,
         setState,
         inputElementRef,
-        getCurrentSnapshot,
+        projection,
         updateMentionsQueries,
         requestHighlighterScrollSync,
       } = argsRef.current
@@ -350,21 +342,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const pick = lastPickRef.current
         const isAtLastPick =
           !selectionChanged && pick?.caret === selectionStart && pick.controlText === input.value
-        if (!isAtLastPick) {
-          // Read in the text's own offsets when the control shows the text, up to the line
-          // breaks an input dropped at the caret, as the text before it ends there, or past
-          // them for a trigger that needs them; the control's text is read as it is while the
-          // value lags behind.
-          const snapshot = getCurrentSnapshot()
-          const singleLine = isSingleLineControl(input)
-          if (toControlText(snapshot.plainText, singleLine) === input.value) {
-            updateMentionsQueries(
-              snapshot.plainText,
-              getQueryCarets(snapshot, selectionStart, singleLine)
-            )
-          } else {
-            updateMentionsQueries(input.value, selectionStart)
-          }
+        if (!isAtLastPick && input.value === projection.text) {
+          updateMentionsQueries(projection, selectionStart, 'move')
         }
       } else {
         clearSuggestions()
@@ -384,7 +363,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     suggestionsMouseDownRef.current = false
 
     if (!clickedSuggestion) {
-      argsRef.current.setState({
+      argsRef.current.clearSuggestions({
         selectionStart: null,
         selectionEnd: null,
       })
@@ -409,15 +388,20 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (!before) {
         return false
       }
-      const doc = argsRef.current.getCurrentSnapshot()
-      const { childIndex, querySequenceStart, querySequenceEnd } = queryInfo
-      const replaced = findReplacedMention(doc, queryInfo)
-      const end = replaced ? replaced.plainTextIndex + replaced.display.length : querySequenceEnd
-      const target = {
-        start: toStored(doc, querySequenceStart as Plain, 'end'),
-        end: toStored(doc, end as Plain, 'start'),
+      if (
+        composition.isComposingRef.current ||
+        before.selection.start !== before.selection.end ||
+        argsRef.current.inputElementRef.current?.value !== before.view.text
+      ) {
+        return false
       }
-      return commit(accept(before, childIndex, target, getSuggestionData(suggestion)))
+      const query = argsRef.current.validateRow(queryInfo, suggestion, before.selection.end)
+      if (!query) {
+        return false
+      }
+      const result = accept(before, query.childIndex, query.replace, getSuggestionData(suggestion))
+      commit(result)
+      return true
     }
   )
 

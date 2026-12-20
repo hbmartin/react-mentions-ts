@@ -112,33 +112,22 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     const { state, stateRef, setState } = useMentionsInputState()
     const value = props.value ?? ''
     const suggestionsDisplay = props.suggestionsDisplay ?? 'overlay'
-    const {
-      preparedChildren,
-      currentSnapshot,
-      getMentionChildren,
-      getCurrentConfig,
-      getCurrentSnapshot,
-      cacheSnapshot,
-    } = useMentionValueSnapshot(props.children, props.value)
+    const { preparedChildren, currentSnapshot, getCurrentConfig, cacheSnapshot } =
+      useMentionValueSnapshot(props.children, props.value)
     const config = preparedChildren.config
     const mentionChildren = preparedChildren.mentionChildren
     const isInlineAutocomplete = suggestionsDisplay === 'inline'
     const suggestionsQuery = useSuggestionsQuery({
       props,
       state,
-      stateRef,
       setState,
       mentionChildren,
-      getMentionChildren,
-      getCurrentConfig,
-      isInlineAutocomplete,
-      // The harness renders a textarea.
-      isSingleLineControl: () => false,
+      config,
+      projection: project(currentSnapshot, false),
     })
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const inputElementRef = React.useRef<InputElement | null>(null)
-    const canApplyInlineSuggestion = (): boolean =>
-      suggestionsQuery.canApplyInlineSuggestion(getCurrentSnapshot())
+    const canApplyInlineSuggestion = () => suggestionsQuery.inlineSuggestionDetails !== null
     const caretLayout = useCaretLayout({
       props,
       inputElementRef,
@@ -149,12 +138,14 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       config,
       isInlineAutocomplete,
       hasInlineSuggestion,
-      getHasInlineSuggestion: () => suggestionsQuery.getInlineSuggestionDetails() !== null,
+      getHasInlineSuggestion: () =>
+        suggestionsQuery.getInlineSuggestionDetails() !== null ||
+        Boolean(stateRef.current.suggestions?.[0]),
       suggestionsLayoutKey: isInlineAutocomplete
         ? null
         : getSuggestionsLayoutKey({
-            suggestions: state.suggestions,
-            queryStates: state.queryStates,
+            suggestions: suggestionsQuery.suggestions,
+            queryStates: suggestionsQuery.queryStates,
             isLoading: suggestionsQuery.isLoading,
             statusType: suggestionsQuery.suggestionsStatusContent.statusType,
             hasInlineSuggestion,
@@ -167,7 +158,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       setState,
       inputElementRef: caretLayout.inputElementRef,
       getCurrentConfig,
-      getCurrentSnapshot,
+      validateRow: suggestionsQuery.validateRow,
       cacheSnapshot,
       updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
       clearSuggestions: suggestionsQuery.clearSuggestions,
@@ -176,9 +167,9 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
 
     const selectFocused = React.useCallback((): void => {
       const entry = getFocusedSuggestionEntryForMentionChildren(
-        getMentionChildren(),
-        stateRef.current.suggestions,
-        stateRef.current.focusIndex
+        mentionChildren,
+        suggestionsQuery.suggestions,
+        suggestionsQuery.focusIndex
       )
       if (entry === null) {
         return
@@ -186,7 +177,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
 
       editing.addMention(entry.result, entry.queryInfo)
       setState({ focusIndex: 0 })
-    }, [editing, getMentionChildren, setState, stateRef])
+    }, [editing, mentionChildren, setState, stateRef, suggestionsQuery])
 
     const handleKeyDown = React.useCallback(
       (event: React.KeyboardEvent<InputElement>): void => {
@@ -199,7 +190,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
 
           switch (event.key) {
             case INTERNAL_KEY.ESC: {
-              if (utils.countSuggestions(stateRef.current.suggestions) > 0) {
+              if (utils.countSuggestions(suggestionsQuery.suggestions) > 0) {
                 event.preventDefault()
                 event.stopPropagation()
                 suggestionsQuery.shiftFocus(1)
@@ -229,7 +220,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
         }
 
         if (
-          utils.countSuggestions(stateRef.current.suggestions) === 0 ||
+          utils.countSuggestions(suggestionsQuery.suggestions) === 0 ||
           caretLayout.suggestionsElementRef.current === null
         ) {
           props.onKeyDown?.(event)
@@ -294,11 +285,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           setSelection: caretLayout.setSelection,
           scheduleHighlighterRecompute: caretLayout.scheduleHighlighterRecompute,
           ensureGeneratedIdIfNeeded: caretLayout.ensureGeneratedIdIfNeeded,
-          replaceSuggestions: suggestionsQuery.replaceSuggestions,
-          getActiveSuggestionQueries: suggestionsQuery.getActiveSuggestionQueries,
-          scheduleSuggestionQuery: suggestionsQuery.scheduleSuggestionQuery,
-          updateSuggestions: suggestionsQuery.updateSuggestions,
-          updatePageSuggestions: suggestionsQuery.updatePageSuggestions,
           updateMentionsQueries: suggestionsQuery.updateMentionsQueries,
           clearSuggestions: suggestionsQuery.clearSuggestions,
           loadMoreSuggestions: suggestionsQuery.loadMoreSuggestions,
@@ -306,7 +292,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           selectFocused,
           addMention: editing.addMention,
           canApplyInlineSuggestion,
-          getPreferredQueryState: suggestionsQuery.getPreferredQueryState,
           handleKeyDown,
           handlePaste: editing.handlePaste,
           handleCopy: editing.handleCopy,
@@ -374,18 +359,6 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           set: (isComposing: boolean) => {
             editing.isComposingRef.current = isComposing
           },
-        },
-        _queryId: {
-          get: () => suggestionsQuery.queryIdRef.current,
-          set: (queryId: number) => {
-            suggestionsQuery.queryIdRef.current = queryId
-          },
-        },
-        _queryDebounceTimers: {
-          get: () => suggestionsQuery.queryDebounceTimersRef.current,
-        },
-        _queryAbortControllers: {
-          get: () => suggestionsQuery.queryAbortControllersRef.current,
         },
         setState: {
           value: setState,
@@ -1898,6 +1871,7 @@ describe('MentionsInput', () => {
     )
 
     // An inline input whose value the test can change as a parent would.
+    const inlineData = [{ id: 'ada', display: 'Ada' }]
     function ControlledInline({
       initialValue,
       trigger = '@',
@@ -1927,7 +1901,7 @@ describe('MentionsInput', () => {
             setValue(change.value)
           }}
         >
-          {children ?? <Mention trigger={trigger} data={[{ id: 'ada', display: 'Ada' }]} />}
+          {children ?? <Mention trigger={trigger} data={inlineData} />}
         </MentionsInput>
       )
     }
@@ -2053,7 +2027,7 @@ describe('MentionsInput', () => {
       expect(onMentionSelectionChange).not.toHaveBeenCalled()
     })
 
-    it('rejects an inline hint whose query the value no longer reads at the caret', async () => {
+    it('rebinds an unchanged visible query to its new stored interval', async () => {
       const onMentionsChange = vi.fn()
       const valueRef: { current: ((value: string) => void) | null } = { current: null }
       render(
@@ -2069,28 +2043,15 @@ describe('MentionsInput', () => {
       await waitFor(() => {
         expect(screen.getByText('da')).toBeInTheDocument()
       })
-      // The input shows `@a` with the caret after it still, but the query read `[1, 3)`.
       act(() => {
         valueRef.current?.('@a\n\n')
       })
       expect(control.value).toBe('@a')
       fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
 
-      expect(onMentionsChange).not.toHaveBeenCalled()
-    })
-
-    it('queries after the line breaks an input dropped where a trigger needs them', async () => {
-      const onMentionsChange = vi.fn()
-      render(
-        <PickInput initialValue={'@a\n'} onMentionsChange={onMentionsChange} singleLine>
-          <Mention trigger={/(@([a-z]+))\n$/} data={[{ id: 'ada', display: 'Ada' }]} />
-        </PickInput>
-      )
-
-      await pickFirstAt(2)
-
-      await waitFor(() => {
-        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
+      expect(getLastMentionsChange(onMentionsChange)).toMatchObject({
+        value: '@[Ada](ada)\n\n',
+        replaced: { start: 0, end: 2 },
       })
     })
 
@@ -2285,172 +2246,46 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('leaves an inline hint alone once a new value puts its line break in a CRLF pair', async () => {
-      const onMentionsChange = vi.fn()
-      const valueRef: { current: ((value: string) => void) | null } = { current: null }
-      render(
-        <ControlledInline
-          initialValue={'@a\r'}
-          singleLine={false}
-          trigger={/(@([a-z]+)\r)$/}
-          valueRef={valueRef}
-          onMentionsChange={onMentionsChange}
-        />
-      )
-      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
-
-      selectIn(control, 3)
-      await waitFor(() => {
-        expect(screen.getByText('da')).toBeInTheDocument()
-      })
-      // The textarea shows `@a\n` either way, and its caret is after the whole pair.
-      act(() => {
-        valueRef.current?.('@a\r\n')
-      })
-      expect(control.value).toBe('@a\n')
-      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
-
-      expect(onMentionsChange).not.toHaveBeenCalled()
-    })
-
-    // A trigger that reads only up to a line break, which an input hides.
     const beforeLineBreak = /(@([a-z]+))\n$/
-
-    it.each([
-      ['alone', false, '@[Ada](ada)\n\n'],
-      ['after a plain @ trigger', true, '#[Ada](ada)\n\n'],
-    ])(
-      'accepts the inline hint a deletion shows between line breaks an input hides, %s',
-      async (_name, withPlainTrigger, expected) => {
-        const onMentionsChange = vi.fn()
-        const atLineBreak = (
-          <Mention
-            key="line-break"
-            trigger={beforeLineBreak}
-            data={[{ id: 'ada', display: 'Ada' }]}
-            markup={withPlainTrigger ? '#[__display__](__id__)' : undefined}
-          />
-        )
-        render(
-          <ControlledInline initialValue={'@a\nZ\n'} onMentionsChange={onMentionsChange}>
-            {withPlainTrigger
-              ? [<Mention key="plain" trigger="@" data={[]} />, atLineBreak]
-              : atLineBreak}
-          </ControlledInline>
-        )
-        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
-        expect(control.value).toBe('@aZ')
-
-        // Delete before Z: the query reads up to the first of the two line breaks left.
-        selectIn(control, 2)
-        typeAt(control, 2, '@a', 2)
-        expect(getLastMentionsChange(onMentionsChange).value).toBe('@a\n\n')
-        await waitFor(() => {
-          expect(screen.getByText('da')).toBeInTheDocument()
-        })
-        fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
-
-        expect(getLastMentionsChange(onMentionsChange).value).toBe(expected)
-      }
-    )
-
-    it('reads a query a trigger finds between line breaks an input hides', async () => {
-      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
-      render(
-        <MentionsInput value={'@a\n\nZ'} singleLine onMentionsChange={() => {}}>
-          <Mention trigger={beforeLineBreak} data={provider} />
-        </MentionsInput>
-      )
-      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
-
-      selectIn(control, 2)
-      await waitFor(() => {
-        expect(provider).toHaveBeenCalledWith('a', expect.anything())
-      })
-    })
-
-    // A trigger whose range takes in the line breaks it reads up to.
-    const throughLineBreaks = /(@([a-z]+)\n+)$/
-    // A trigger that reads up to any line breaks, which its range leaves out.
     const upToLineBreaks = /(@([a-z]+))\n+$/
-
-    it('accepts a hint an edit read where its range takes in the line breaks an input hides', async () => {
-      const onMentionsChange = vi.fn()
-      render(
-        <ControlledInline
-          initialValue={'@a\n\nZ'}
-          trigger={throughLineBreaks}
-          onMentionsChange={onMentionsChange}
-        />
-      )
-      const control = screen.getByRole<HTMLTextAreaElement>('combobox')
-
-      // Delete before Z: the query reads past both line breaks left, and its range takes them in.
-      selectIn(control, 2)
-      typeAt(control, 2, '@a', 2)
-      expect(getLastMentionsChange(onMentionsChange).value).toBe('@a\n\n')
-      await waitFor(() => {
-        expect(screen.getByText('da')).toBeInTheDocument()
-      })
-      fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
-
-      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)')
-    })
-
     it.each([
-      ['a caret move', false],
-      ['an edit', true],
-    ])(
-      'accepts an inline hint read at %s once a new value drops a line break before it',
-      async (_name, deleteFirst) => {
+      ['@a\r', false, /(@([a-z]+)\r)$/, 3],
+      ['@a\n', true, beforeLineBreak, 2],
+      ['@a\n\nZ', true, upToLineBreaks, 2],
+      ['@a\n\nZ', true, /(@([a-z]+)\n+)$/, 2],
+      ['x @\n', true, '@\n', 3],
+    ] as const)(
+      'does not match hidden or normalized breaks in %j',
+      async (value, singleLine, trigger, caret) => {
+        const provider = vi.fn(() => inlineData)
         const onMentionsChange = vi.fn()
-        const valueRef: { current: ((value: string) => void) | null } = { current: null }
         render(
           <ControlledInline
-            initialValue={'@a\n\nZ'}
-            trigger={upToLineBreaks}
-            valueRef={valueRef}
+            initialValue={value}
+            singleLine={singleLine}
             onMentionsChange={onMentionsChange}
-          />
+          >
+            <Mention trigger={trigger} data={provider} />
+          </ControlledInline>
         )
-        const control = screen.getByRole<HTMLTextAreaElement>('combobox')
-
-        selectIn(control, 2)
-        if (deleteFirst) {
-          // Delete before Z reads the query after both line breaks left.
-          typeAt(control, 2, '@a', 2)
-        }
-        await waitFor(() => {
-          expect(screen.getByText('da')).toBeInTheDocument()
+        const control = screen.getByRole<HTMLInputElement>('combobox')
+        selectIn(control, caret)
+        await act(async () => {
+          await Promise.resolve()
         })
-        act(() => {
-          valueRef.current?.('@a\nZ')
-        })
-        expect(control.value).toBe('@aZ')
-        fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
-
-        expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\nZ')
+        expect(provider).not.toHaveBeenCalled()
+        expect(fireEvent.keyDown(control, { key: 'Enter' })).toBe(true)
+        expect(onMentionsChange).not.toHaveBeenCalled()
       }
     )
-
-    const settleQueries = async (): Promise<void> => {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      })
-    }
-
-    it('reads past a line break a string trigger ends in', async () => {
-      const provider = vi.fn(() => [{ id: 'ada', display: 'Ada' }])
-      render(
-        <MentionsInput value={'x @\n'} singleLine onMentionsChange={() => {}}>
-          <Mention trigger={'@\n'} data={provider} />
-        </MentionsInput>
-      )
-
-      selectIn(screen.getByRole<HTMLTextAreaElement>('combobox'), 'x @'.length)
-      await waitFor(() => {
-        expect(provider).toHaveBeenCalledWith('', expect.anything())
-      })
+    it('replaces hidden breaks inside a visible capture and keeps trailing ones', async () => {
+      const onMentionsChange = vi.fn()
+      render(<ControlledInline initialValue={'@\na\n\n'} onMentionsChange={onMentionsChange} />)
+      const control = screen.getByRole<HTMLInputElement>('combobox')
+      selectIn(control, 2)
+      await screen.findByText('da')
+      fireEvent.keyDown(control, { key: 'Enter' })
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n\n')
     })
 
     it('reads no query across a mention whose hidden display is as long as its markup', async () => {
@@ -2471,7 +2306,9 @@ describe('MentionsInput', () => {
 
       // The mention's display is all the line breaks the input hides after `@a`.
       selectIn(control, 2)
-      await settleQueries()
+      await act(async () => {
+        await Promise.resolve()
+      })
       expect(provider).not.toHaveBeenCalled()
     })
 
@@ -2511,7 +2348,9 @@ describe('MentionsInput', () => {
       })
       provider.mockClear()
       selectIn(control, 'hi @alice @bo'.length)
-      await settleQueries()
+      await act(async () => {
+        await Promise.resolve()
+      })
       expect(provider).not.toHaveBeenCalled()
     })
 
@@ -2553,11 +2392,11 @@ describe('MentionsInput', () => {
       })
     })
 
-    it('reads each trigger up to the caret in its own way where an input hides line breaks', async () => {
+    it('uses only triggers matching the visible prefix where an input hides line breaks', async () => {
       const onMentionsChange = vi.fn()
       render(
         <ControlledInline initialValue={'@a\n'} onMentionsChange={onMentionsChange}>
-          <Mention trigger="@" data={[]} />
+          <Mention trigger="@" data={inlineData} markup="@[__display__](__id__)" />
           <Mention
             trigger={beforeLineBreak}
             data={[{ id: 'ada', display: 'Ada' }]}
@@ -2573,7 +2412,7 @@ describe('MentionsInput', () => {
       })
       fireEvent.keyDown(control, { key: 'Enter', keyCode: 13 })
 
-      expect(getLastMentionsChange(onMentionsChange).value).toBe('#[Ada](ada)\n')
+      expect(getLastMentionsChange(onMentionsChange).value).toBe('@[Ada](ada)\n')
     })
 
     it('draws a mention stored as shown as text while the selection is inside it', async () => {
@@ -6360,21 +6199,7 @@ describe('MentionsInput', () => {
         const setSelectionRangeSpy = vi.spyOn(textarea, 'setSelectionRange')
 
         act(() => {
-          instance.setState({
-            selectionStart: 1,
-            selectionEnd: 1,
-            suggestions: {
-              0: {
-                queryInfo: {
-                  childIndex: 0,
-                  query: 'h',
-                  querySequenceStart: 0,
-                  querySequenceEnd: 2,
-                },
-                results: [{ id: 'hello', display: 'Hello' }],
-              },
-            },
-          })
+          instance.setState({ selectionStart: 1, selectionEnd: 1 })
         })
 
         textarea.value = 'Hxllo'
@@ -6391,7 +6216,7 @@ describe('MentionsInput', () => {
         })
 
         expect(instance.state.selectionEnd).toBe(2)
-        expect(instance.state.suggestions).toEqual({})
+        expect(instance.state.selectionStart).toBe(1)
         expect(getLastMentionsChange(onMentionsChange).value).toBe('Hxllo')
 
         setSelectionRangeSpy.mockRestore()
@@ -6789,48 +6614,6 @@ describe('MentionsInput', () => {
       unmount()
     })
 
-    it('returns false from inline application guards when prerequisites are missing', () => {
-      const ref = React.createRef<MentionsInputHandle>()
-      const { rerender, unmount } = render(
-        <MentionsInput ref={ref} value="@a" suggestionsDisplay="inline">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-
-      const instance = ref.current as unknown as any
-
-      expect(instance.canApplyInlineSuggestion()).toBe(false)
-      expect(instance.getPreferredQueryState()).toBeNull()
-
-      act(() => {
-        instance.setState({
-          selectionStart: 1,
-          selectionEnd: 2,
-          suggestions: {
-            0: {
-              queryInfo: {
-                childIndex: 0,
-                query: 'a',
-                querySequenceStart: 0,
-                querySequenceEnd: 2,
-              },
-              results: [{ id: 'alice', display: 'Alice' }],
-            },
-          },
-        })
-      })
-      expect(instance.canApplyInlineSuggestion()).toBe(false)
-
-      rerender(
-        <MentionsInput ref={ref} value="@a">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-
-      expect(instance.canApplyInlineSuggestion()).toBe(false)
-      unmount()
-    })
-
     it('ignores clipboard handlers when targets or clipboard data are unavailable', () => {
       const onMentionsChange = vi.fn()
       const ref = React.createRef<MentionsInputHandle>()
@@ -7008,289 +6791,6 @@ describe('MentionsInput', () => {
       expect(range.select).toHaveBeenCalled()
       expect(instance._pendingViewSync.syncScroll).toBe(true)
 
-      unmount()
-    })
-
-    it('clears pending timers, aborts previous queries, and ignores stale async results', async () => {
-      vi.useFakeTimers()
-
-      const ref = React.createRef<MentionsInputHandle>()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="@a">
-          <Mention
-            trigger="@"
-            data={async () => [{ id: 'alpha', display: 'Alpha' }]}
-            debounceMs={5}
-          />
-        </MentionsInput>
-      )
-
-      try {
-        const instance = ref.current as unknown as any
-        const previousController = new AbortController()
-        const pendingTimer = setTimeout(() => undefined, 100)
-        const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
-        const replaceSuggestionsSpy = vi
-          .spyOn(instance, 'replaceSuggestions')
-          .mockImplementation(() => undefined)
-
-        instance._queryAbortControllers.set(0, previousController)
-        instance._queryDebounceTimers.set(0, pendingTimer)
-
-        act(() => {
-          instance.scheduleSuggestionQuery(
-            1,
-            0,
-            {
-              childIndex: 0,
-              query: 'a',
-              querySequenceStart: 0,
-              querySequenceEnd: 2,
-            },
-            <Mention
-              trigger="@"
-              data={async () => [{ id: 'alpha', display: 'Alpha' }]}
-              debounceMs={5}
-            />,
-            false
-          )
-        })
-
-        expect(previousController.signal.aborted).toBe(true)
-        expect(clearTimeoutSpy).toHaveBeenCalled()
-
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(5)
-        })
-
-        // eslint-disable-next-line require-atomic-updates -- this test intentionally makes the pending async result stale.
-        instance._queryId = 2
-
-        await act(async () => {
-          await instance.updateSuggestions(
-            1,
-            0,
-            {
-              childIndex: 0,
-              query: 'a',
-              querySequenceStart: 0,
-              querySequenceEnd: 2,
-            },
-            Promise.resolve({
-              items: [{ id: 'alpha', display: 'Alpha' }],
-              nextCursor: null,
-              hasMore: false,
-              paginated: false,
-            }),
-            new AbortController()
-          )
-        })
-
-        expect(replaceSuggestionsSpy).not.toHaveBeenCalled()
-
-        clearTimeoutSpy.mockRestore()
-        replaceSuggestionsSpy.mockRestore()
-      } finally {
-        vi.useRealTimers()
-        unmount()
-      }
-    })
-
-    it('ignores stale and aborted pagination updates.', async () => {
-      const ref = React.createRef<MentionsInputHandle>()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="@a">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-
-      const instance = ref.current as unknown as any
-      const queryInfo = {
-        childIndex: 0,
-        query: 'a',
-        querySequenceStart: 0,
-        querySequenceEnd: 2,
-      }
-
-      act(() => {
-        instance.setState({
-          suggestions: {
-            0: {
-              queryInfo,
-              results: [{ id: 'alice', display: 'Alice' }],
-            },
-          },
-          queryStates: {
-            0: {
-              queryInfo,
-              results: [{ id: 'alice', display: 'Alice' }],
-              status: 'success',
-              pagination: {
-                nextCursor: 'next',
-                hasMore: true,
-                isLoading: false,
-              },
-            },
-          },
-        })
-      })
-
-      // eslint-disable-next-line require-atomic-updates -- this intentionally forces the pending page result stale.
-      instance._queryId = 2
-      await act(async () => {
-        await instance.updatePageSuggestions(
-          1,
-          0,
-          queryInfo,
-          Promise.resolve({
-            items: [{ id: 'bob', display: 'Bob' }],
-            nextCursor: null,
-            hasMore: false,
-            paginated: true,
-          }),
-          new AbortController()
-        )
-      })
-      expect(instance.state.suggestions[0].results).toHaveLength(1)
-
-      await act(async () => {
-        await instance.updatePageSuggestions(
-          2,
-          0,
-          queryInfo,
-          Promise.resolve().then(() => {
-            throw new DOMException('stale page', 'AbortError')
-          }),
-          new AbortController()
-        )
-      })
-      expect(instance.state.queryStates[0].pagination.error).toBeUndefined()
-
-      unmount()
-    })
-
-    it('skips load-more pagination for inline mode and invalid query states.', () => {
-      const inlineRef = React.createRef<MentionsInputHandle>()
-      const overlayRef = React.createRef<MentionsInputHandle>()
-      const pageProvider = vi.fn(() => new Promise<never>(() => {}))
-      const { unmount } = render(
-        <>
-          <MentionsInput ref={inlineRef} value="@a" suggestionsDisplay="inline">
-            <Mention trigger="@" data={data} />
-          </MentionsInput>
-          <MentionsInput ref={overlayRef} value="@a">
-            <Mention trigger="@" data={pageProvider} />
-          </MentionsInput>
-        </>
-      )
-
-      const queryInfo = {
-        childIndex: 0,
-        query: 'a',
-        querySequenceStart: 0,
-        querySequenceEnd: 2,
-      }
-      const inlineInstance = inlineRef.current as unknown as any
-      const overlayInstance = overlayRef.current as unknown as any
-      const validQueryState = {
-        queryInfo,
-        results: [{ id: 'alice', display: 'Alice' }],
-        status: 'success',
-        pagination: {
-          nextCursor: 'next',
-          hasMore: true,
-          isLoading: false,
-        },
-      }
-
-      act(() => {
-        inlineInstance.setState({
-          queryStates: {
-            0: validQueryState,
-          },
-        })
-        inlineInstance.loadMoreSuggestions()
-      })
-      expect(inlineInstance._queryAbortControllers.size).toBe(0)
-
-      act(() => {
-        overlayInstance.setState({
-          queryStates: {
-            0: { ...validQueryState, status: 'loading' },
-            1: { ...validQueryState, pagination: undefined },
-            5: { ...validQueryState, queryInfo: { ...queryInfo, childIndex: 5 } },
-          },
-        })
-        overlayInstance.loadMoreSuggestions()
-      })
-      expect(overlayInstance._queryAbortControllers.size).toBe(0)
-
-      act(() => {
-        overlayInstance.setState({
-          queryStates: {
-            0: validQueryState,
-          },
-        })
-      })
-
-      act(() => {
-        overlayInstance.loadMoreSuggestions()
-        overlayInstance.loadMoreSuggestions()
-      })
-      expect(pageProvider).toHaveBeenCalledTimes(1)
-
-      unmount()
-    })
-
-    it('clears suggestions with no active queries and covers addMention guard branches', () => {
-      const onMentionsChange = vi.fn()
-      const onAdd = vi.fn()
-      const ref = React.createRef<MentionsInputHandle>()
-      const { unmount } = render(
-        <MentionsInput ref={ref} value="@a" onMentionsChange={onMentionsChange}>
-          <Mention trigger="@" data={data} onAdd={onAdd} />
-        </MentionsInput>
-      )
-
-      const instance = ref.current as unknown as any
-      const replaceSuggestionsSpy = vi
-        .spyOn(instance, 'replaceSuggestions')
-        .mockImplementation((computeNextState: any) => {
-          Object.assign(instance.state, computeNextState(instance.state))
-        })
-
-      act(() => {
-        instance.updateMentionsQueries('hello world', 11)
-      })
-
-      expect(instance.state.suggestions).toEqual({})
-      expect(instance.state.queryStates).toEqual({})
-
-      act(() => {
-        instance.addMention(
-          { id: 'first', display: 'First entry' },
-          { childIndex: 99, querySequenceStart: 0, querySequenceEnd: 2 }
-        )
-      })
-
-      expect(onMentionsChange).not.toHaveBeenCalled()
-
-      act(() => {
-        instance.addMention(
-          { id: 'first', display: 'First entry' },
-          { childIndex: 0, querySequenceStart: 0, querySequenceEnd: 2 }
-        )
-      })
-
-      expect(onAdd).toHaveBeenCalledWith({
-        id: 'first',
-        display: 'First entry',
-        startPos: 0,
-        endPos: 2,
-        serializerId: '@[__display__](__id__)',
-      })
-
-      replaceSuggestionsSpy.mockRestore()
       unmount()
     })
   })

@@ -18,11 +18,8 @@ export type SetMentionsInputState<Extra extends Record<string, unknown> = Record
 const createInitialMentionsInputState = <
   Extra extends Record<string, unknown> = Record<string, unknown>,
 >(): MentionsInputState<Extra> => ({
-  focusIndex: 0,
   selectionStart: null,
   selectionEnd: null,
-  suggestions: {},
-  queryStates: {},
   caretPosition: null,
   suggestionsPosition: {},
   inlineSuggestionPosition: null,

@@ -1,6 +1,12 @@
 import createMarkupSerializer from './createMarkupSerializer'
 import createPlainTextSerializer from './createPlainTextSerializer'
-import getEndOfLastMention from './getEndOfLastMention'
+import { parse } from '../engine/document'
+import type { MentionChildConfig } from '../types'
+function getEndOfLastMention(value: string, config: MentionChildConfig[]) {
+  return (
+    parse(value, config).occurrences.findLast((item) => item.editing === 'atomic')?.plain.end ?? 0
+  )
+}
 
 describe('#getEndOfLastMention', () => {
   const userMarkup = '@[__display__](user:__id__)'

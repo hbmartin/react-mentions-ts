@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest'
+import { parse, project } from './document'
+import {
+  transition,
+  readQueries,
+  currentRow,
+  contextAt,
+  type Suggestions,
+  type Request,
+} from './suggestions'
+import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
+import { createMentionQueryConfig } from '../utils/readConfigFromChildren'
+import createMarkupSerializer from '../utils/createMarkupSerializer'
+import createPlainTextSerializer from '../utils/createPlainTextSerializer'
+import type { MentionTrigger, MentionSerializer, PreparedMentionChildConfig } from '../types'
+type Fields = Record<string, unknown>
+const ada = { id: 7, display: 'Ada' }
+const items = [ada]
+function rule(
+  kind: string,
+  trigger: MentionTrigger = '@',
+  serializer: MentionSerializer = createMarkupSerializer('@[__display__](__id__)')
+): PreparedMentionChildConfig {
+  return {
+    ...DEFAULT_MENTION_PROPS,
+    trigger,
+    definition: { kind, serializer },
+    data: items,
+    serializer,
+    query: createMentionQueryConfig(trigger),
+  }
+}
+const user = rule('user')
+const team = rule('team', '@', createMarkupSerializer('#[__display__](__id__)'))
+function observe(value: string, config = [user], inline = false, singleLine = false) {
+  const view = project(parse(value, config), singleLine)
+  return {
+    type: 'observe' as const,
+    context: contextAt(view, config, view.text.length, inline),
+    reason: 'edit' as const,
+  }
+}
+const resolve = (request: Request, more = true) => ({
+  type: 'resolved' as const,
+  request,
+  page: {
+    items: [ada, { ...ada }, { id: '7', display: 'seven' }],
+    nextCursor: more ? 0 : null,
+    hasMore: more,
+    paginated: true,
+  },
+})
+describe('query sessions', () => {
+  it('uses actual capture indices, requires an anchored match and applies mode constraints', () => {
+    const repeated = rule('repeat', /@a(@(a))!$/giy)
+    const query = observe('@a@a!', [repeated])
+    expect(readQueries(query.context)).toMatchObject([
+      { query: 'a', replace: { start: 2, end: 4 } },
+    ])
+    expect(readQueries({ ...query.context, inline: true })).toEqual([])
+    for (const invalid of [/(@(a))/, /(@a)!$/, /(())$/]) {
+      expect(readQueries(observe('@a!', [rule('x', invalid)]).context)).toEqual([])
+    }
+  })
+  it('sees only control text and extends only the matching kind inside a plain name', () => {
+    const plain = rule('user', '@', createPlainTextSerializer('@'))
+    const context = observe('@alice', [plain, team], true).context
+    const inside = contextAt(context.view, context.config, 3, true)
+    expect(inside.inline).toBe(false)
+    expect(readQueries(inside).map((q) => q.replace)).toEqual([
+      { start: 0, end: 6 },
+      { start: 0, end: 3 },
+    ])
+    expect(readQueries(observe('@a\n\nb', [user], true, true).context)).toMatchObject([
+      { query: 'ab', replace: { start: 0, end: 5 } },
+    ])
+    expect(readQueries(observe('@a\n\n', [user], false, true).context)).toMatchObject([
+      { replace: { start: 0, end: 2 } },
+    ])
+    expect(readQueries(observe('#[Bob](1)@a', [plain, team]).context).map((q) => q.kind)).toEqual([
+      'team',
+    ])
+  })
+  it('binds retained rows to a new range and rejects a queued old click or a stale completion', () => {
+    const initial = observe('@a')
+    const launched = transition<Fields>(null, initial)
+    const request = launched.effects[0].request
+    const ready = transition(launched.next, resolve(request)).next
+    expect(currentRow(initial.context, ready, request.query, ada)).toBe(request.query)
+    const refresh = observe('@ab')
+    const pending = transition(ready, refresh)
+    const fresh = pending.effects[0].request
+    expect(currentRow(initial.context, pending.next, request.query, ada)).toBeNull()
+    expect(currentRow(refresh.context, pending.next, request.query, ada)).toBeNull()
+    expect(currentRow(refresh.context, pending.next, fresh.query, ada)?.replace.end).toBe(3)
+    expect(transition(pending.next, resolve(request)).next).toBe(pending.next)
+    expect(
+      transition(pending.next, { type: 'failed', request: fresh, error: 1 }).next?.sessions.get(
+        'user'
+      )?.items
+    ).toEqual([])
+  })
+  it('keeps typed IDs and sibling requests, ignores duplicate page launches and retries a failed cursor', () => {
+    const start = transition<Fields>(null, observe('@a', [user, team]))
+    const ready = transition(start.next, resolve(start.effects[0].request)).next
+    const more = { type: 'more' as const, kind: 'user' }
+    const paging = transition(ready, more)
+    const request = paging.effects[0].request
+    expect(request).toMatchObject({ type: 'page', cursor: 0 })
+    expect(transition(paging.next, more).effects).toEqual([])
+    const failed = transition(paging.next, { type: 'failed', request, error: 1 }).next
+    expect(failed?.sessions.get('user')?.items.map((item) => item.id)).toEqual([7, '7'])
+    const retry = transition(failed, more)
+    const sibling = transition(retry.next, resolve(start.effects[1].request))
+    expect(transition(sibling.next, resolve(request)).next).toBe(sibling.next)
+    const done = transition(sibling.next, resolve(retry.effects[0].request, false)).next
+    expect(transition(done, more).effects).toEqual([])
+    expect(done?.sessions.get('team')?.items).toHaveLength(2)
+    expect(done?.sessions.get('user')?.items).toHaveLength(2)
+  })
+  it('does not restart a dismissed session on external observations or late page completions', () => {
+    let state: Suggestions<Fields> = null
+    const requests: Request[] = []
+    const closures: number[] = []
+    for (let step = 0; step < 80; step += 1) {
+      const observation = observe(`@${String(step)}`)
+      const launch = transition<Fields>(state, observation)
+      state = launch.next
+      const started = launch.effects.at(-1)
+      if (!started) {
+        throw new Error('Missing launch')
+      }
+      requests.push(started.request)
+      if (step % 3 === 0) {
+        const close = transition(state, { type: 'close' })
+        closures.push(close.effects.length)
+        state = transition(close.next, { ...observation, reason: 'external' }).next
+        if (state !== null) {
+          throw new Error('Dismissed query reopened')
+        }
+      }
+      for (const request of requests.slice(0, -1)) {
+        expect(transition(state, resolve(request)).next).toBe(state)
+      }
+    }
+    expect(closures).toEqual(Array.from({ length: 27 }, () => 1))
+  })
+})
