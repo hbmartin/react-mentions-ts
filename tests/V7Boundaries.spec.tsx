@@ -10,7 +10,7 @@ import {
   type MentionSearchContext,
 } from '../src'
 import { parse, project } from '../src/engine/document'
-import { edit, selection } from '../src/engine/edits'
+import { copy, edit, selection } from '../src/engine/edits'
 import { getDataProvider } from '../src/MentionsInputSelectors'
 import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 
@@ -307,5 +307,81 @@ describe('PBT-026 a single-line input that shows nothing holds nothing', () => {
     expect(deleteAll('a\nb\n', 1, 2)).toBe('a\n\n')
     expect(deleteAll('\nab', 0, 1)).toBe('\nb')
     expect(deleteAll('x\n@[Ada](7)', 3, 4)).toBe('x\n')
+  })
+
+  describe('beside a mention the input hides', () => {
+    const hiding = [{ ...config[0], displayTransform: () => '' }]
+    const frameOf = (value: string, start: number, end = start) => ({
+      view: project(parse(value, hiding), true),
+      config: hiding,
+      selection: selection(start, end),
+    })
+    const valueAfter = (result: ReturnType<typeof edit>) =>
+      result.type === 'changed' ? result.doc.value : result.type
+    const value = '@[Hidden](7)\nold\n'
+
+    it('keeps them when text replaces everything the input shows', () => {
+      const typed = edit(frameOf(value, 0, 3), {
+        type: 'input',
+        inputType: 'insertText',
+        data: 'x',
+        textAfter: 'x',
+        selectionAfter: selection(1),
+        composing: false,
+      })
+      expect(valueAfter(typed)).toBe('@[Hidden](7)\nx\n')
+      expect(typed.type === 'changed' && typed.removedAtomic).toEqual([])
+      expect(valueAfter(edit(frameOf(value, 0, 3), { type: 'insert-text', text: 'y' }))).toBe(
+        '@[Hidden](7)\ny\n'
+      )
+      expect(valueAfter(edit(frameOf(value, 0, 3), { type: 'paste', text: 'old' }))).toBe(
+        'unchanged'
+      )
+    })
+
+    it('removes them with a deletion of the last visible text', () => {
+      const deleted = edit(frameOf(value, 0, 3), {
+        type: 'input',
+        inputType: 'deleteContentForward',
+        data: null,
+        textAfter: '',
+        selectionAfter: selection(0),
+        composing: false,
+      })
+      expect(valueAfter(deleted)).toBe('')
+    })
+
+    it('puts what a cut removes on the clipboard, so pasting it back restores the value', () => {
+      const before = frameOf('@[Hidden](7)old', 0, 3)
+      expect(copy(before)).toMatchObject({ text: 'old', markup: 'old' })
+      expect(copy(before, true)).toMatchObject({ text: 'old', markup: '@[Hidden](7)old' })
+      expect(valueAfter(edit(before, { type: 'cut' }))).toBe('')
+      expect(valueAfter(edit(frameOf('', 0), { type: 'paste', text: '@[Hidden](7)old' }))).toBe(
+        '@[Hidden](7)old'
+      )
+    })
+
+    it('writes the removed markup, and the visible text, to the clipboard on cut', () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <MentionsInput
+          singleLine
+          defaultValue="@[Hidden](7)old"
+          onMentionsChange={(event) => onMentionsChange(event.value)}
+        >
+          <Mention data={people} definition={{ ...person, displayTransform: () => '' }} />
+        </MentionsInput>
+      )
+      const input = select(0, 3)
+      expect(input.value).toBe('old')
+      const copied = new Map<string, string>()
+      const cut = Object.assign(new Event('cut', { bubbles: true, cancelable: true }), {
+        clipboardData: { setData: (type: string, text: string) => copied.set(type, text) },
+      })
+      fireEvent(input, cut)
+      expect(onMentionsChange.mock.calls).toEqual([['']])
+      expect(copied.get('text/plain')).toBe('old')
+      expect(copied.get('text/react-mentions')).toBe('@[Hidden](7)old')
+    })
   })
 })

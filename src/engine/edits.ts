@@ -331,12 +331,16 @@ function apply<Extra extends Record<string, unknown>>(
   }
 }
 
-export function copy(before: Omit<Frame, 'config'>) {
+/**
+ * What a copy puts on the clipboard. With `cut`, the markup is what the cut removes, which in a
+ * single-line input can be more than the selection.
+ */
+export function copy(before: Omit<Frame, 'config'>, cut = false) {
   const { view, selection: range } = before
   if (range.start === range.end) {
     return null
   }
-  const extent = resolveRange(view, range, 'selection')
+  const extent = resolveRange(view, range, cut ? 'delete' : 'selection')
   return extent
     ? {
         stored: extent.stored,
@@ -366,7 +370,7 @@ export function edit<Extra extends Record<string, unknown>>(
     if (!change) {
       return { type: 'unchanged' }
     }
-    const extent = resolveRange(before.view, change.target, 'edit')
+    const extent = resolveRange(before.view, change.target, change.text === '' ? 'delete' : 'edit')
     return extent
       ? apply(before, extent.stored, change.text, intent)
       : { type: 'rejected', reason: 'invalid-range' }

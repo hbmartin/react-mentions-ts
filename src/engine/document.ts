@@ -234,7 +234,7 @@ export function validRange(range: RangeAt<Control>, text: string): boolean {
 export function resolveRange(
   view: Projection,
   range: RangeAt<Control>,
-  purpose: 'selection' | 'edit' | 'query'
+  purpose: 'selection' | 'edit' | 'delete' | 'query'
 ): Extent | null {
   const { doc } = view
   if (!validRange(range, view.text)) {
@@ -262,10 +262,11 @@ export function resolveRange(
       ? right.plain.end
       : end
   // A single-line input hides line breaks, and an edit keeps the ones beside the
-  // text it leaves. One that leaves no text, once grown to whole mentions, takes
-  // the whole value, so an input that shows nothing holds nothing.
+  // text it leaves. A deletion that leaves no text, once grown to whole mentions,
+  // takes the whole value, so an input that shows nothing holds nothing. An edit
+  // that writes text keeps them: the input shows something afterwards.
   if (
-    purpose === 'edit' &&
+    purpose === 'delete' &&
     view.singleLine &&
     range.start < range.end &&
     toControl(view, from) === 0 &&
@@ -280,6 +281,7 @@ export function resolveRange(
   const storedEnd = Math.max(storedStart, toStored(doc, until, 'start')) as Stored
   return {
     stored: { start: storedStart, end: storedEnd },
-    plain: purpose === 'edit' ? { start: from, end: until } : { start, end },
+    plain:
+      purpose === 'edit' || purpose === 'delete' ? { start: from, end: until } : { start, end },
   }
 }

@@ -518,7 +518,7 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
       })
     }
 
-    // PBT-026, fixed: an edit that leaves no visible text takes the whole value.
+    // PBT-026, fixed: a deletion that leaves no visible text takes the whole value.
     it('Backspace over every character of "ac\\nd" empties it', () => {
       let frame = frameFor('ac\nd', config, 3, 3, true)
       while (frame.view.text.length > 0) {
@@ -615,6 +615,44 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
           return
         }
         expect(result.doc.value).toBe(value.slice(0, replaced.start) + value.slice(replaced.end))
+      }
+    )
+
+    // The pieces a single-line input shows nothing of: breaks, and a mention whose display is one.
+    const HIDDEN = new Set(['\n', '\r\n', '\r', '@[\n](3)'])
+    const hiddenAhead = (pieces: string[]) => pieces.findIndex((piece) => !HIDDEN.has(piece))
+
+    test.prop([
+      fc.array(fc.constantFrom(...PIECES), { minLength: 1, maxLength: 8 }),
+      fc.constantFrom('x', 'yz'),
+      fc.constantFrom('input', 'paste', 'insert-text'),
+    ])(
+      'writing text over everything the input shows keeps what it hides on either side',
+      (pieces, inserted, how) => {
+        const value = pieces.join('')
+        const view = frameFor(value, config, 0, 0, true).view
+        fc.pre(view.text.length > 0)
+        const before = { view, config, selection: selection(0, view.text.length) }
+        const result =
+          how === 'input'
+            ? edit(before, {
+                type: 'input',
+                textAfter: inserted,
+                selectionAfter: selection(inserted.length),
+                inputType: 'insertText',
+                data: inserted,
+                composing: false,
+              })
+            : edit(before, { type: how, text: inserted })
+        expect(result.type).toBe('changed')
+        if (result.type !== 'changed') {
+          return
+        }
+        // The input shows something, so some piece is visible and both counts stop short of it.
+        const leading = pieces.slice(0, hiddenAhead(pieces)).join('')
+        const trailing = pieces.slice(pieces.length - hiddenAhead(pieces.toReversed())).join('')
+        expect(result.view.text).toBe(inserted)
+        expect(result.doc.value).toBe(leading + inserted + trailing)
       }
     )
   })

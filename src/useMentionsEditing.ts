@@ -210,20 +210,22 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       commit(before, edit(before, { type: 'insert-text', text }))
     }
   })
-  const saveSelectionToClipboard = useEventCallback((event: ClipboardEvent): boolean => {
-    const before = frame(true)
-    const fragment = before && copy(before)
-    if (!fragment || !event.clipboardData) {
-      return false
+  const saveSelectionToClipboard = useEventCallback(
+    (event: ClipboardEvent, cut = false): boolean => {
+      const before = frame(true)
+      const fragment = before && copy(before, cut)
+      if (!fragment || !event.clipboardData) {
+        return false
+      }
+      event.clipboardData.setData('text/plain', fragment.text)
+      event.clipboardData.setData('text/react-mentions', fragment.markup)
+      event.clipboardData.setData(
+        'text/html',
+        clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
+      )
+      return true
     }
-    event.clipboardData.setData('text/plain', fragment.text)
-    event.clipboardData.setData('text/react-mentions', fragment.markup)
-    event.clipboardData.setData(
-      'text/html',
-      clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
-    )
-    return true
-  })
+  )
   const clipboard = useEventCallback(
     (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
       if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
@@ -233,7 +235,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (!before) {
         return
       }
-      if (action !== 'paste' && !saveSelectionToClipboard(event)) {
+      if (action !== 'paste' && !saveSelectionToClipboard(event, action === 'cut')) {
         return
       }
       event.preventDefault()

@@ -38,7 +38,7 @@ function target(
   start: number,
   end: number,
   single: boolean,
-  purpose: 'edit' | 'selection' | 'query' = 'edit'
+  purpose: 'edit' | 'delete' | 'selection' | 'query' = 'edit'
 ) {
   // Latest start, earliest end. If inside a token take the surrounding edges.
   const left = edges.filter((at) => at <= start).length - 1
@@ -52,10 +52,10 @@ function target(
     edges[right] === edges[right + 1]
   )
     right++
-  // A single-line edit that leaves nothing visible takes every hidden token too.
+  // A single-line deletion that leaves nothing visible takes every hidden token too.
   if (
     single &&
-    purpose === 'edit' &&
+    purpose === 'delete' &&
     start < end &&
     visible(parts.slice(0, left), single) === '' &&
     visible(parts.slice(right), single) === ''
@@ -72,7 +72,7 @@ function verifyRanges(parts: Token[], single: boolean) {
   for (let start = 0; start <= view.text.length; start++) {
     for (let end = start; end <= view.text.length; end++) {
       const range = selection(start, end)
-      for (const purpose of ['edit', 'selection', 'query'] as const) {
+      for (const purpose of ['edit', 'delete', 'selection', 'query'] as const) {
         const [left, right] = target(parts, edges, start, end, single, purpose)
         const stored = {
           start: raw(parts.slice(0, left)).length,
