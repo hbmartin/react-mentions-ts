@@ -177,6 +177,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   })
 
   const editing = useMentionsEditing<Extra>({
+    projection,
     props,
     stateRef,
     setState,

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Mention, createMarkupSerializer } from './index'
-import { readInsertedMention } from './MentionsInputDerived'
+import { parse, project } from './engine/document'
+import { accept, selection } from './engine/edits'
 import readConfigFromChildren from './utils/readConfigFromChildren'
 
 describe('MentionsInputDerived', () => {
@@ -8,13 +9,31 @@ describe('MentionsInputDerived', () => {
     const base = createMarkupSerializer('@[__display__](__id__)')
     const findAll = vi.fn(base.findAll)
     const config = readConfigFromChildren([
-      <Mention key="mention" trigger="@" data={[]} markup={{ ...base, findAll }} />,
+      <Mention
+        key="mention"
+        trigger="@"
+        data={[]}
+        appendSpaceOnAdd
+        markup={{ ...base, findAll }}
+      />,
     ])
     const value = 'hi @[Ada](ada) '
 
+    const view = project(parse('hi @a', config), false)
+    findAll.mockClear()
     expect(
-      readInsertedMention(value, config, 0, 'hi '.length, 'hi @[Ada](ada)'.length, value.length)
-    ).toEqual({ id: 'ada', caret: 'hi Ada '.length })
+      accept(
+        { view, config, selection: selection(5) },
+        0,
+        { start: 3, end: 5 },
+        { id: 'ada', display: 'Ada' }
+      )
+    ).toMatchObject({
+      type: 'changed',
+      doc: { value },
+      selection: { start: 7, end: 7 },
+      cause: { type: 'pick', mention: { id: 'ada' } },
+    })
     expect(findAll).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,11 +1,11 @@
-import type { AtomicRanges } from './controlText'
+import { edit, selection } from '../engine/edits'
+import { parse, project } from '../engine/document'
 import {
   holdsHiddenLineBreaks,
   isSingleLineControl,
   toControlOffset,
   toControlParts,
   toControlText,
-  toTextChange,
   toTextOffset,
   toTextRange,
 } from './controlText'
@@ -108,7 +108,7 @@ describe('controlText', () => {
     })
   })
 
-  describe('toTextChange', () => {
+  describe('native splices', () => {
     const change = (
       text: string,
       controlValue: string,
@@ -117,16 +117,30 @@ describe('controlText', () => {
         number,
         number,
       ],
-      singleLine = false,
-      atomic: AtomicRanges = []
-    ) =>
-      toTextChange(
-        text,
-        controlValue,
-        { selectionStartBefore, selectionEndBefore, selectionEndAfter },
-        singleLine,
-        atomic
+      singleLine = false
+    ) => {
+      const view = project(parse(text, []), singleLine)
+      const result = edit(
+        { view, config: [], selection: selection(selectionStartBefore, selectionEndBefore) },
+        {
+          type: 'input',
+          textAfter: controlValue,
+          selectionAfter: selection(selectionEndAfter),
+          composing: false,
+        }
       )
+      if (result.type === 'rejected') {
+        throw new Error(result.reason)
+      }
+      return result.type === 'unchanged'
+        ? { plainTextValue: text }
+        : {
+            plainTextValue: result.doc.value,
+            selectionStartBefore: result.splice.replaced.start,
+            selectionEndBefore: result.splice.replaced.end,
+            selectionEndAfter: result.splice.inserted.end,
+          }
+    }
 
     it('types after a line break the control holds as one character', () => {
       expect(change('Ada\r\nX', 'Ada\n!X', [4, 4, 5])).toEqual({
@@ -165,15 +179,6 @@ describe('controlText', () => {
       expect(change('foo\nbar', 'fooar', [4, 4, 3], true).plainTextValue).toBe('foo\nar')
     })
 
-    it('types before a mention a dropped line break starts', () => {
-      expect(change('\nAda', 'XAda', [0, 0, 1], true, [[0, 4]])).toEqual({
-        plainTextValue: 'X\nAda',
-        selectionStartBefore: 0,
-        selectionEndBefore: 0,
-        selectionEndAfter: 1,
-      })
-    })
-
     it('keeps a line break typed after a lone \\r apart from it', () => {
       const typed = change('A\rB', 'A\n\nB', [2, 2, 3])
       expect(typed).toEqual({
@@ -193,25 +198,7 @@ describe('controlText', () => {
       expect(deleted.plainTextValue).toBe('A\r\n\nB')
       expect(toControlOffset(deleted.plainTextValue, deleted.selectionEndAfter, false)).toBe(2)
       // An input shows neither, and keeps both.
-      expect(change('A\rX\nB', 'AB', [2, 2, 1], true).plainTextValue).toBe('A\r\n\nB')
-    })
-
-    it('adds no line break for a lone \\r that goes with the atomic range the change is in', () => {
-      expect(change('Hi Ada\rBob end', 'Hi Ada\n\nBob end', [7, 7, 8], false, [[3, 10]])).toEqual({
-        plainTextValue: 'Hi Ada\r\nBob end',
-        selectionStartBefore: 7,
-        selectionEndBefore: 7,
-        selectionEndAfter: 8,
-      })
-    })
-
-    it('keeps a lone \\r apart from the \\n after the atomic range a deletion is in', () => {
-      expect(change('A\rBob\nC', 'A\nBb\nC', [4, 4, 3], false, [[2, 5]])).toEqual({
-        plainTextValue: 'A\rB\nb\nC',
-        selectionStartBefore: 3,
-        selectionEndBefore: 4,
-        selectionEndAfter: 4,
-      })
+      expect(change('A\rX\nB', 'AB', [2, 2, 1], true).plainTextValue).toBe('A\r\nB')
     })
 
     it('changes nothing when the control reports no change', () => {

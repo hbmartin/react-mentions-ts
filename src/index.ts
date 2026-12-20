@@ -28,6 +28,7 @@ export type {
   MentionsInputChangeTriggerType,
   MentionDefinition,
   MentionSerializer,
+  MentionInsertion,
   MentionSerializerMatch,
   MentionSelection,
   MentionSelectionState,

@@ -4,7 +4,7 @@ import MentionsInput from '../src/MentionsInput'
 import Mention from '../src/Mention'
 import * as mentionsInputChildren from '../src/MentionsInputChildren'
 import * as mentionsInputDerived from '../src/MentionsInputDerived'
-import * as mentionsInputEditing from '../src/MentionsInputEditing'
+import * as mentionsInputEditing from '../src/engine/edits'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import * as utils from '../src/utils'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
@@ -421,7 +421,7 @@ describe('MentionsInput performance', () => {
   })
 
   it('reports paste replacement helper counts over mentions', async () => {
-    const applyPasteSpy = vi.spyOn(mentionsInputEditing, 'applyPasteToMentionsValue')
+    const applyPasteSpy = vi.spyOn(mentionsInputEditing, 'edit')
     const getPlainTextSpy = vi.spyOn(utils, 'getPlainText')
     const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
     const onMentionsChange = vi.fn()
@@ -456,27 +456,25 @@ describe('MentionsInput performance', () => {
     })
 
     const metrics = {
-      applyPasteToMentionsValueCalls: applyPasteSpy.mock.calls.length,
+      editCalls: applyPasteSpy.mock.calls.length,
       mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length,
       getPlainTextCalls: getPlainTextSpy.mock.calls.length,
     }
     emitPerformanceMetric('paste-replace-mention', metrics)
 
-    expect(metrics.applyPasteToMentionsValueCalls).toBe(1)
+    expect(metrics.editCalls).toBe(1)
     expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(10)
     expect(metrics.getPlainTextCalls).toBeLessThanOrEqual(1)
   })
 
   it('reports delete-path helper counts around mentions', async () => {
-    const applyChangeToValueSpy = vi.spyOn(utils, 'applyChangeToValue')
-    const applyInputChangeSpy = vi.spyOn(mentionsInputEditing, 'applyInputChangeToMentionsValue')
+    const applyInputChangeSpy = vi.spyOn(mentionsInputEditing, 'edit')
     const mapPlainTextIndexSpy = vi.spyOn(utils, 'mapPlainTextIndex')
 
     render(<ControlledMentionsInput initialValue="@[Alice](alice)!" />)
 
     const combobox = screen.getByRole('combobox')
 
-    applyChangeToValueSpy.mockClear()
     applyInputChangeSpy.mockClear()
     mapPlainTextIndexSpy.mockClear()
 
@@ -494,14 +492,12 @@ describe('MentionsInput performance', () => {
     })
 
     const metrics = {
-      applyInputChangeToMentionsValueCalls: applyInputChangeSpy.mock.calls.length,
-      applyChangeToValueCalls: applyChangeToValueSpy.mock.calls.length,
+      editCalls: applyInputChangeSpy.mock.calls.length,
       mapPlainTextIndexCalls: mapPlainTextIndexSpy.mock.calls.length,
     }
     emitPerformanceMetric('delete-around-mention', metrics)
 
-    expect(metrics.applyInputChangeToMentionsValueCalls).toBe(1)
-    expect(metrics.applyChangeToValueCalls).toBe(1)
+    expect(metrics.editCalls).toBe(1)
     expect(metrics.mapPlainTextIndexCalls).toBeLessThanOrEqual(12)
   })
 

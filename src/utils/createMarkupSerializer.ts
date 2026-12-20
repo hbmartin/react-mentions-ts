@@ -108,7 +108,12 @@ const createMarkupSerializer = (
   }
 
   const insert: MentionSerializer['insert'] = ({ id, display }) => {
-    return makeMentionsMarkup(markup, id, display)
+    const text = makeMentionsMarkup(markup, id, display)
+    return {
+      markup: text,
+      mention: { start: 0, end: text.length },
+      expectedId: markup.includes(PLACEHOLDERS.id) ? String(id) : display,
+    }
   }
 
   const findAll: MentionSerializer['findAll'] = (value) => {

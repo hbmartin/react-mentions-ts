@@ -42,11 +42,11 @@ describe('readConfigFromChildren', () => {
       const config = readConfigFromChildren(children)
 
       // Simulate adding an emoji mention (trigger: ':')
-      const emojiMarkup = config[1].serializer.insert({ id: '😀', display: '😀' })
+      const emojiMarkup = config[1].serializer.insert({ id: '😀', display: '😀' }).markup
       expect(emojiMarkup).toBe(':[😀](😀)')
 
       // Simulate adding a user mention (trigger: '@')
-      const userMarkup = config[0].serializer.insert({ id: 'john', display: 'John' })
+      const userMarkup = config[0].serializer.insert({ id: 'john', display: 'John' }).markup
       expect(userMarkup).toBe('@[John](john)')
 
       // Test that getPlainText correctly uses each mention's displayTransform
@@ -87,9 +87,9 @@ describe('readConfigFromChildren', () => {
 
       const config = readConfigFromChildren(children)
 
-      const atMention = config[0].serializer.insert({ id: 'user1', display: 'User One' })
-      const colonMention = config[1].serializer.insert({ id: '🎉', display: '🎉' })
-      const hashMention = config[2].serializer.insert({ id: 'tag1', display: 'tag1' })
+      const atMention = config[0].serializer.insert({ id: 'user1', display: 'User One' }).markup
+      const colonMention = config[1].serializer.insert({ id: '🎉', display: '🎉' }).markup
+      const hashMention = config[2].serializer.insert({ id: 'tag1', display: 'tag1' }).markup
 
       const value = `Message ${atMention} ${colonMention} ${hashMention}`
       const plainText = getPlainText(value, config)
@@ -109,10 +109,10 @@ describe('readConfigFromChildren', () => {
 
       expect(config[0].serializer.id).toBe('@[__display__](__id__)|0')
       expect(config[1].serializer.id).toBe('@[__display__](__id__)|1')
-      expect(config[0].serializer.insert({ id: 'first', display: 'First' })).toBe(
+      expect(config[0].serializer.insert({ id: 'first', display: 'First' }).markup).toBe(
         '@[First](first)|0'
       )
-      expect(config[1].serializer.insert({ id: 'second', display: 'Second' })).toBe(
+      expect(config[1].serializer.insert({ id: 'second', display: 'Second' }).markup).toBe(
         '@[Second](second)|1'
       )
     })
@@ -137,8 +137,8 @@ describe('readConfigFromChildren', () => {
 
       const config = readConfigFromChildren(children)
       const value = [
-        config[0].serializer.insert({ id: 'alice|ops', display: 'Alice' }),
-        config[1].serializer.insert({ id: 'eng|platform', display: 'Engineering' }),
+        config[0].serializer.insert({ id: 'alice|ops', display: 'Alice' }).markup,
+        config[1].serializer.insert({ id: 'eng|platform', display: 'Engineering' }).markup,
       ].join(' ')
 
       expect(getPlainText(value, config)).toBe('user:alice|ops team:eng|platform')
