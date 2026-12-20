@@ -84,7 +84,7 @@ it.each([2, 3])(
       (match) => match[1]
     ).sort()
     expect(formats).toEqual(
-      Array.from({ length: size }, (_, index) => '@[__display__](__id__)|' + index)
+      Array.from({ length: size }, (_, index) => `@[__display__](__id__)|${index}`)
     )
     const writer = createMarkupSerializer(formats[1])
     const stored = '@[Ops](8)|1'
