@@ -141,6 +141,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       ownerDocument: document,
       composition,
       propose: owner.propose,
+      advanceSelection: owner.advanceSelection,
       nextCommand: owner.nextCommand,
       projection: owner.frame.view,
       props,
