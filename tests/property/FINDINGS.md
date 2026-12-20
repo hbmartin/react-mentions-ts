@@ -255,7 +255,7 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
 
 ### DOC-1 The README's rendering example
 
-README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?`)". With the default markup and display, the input shows `Hey Walter White, are you there?`, without the `@`: the example test at `tests/MentionsInput.spec.tsx:1653` expects `plainTextValue` to be `'Alpha'` for `@[Alpha](alpha)`, and every Bombadil trace agrees. The code matches the tests, so the README is the thing to correct.
+README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?`)". With the default markup and display, the input shows `Hey Walter White, are you there?`, without the `@`: the example test at `tests/MentionsInput.spec.tsx:1653` expects `plainTextValue` to be `'Alpha'` for `@[Alpha](alpha)`, and every Bombadil trace agrees. The code matches the tests, so the README is the thing to correct. Corrected after 7.0.0.
 
 ### PBT-024 A combining-mark query after a length-changing case fold
 
