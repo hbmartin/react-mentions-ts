@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react'
+import { measureCaretOffset } from './MentionsInputLayout'
 import type { CSSProperties } from 'react'
 import {
   getHighlighterStructuralStyle,
@@ -106,18 +107,6 @@ interface HighlighterCaretProps {
   readonly singleLine: boolean
 }
 
-const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordinates => {
-  const previousElement = caretElement.previousElementSibling as HTMLSpanElement | null
-
-  return {
-    left: caretElement.offsetLeft,
-    top:
-      previousElement === null
-        ? caretElement.offsetTop
-        : previousElement.offsetTop + previousElement.offsetHeight,
-  }
-}
-
 const HighlighterCaret = React.memo(function HighlighterCaret({
   className,
   measureKey,
@@ -145,7 +134,11 @@ const HighlighterCaret = React.memo(function HighlighterCaret({
       return undefined
     }
 
+    let current = true
     const measure = () => {
+      if (!current || caretElement !== caretRef.current) {
+        return
+      }
       const { left, top } = measureCaretOffset(caretElement)
       updatePosition(left, top)
     }
@@ -160,6 +153,7 @@ const HighlighterCaret = React.memo(function HighlighterCaret({
     }
 
     return () => {
+      current = false
       if (rafId !== undefined && typeof globalThis.cancelAnimationFrame === 'function') {
         globalThis.cancelAnimationFrame(rafId)
       }

@@ -125,6 +125,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     const hasInlineSuggestion = suggestionsQuery.inlineSuggestionDetails !== null
     const canApplyInlineSuggestion = () => suggestionsQuery.getInlineSuggestionDetails() !== null
     const caretLayout = useCaretLayout({
+      frame: owner.frame,
       props,
       inputElementRef,
       state,
@@ -282,6 +283,12 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
   }
 ) as typeof MentionsInput
 
+function mountCaret(highlighter: HTMLDivElement, left = 0, top = 0) {
+  const marker = document.createElement('span')
+  marker.setAttribute('data-mentions-caret', '')
+  Object.defineProperties(marker, { offsetLeft: { value: left }, offsetTop: { value: top } })
+  highlighter.append(marker)
+}
 const PublicMentionsInput = MentionsInput
 
 describe('MentionsInput', () => {
@@ -5997,11 +6004,11 @@ describe('MentionsInput', () => {
 
       const instance = ref.current as unknown as any
       instance.suggestionsElement = document.createElement('div')
+      mountCaret(instance.highlighterElement)
       act(() => {
         instance.setState({
           selectionStart: 0,
           selectionEnd: 0,
-          caretPosition: { left: 0, top: 0 },
         })
       })
       const updateSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
@@ -6056,11 +6063,11 @@ describe('MentionsInput', () => {
 
       const instance = ref.current as unknown as any
       instance.suggestionsElement = document.createElement('div')
+      mountCaret(instance.highlighterElement)
       act(() => {
         instance.setState({
           selectionStart: 0,
           selectionEnd: 0,
-          caretPosition: { left: 0, top: 0 },
         })
       })
       const updateSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
@@ -6353,7 +6360,7 @@ describe('MentionsInput', () => {
       Object.defineProperty(highlighter, 'offsetWidth', { value: 200, configurable: true })
       Object.defineProperty(container, 'offsetWidth', { value: 320, configurable: true })
 
-      instance.state.caretPosition = { left: 10, top: 12 }
+      mountCaret(highlighter, 10, 12)
       instance.state.suggestionsPosition = {}
 
       act(() => {
@@ -6410,7 +6417,7 @@ describe('MentionsInput', () => {
       instance.highlighterElement = highlighter
       instance.suggestionsElement = suggestions
       instance.containerElement = container
-      instance.state.caretPosition = { left: 32, top: 18 }
+      mountCaret(highlighter, 32, 18)
       instance.state.suggestionsPosition = {}
 
       act(() => {

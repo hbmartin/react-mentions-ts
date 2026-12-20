@@ -20,7 +20,6 @@ const createInitialMentionsInputState = <
 >(): MentionsInputState<Extra> => ({
   selectionStart: null,
   selectionEnd: null,
-  caretPosition: null,
   suggestionsPosition: {},
   inlineSuggestionPosition: null,
   highlighterRecomputeVersion: 0,

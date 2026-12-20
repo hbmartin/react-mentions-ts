@@ -1,4 +1,4 @@
-// Review traces from bce95d3. Each temporary expected failure names its owning stage.
+// Regression traces from the review of bce95d3.
 import { createRef } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
@@ -212,8 +212,7 @@ it('does not treat an old pointer gesture as a fresh pick after a query changes'
 
 const css =
   '[data-slot=highlighter],[data-slot=input] {font:16px/24px monospace; padding:0; border:none; height:72px; width:300px; box-sizing:border-box;}'
-// Stage 8
-it.fails('PBT-020 positions the overlay at the new caret from the first frame', async () => {
+it('PBT-020 positions the overlay at the new caret from the first frame', async () => {
   await renderBrowser(
     <>
       <style>{css}</style>

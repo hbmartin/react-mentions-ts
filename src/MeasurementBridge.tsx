@@ -12,6 +12,7 @@ export interface MeasurementBridgeProps {
 }
 
 const ALL_MEASUREMENT_FLAGS: Partial<PendingViewSync> = {
+  resizeTextarea: true,
   syncScroll: true,
   measureSuggestions: true,
   measureInline: true,
@@ -59,13 +60,17 @@ const MeasurementBridge = ({
       return undefined
     }
 
+    let current = true
     const observer = new resizeObserverConstructor(() => {
-      callback()
+      if (current) {
+        callback()
+      }
     })
 
     observer.observe(element)
 
     return () => {
+      current = false
       observer.disconnect()
     }
   })

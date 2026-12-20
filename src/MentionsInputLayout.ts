@@ -1,3 +1,4 @@
+import type { BoundFrame } from './engine/adapter'
 import { place } from './engine/placement'
 import type { CSSProperties } from 'react'
 import type {
@@ -11,7 +12,37 @@ import type {
 import { areMentionConfigsEqual } from './MentionsInputChildren'
 import { getInputStructuralStyle } from './structuralStyles'
 
+export interface MeasurementKey {
+  readonly frame: BoundFrame
+  readonly target: Element | null
+  readonly content: object | null
+  readonly inline: boolean
+  readonly highlighter: HTMLDivElement | null
+  readonly overlay: HTMLDivElement | null
+}
+
+export const sameMeasurement = (left: MeasurementKey, right: MeasurementKey): boolean =>
+  left.frame === right.frame &&
+  left.target === right.target &&
+  left.content === right.content &&
+  left.inline === right.inline &&
+  left.highlighter === right.highlighter &&
+  left.overlay === right.overlay
+
+export const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordinates => {
+  const previousElement = caretElement.previousElementSibling as HTMLSpanElement | null
+
+  return {
+    left: caretElement.offsetLeft,
+    top:
+      previousElement === null
+        ? caretElement.offsetTop
+        : previousElement.offsetTop + previousElement.offsetHeight,
+  }
+}
+
 export interface PendingViewSync {
+  resizeTextarea: boolean
   syncScroll: boolean
   measureSuggestions: boolean
   measureInline: boolean
@@ -46,7 +77,6 @@ export interface ViewSyncCommit<Extra extends Record<string, unknown> = Record<s
   selectionStart: number | null
   selectionEnd: number | null
   generatedId: string | null
-  caretPosition: CaretCoordinates | null
 }
 
 export interface ViewSyncDecision {
@@ -144,6 +174,7 @@ const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
 }
 
 export const createPendingViewSync = (): PendingViewSync => ({
+  resizeTextarea: false,
   syncScroll: false,
   measureSuggestions: false,
   measureInline: false,
@@ -151,6 +182,7 @@ export const createPendingViewSync = (): PendingViewSync => ({
 })
 
 export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
+  pendingViewSync.resizeTextarea ||
   pendingViewSync.syncScroll ||
   pendingViewSync.measureSuggestions ||
   pendingViewSync.measureInline ||
@@ -160,6 +192,7 @@ export const mergePendingViewSync = (
   current: PendingViewSync,
   next: Partial<PendingViewSync>
 ): PendingViewSync => ({
+  resizeTextarea: current.resizeTextarea || next.resizeTextarea === true,
   syncScroll: current.syncScroll || next.syncScroll === true,
   measureSuggestions: current.measureSuggestions || next.measureSuggestions === true,
   measureInline: current.measureInline || next.measureInline === true,
@@ -173,6 +206,7 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
   if (previousCommit === null) {
     return {
       flags: {
+        resizeTextarea: true,
         syncScroll: true,
         measureSuggestions: true,
         measureInline: true,
@@ -198,13 +232,12 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
     previousCommit.hasInlineSuggestion !== currentCommit.hasInlineSuggestion
   const flags: Partial<PendingViewSync> = {}
 
-  if (valueChanged || previousCommit.autoResize !== currentCommit.autoResize) {
-    flags.syncScroll = true
-    flags.measureSuggestions = true
-    flags.measureInline = true
-  }
-
-  if (previousCommit.singleLine !== currentCommit.singleLine) {
+  if (
+    valueChanged ||
+    previousCommit.autoResize !== currentCommit.autoResize ||
+    previousCommit.singleLine !== currentCommit.singleLine
+  ) {
+    flags.resizeTextarea = true
     flags.syncScroll = true
     flags.measureSuggestions = true
     flags.measureInline = true
@@ -222,16 +255,16 @@ export const getViewSyncDecision = <Extra extends Record<string, unknown>>(
 
   if (suggestionsContentLayoutChanged) {
     flags.measureSuggestions = true
+    if (currentCommit.isInlineAutocomplete) {
+      flags.measureInline = true
+    }
   }
 
   if (inlineSuggestionVisibilityChanged) {
     flags.measureInline = true
   }
 
-  if (
-    previousCommit.generatedId !== currentCommit.generatedId ||
-    previousCommit.caretPosition !== currentCommit.caretPosition
-  ) {
+  if (previousCommit.generatedId !== currentCommit.generatedId) {
     flags.measureSuggestions = true
     flags.measureInline = true
   }

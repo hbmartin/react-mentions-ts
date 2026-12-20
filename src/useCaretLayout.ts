@@ -14,10 +14,18 @@ import {
   getTextareaResizePatch,
   hasPendingViewSync,
   mergePendingViewSync,
+  measureCaretOffset,
+  sameMeasurement,
 } from './MentionsInputLayout'
-import type { PendingViewSync, ViewSyncCommit, ViewSyncPatch } from './MentionsInputLayout'
+import type {
+  MeasurementKey,
+  PendingViewSync,
+  ViewSyncCommit,
+  ViewSyncPatch,
+} from './MentionsInputLayout'
 import type { SetMentionsInputState } from './MentionsInputState'
 import type {
+  CaretCoordinates,
   InputElement,
   MentionsInputProps,
   MentionsInputState,
@@ -50,7 +58,8 @@ interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
   getHasInlineSuggestion: () => boolean
-  suggestionsLayoutKey: object | string | null
+  frame: MeasurementKey['frame']
+  suggestionsLayoutKey: object | null
 }
 
 const getExplicitId = (id: unknown): string | null =>
@@ -76,6 +85,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const highlighterElementRef = useRef<HTMLDivElement | null>(null)
   const suggestionsElementRef = useRef<HTMLDivElement | null>(null)
   const defaultSuggestionsPortalHostRef = useRef<HTMLElement | null>(null)
+  const measuredCaret = useRef<CaretCoordinates | null>(null)
+  const queuedMeasurement = useRef<MeasurementKey | null>(null)
   const pendingViewSyncRef = useRef<PendingViewSync>(createPendingViewSync())
   const isFlushingViewSyncRef = useRef(false)
   const scrollSyncFrameRef = useRef<number | null>(null)
@@ -143,10 +154,48 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     return inputElementRef.current?.ownerDocument.body ?? defaultSuggestionsPortalHostRef.current
   })
 
+  // Below the caret, the list's height cannot affect placement. A page or
+  // loading indicator changing inside the same node needs no new portal probe.
+  // Above and auto placement depend on the height of the current content.
+  const placementContent = useEventCallback(() => {
+    const { props, isInlineAutocomplete, suggestionsLayoutKey } = argsRef.current
+    return !isInlineAutocomplete && (props.suggestionsPlacement ?? 'below') === 'below'
+      ? suggestionsElementRef.current
+      : suggestionsLayoutKey
+  })
+
+  const measurementKey = useEventCallback((): MeasurementKey => {
+    const { frame, isInlineAutocomplete: inline } = argsRef.current
+    return {
+      frame,
+      inline,
+      content: placementContent(),
+      highlighter: highlighterElementRef.current,
+      overlay: suggestionsElementRef.current,
+      target: inline
+        ? (highlighterElementRef.current?.parentElement ?? null)
+        : (resolvePortalHost() ?? containerElementRef.current),
+    }
+  })
+
+  // Scroll and resize work survives a new frame. Placement only belongs to
+  // the frame and DOM nodes that requested it, including a portal remount.
+  const discardStalePlacement = useEventCallback(() => {
+    const queued = queuedMeasurement.current
+    if (queued && !sameMeasurement(queued, measurementKey())) {
+      pendingViewSyncRef.current.measureSuggestions = false
+      pendingViewSyncRef.current.measureInline = false
+      queuedMeasurement.current = null
+    }
+  })
+
   const resolveViewSyncFlags = useEventCallback(
     (flags: Partial<PendingViewSync>): Partial<PendingViewSync> => {
       const nextFlags: Partial<PendingViewSync> = {}
 
+      if (flags.resizeTextarea === true) {
+        nextFlags.resizeTextarea = true
+      }
       if (flags.syncScroll === true) {
         nextFlags.syncScroll = true
       }
@@ -214,11 +263,16 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const updateSuggestionsPosition = useEventCallback((): boolean => {
     const frame = argsRef.current
     const { props, stateRef, setState } = frame
-    const caretPosition = stateRef.current.caretPosition
     const suggestions = suggestionsElementRef.current
     const highlighter = highlighterElementRef.current
     const container = containerElementRef.current
 
+    // The marker has already been committed. Sample it in this layout
+    // pass, after box and scroll sync, before the first visible paint.
+    const marker =
+      suggestions && highlighter?.querySelector<HTMLSpanElement>('[data-mentions-caret]')
+    const caretPosition = marker ? measureCaretOffset(marker) : null
+    measuredCaret.current = caretPosition
     if (!caretPosition || !suggestions || !highlighter || !container) {
       if (areSuggestionsPositionsEqual({}, stateRef.current.suggestionsPosition)) {
         return false
@@ -315,15 +369,17 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     isFlushingViewSyncRef.current = true
 
     try {
+      discardStalePlacement()
+      queuedMeasurement.current = null
       const pendingViewSync = pendingViewSyncRef.current
       pendingViewSyncRef.current = createPendingViewSync()
       const patch = createViewSyncPatch()
-      let layoutDidChange = false
+      // Scroll events mirror the box. Only a committed value or a change
+      // to the box itself needs to measure and reset the textarea's height.
+      let layoutDidChange = pendingViewSync.resizeTextarea && resetTextareaHeight()
 
-      if (pendingViewSync.syncScroll) {
+      if (pendingViewSync.syncScroll || pendingViewSync.resizeTextarea) {
         patch.syncedScroll = true
-        // Resize the textarea first, so the highlighter copies its final box.
-        layoutDidChange = resetTextareaHeight() || layoutDidChange
         layoutDidChange = updateHighlighterScroll() || layoutDidChange
       }
 
@@ -353,7 +409,11 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
         flushNow?: boolean
       } = {}
     ): void => {
+      discardStalePlacement()
       const filteredFlags = resolveViewSyncFlags(flags)
+      if (filteredFlags.measureSuggestions === true || filteredFlags.measureInline === true) {
+        queuedMeasurement.current = measurementKey()
+      }
       pendingViewSyncRef.current = mergePendingViewSync(pendingViewSyncRef.current, filteredFlags)
 
       if (!hasPendingViewSync(pendingViewSyncRef.current)) {
@@ -389,15 +449,22 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     })
   })
 
-  const handleCaretPositionChange = useEventCallback(
-    (position: MentionsInputState<Extra>['caretPosition']): void => {
-      argsRef.current.setState({ caretPosition: position })
-      requestViewSync({
-        measureSuggestions: true,
-        measureInline: true,
-      })
+  const handleCaretPositionChange = useEventCallback((position: CaretCoordinates): void => {
+    // The highlighter may detect a later font or box change. This sample
+    // only invalidates geometry; placement always reads the live marker.
+    const measured = measuredCaret.current
+    if (
+      measured?.left === position.left &&
+      measured.top === position.top &&
+      !argsRef.current.isInlineAutocomplete
+    ) {
+      return
     }
-  )
+    requestViewSync({
+      measureSuggestions: true,
+      measureInline: true,
+    })
+  })
 
   const handleInputScroll = useEventCallback((): void => {
     requestViewSync(
@@ -455,6 +522,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       didUnmountRef.current = true
       cancelScheduledFrame(scrollSyncFrameRef)
       cancelScheduledFrame(autoResizeFrameRef)
+      queuedMeasurement.current = null
       pendingHighlighterRecomputeRef.current = false
       queuedHighlighterRecomputeRef.current = false
     }
@@ -473,15 +541,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   }, [args.state.highlighterRecomputeVersion, scheduleHighlighterRecompute])
 
   useLayoutEffect(() => {
-    const {
-      props,
-      state,
-      value,
-      config,
-      isInlineAutocomplete,
-      hasInlineSuggestion,
-      suggestionsLayoutKey,
-    } = argsRef.current
+    const { props, state, value, config, isInlineAutocomplete, hasInlineSuggestion } =
+      argsRef.current
     const previousCommit = previousCommitRef.current
     const currentCommit: ViewSyncCommit<Extra> = {
       value,
@@ -493,11 +554,10 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       suggestionsPortalHost: props.suggestionsPortalHost,
       isInlineAutocomplete,
       hasInlineSuggestion,
-      suggestionsLayoutKey,
+      suggestionsLayoutKey: placementContent(),
       selectionStart: state.selectionStart,
       selectionEnd: state.selectionEnd,
       generatedId: state.generatedId,
-      caretPosition: state.caretPosition,
     }
     const decision = getViewSyncDecision(previousCommit, currentCommit)
 
@@ -519,12 +579,12 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.props.singleLine,
     args.props.suggestionsPlacement,
     args.props.suggestionsPortalHost,
-    args.state.caretPosition,
     args.state.generatedId,
     args.state.selectionEnd,
     args.state.selectionStart,
     args.suggestionsLayoutKey,
     args.value,
+    placementContent,
     ensureGeneratedId,
     flushPendingViewSync,
     requestViewSync,
@@ -536,7 +596,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   useLayoutEffect(() => {
     if (readInputAttributes(inputElementRef.current) !== syncedInputAttributesRef.current) {
       requestViewSync(
-        { syncScroll: true, measureSuggestions: true, measureInline: true },
+        { resizeTextarea: true, syncScroll: true, measureSuggestions: true, measureInline: true },
         { flushNow: true }
       )
     }
