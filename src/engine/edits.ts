@@ -91,30 +91,29 @@ export function inferReplacement(
   const caret = input.selectionAfter.end
   // A stale selection can cover a preceding label. Conversely an IME
   // can report the entire recomposed word for a one-character insertion.
-  const data = input.data
-  const from = caret - (data?.length ?? 0)
+  const data = input.data ?? ''
+  const from = caret - data.length
   const until = caret + old.length - next.length
+  // Both candidates end at the same old offset when the suffix survives.
+  const sameSuffix = until >= 0 && old.slice(until) === next.slice(caret)
   const matchesData =
-    data !== null &&
-    data !== undefined &&
+    sameSuffix &&
     data.length > 0 &&
     from >= 0 &&
     until >= from &&
     next.slice(from, caret) === data &&
-    old.slice(0, from) === next.slice(0, from) &&
-    old.slice(until) === next.slice(caret)
+    next.startsWith(old.slice(0, from))
   // Prefer the narrower reconstruction unless the tracked composition
   // explicitly selected a wider range.
-  const width = next.length - old.length + end - start
   if (
     (!matchesData ||
       start >= from ||
       input.composing ||
       input.inputType === 'insertCompositionText') &&
-    width >= 0 &&
-    start + width === caret &&
-    next.startsWith(old.slice(0, start)) &&
-    next.slice(caret) === old.slice(end)
+    sameSuffix &&
+    end === until &&
+    start <= caret &&
+    next.startsWith(old.slice(0, start))
   ) {
     return { target: before.selection, text: next.slice(start, caret) }
   }
