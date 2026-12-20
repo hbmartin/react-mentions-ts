@@ -22,6 +22,9 @@ import { propertyTimeout } from './fcConfig'
 //
 // v7: 6.0's MentionsInputQueryState helpers are gone. The same contract now lives in one
 // reducer, `transition(state, action)` in src/engine/suggestions.ts, which this model drives.
+// The reducer starts and cancels requests through the effects it returns: the model predicts
+// every effect, including the cursor a page request carries, and responses only ever come
+// back through requests an effect started.
 
 const people = createElement(Mention, {
   key: 'a',
@@ -80,7 +83,18 @@ interface SessionModel {
   query: string
   ids: string[]
   status: Status
-  hasNext: boolean
+  /** The cursor the next page request carries: the last page's, or the failed page's. */
+  cursor: number | null
+  /** The request the session waits for, as the effect that started it carried it. */
+  request: Request | null
+}
+
+/** A request the model expects an effect to start. */
+interface ExpectedStart {
+  readonly kind: Kind
+  readonly type: Request['type']
+  readonly query: string
+  readonly cursor: number | null
 }
 
 interface Model {
@@ -114,6 +128,13 @@ const refocus = (model: Model): void => {
   model.focus = kept ?? keys.at(0) ?? null
 }
 
+const startOf = (request: Request): ExpectedStart => ({
+  kind: request.query.kind as Kind,
+  type: request.type,
+  query: request.query.query,
+  cursor: request.type === 'page' ? (request.cursor as number) : null,
+})
+
 const pendingOf = (real: Real, kind: Kind): Request | null => {
   const phase = real.state?.sessions.get(kind)?.phase
   return phase !== undefined && 'request' in phase ? phase.request : null
@@ -144,21 +165,46 @@ const checkInvariants = (model: Model, real: Real): void => {
   ).toEqual(model.focus)
 }
 
-const apply = (real: Real, action: Parameters<typeof transition>[1]) => {
+/** The requests the model's sessions wait for: what a change of queries or a close cancels. */
+const pendingRequests = (model: Model): Request[] =>
+  model.sessions === null
+    ? []
+    : [...model.sessions.values()].flatMap(({ request }) => (request === null ? [] : [request]))
+
+/**
+ * Applies an action and checks its effects against the model's: it cancels exactly the
+ * requests in `cancel`, before it starts any, then starts the requests in `start`, in order.
+ * Returns the state before and the requests it started.
+ */
+const apply = (
+  real: Real,
+  action: Parameters<typeof transition>[1],
+  expected: { cancel: ReadonlyArray<Request>; start: ReadonlyArray<ExpectedStart> }
+) => {
   const before = real.state
   const { next, effects } = transition(real.state, action)
   real.state = next
-  for (const effect of effects) {
-    if (effect.type === 'start') {
-      real.requests.push(effect.request)
-      // A started request is the one its session now waits for.
-      expect(pendingOf(real, effect.request.query.kind as Kind)).toBe(effect.request)
-    } else {
-      // A cancelled request is no longer pending anywhere.
-      expect(KINDS.some((kind) => pendingOf(real, kind) === effect.request)).toBe(false)
-    }
+  const cancelled = effects.flatMap((effect) => (effect.type === 'cancel' ? [effect.request] : []))
+  const started = effects.flatMap((effect) => (effect.type === 'start' ? [effect.request] : []))
+  expect(effects.map(({ type }) => type)).toEqual([
+    ...cancelled.map(() => 'cancel'),
+    ...started.map(() => 'start'),
+  ])
+  expect(cancelled).toHaveLength(expected.cancel.length)
+  for (const request of expected.cancel) {
+    expect(cancelled).toContain(request)
   }
-  return before
+  expect(started.map(startOf)).toEqual(expected.start)
+  for (const request of started) {
+    real.requests.push(request)
+    // A started request is the one its session now waits for.
+    expect(pendingOf(real, request.query.kind as Kind)).toBe(request)
+  }
+  for (const request of cancelled) {
+    // A cancelled request is no longer pending anywhere.
+    expect(KINDS.some((kind) => pendingOf(real, kind) === request)).toBe(false)
+  }
+  return { before, started }
 }
 
 class Observe implements fc.Command<Model, Real> {
@@ -180,17 +226,18 @@ class Observe implements fc.Command<Model, Real> {
       caret: view.text.length as Context<Record<string, unknown>>['caret'],
       inline: false,
     }
-    const before = real.state
-    apply(real, { type: 'observe', context, reason: this.reason })
-
-    if (before === null && this.reason === 'external') {
-      // The parent changing the value does not open a list.
-      expect(real.state).toBeNull()
-    } else if (before !== null && before.context.view === view) {
-      // Nothing the queries read has changed.
+    const action = { type: 'observe', context, reason: this.reason } as const
+    if (
+      (real.state === null && this.reason === 'external') ||
+      (real.state !== null && real.state.context.view === view)
+    ) {
+      // The parent changing the value does not open a list, and nothing changes
+      // when nothing the queries read has changed.
+      const { before } = apply(real, action, { cancel: [], start: [] })
       expect(real.state).toBe(before)
     } else {
       const sessions = new Map<Kind, SessionModel>()
+      const starts: ExpectedStart[] = []
       for (const { kind, start, query } of queries) {
         const old = model.sessions?.get(kind)
         const related = old !== undefined && old.start === start
@@ -204,8 +251,19 @@ class Observe implements fc.Command<Model, Real> {
           query,
           ids: related && (this.reason !== 'external' || identical) ? old.ids : [],
           status: 'loading',
-          hasNext: false,
+          cursor: null,
+          request: null,
         })
+        starts.push({ kind, type: 'first', query, cursor: null })
+      }
+      // Every request the old sessions waited for is cancelled: a session that is
+      // kept is a ready one, which waits for nothing.
+      const { started } = apply(real, action, { cancel: pendingRequests(model), start: starts })
+      for (const request of started) {
+        const session = sessions.get(request.query.kind as Kind)
+        if (session !== undefined) {
+          session.request = request
+        }
       }
       model.sessions = sessions.size === 0 ? null : sessions
       model.textIndex = this.textIndex
@@ -228,16 +286,18 @@ class Respond implements fc.Command<Model, Real> {
   ) {}
   check = (): boolean => true
   run(model: Model, real: Real): void {
+    // Only a request an effect started can be answered: the one the model's session
+    // waits for, or any earlier one.
     const request =
       this.stale === null
-        ? pendingOf(real, this.kind)
+        ? (model.sessions?.get(this.kind)?.request ?? null)
         : (real.requests.at(-1 - (this.stale % (real.requests.length || 1))) ?? null)
     if (request === null) {
       return
     }
     // An earlier request may still be the one its own kind waits for.
     const target = request.query.kind as Kind
-    const pending = pendingOf(real, target)
+    const pending = model.sessions?.get(target)?.request ?? null
     real.counter += 1
     const items: MentionDataItem[] = Array.from({ length: this.count }, (_, index) => ({
       id: `${target}${real.counter}-${index}`,
@@ -251,7 +311,7 @@ class Respond implements fc.Command<Model, Real> {
         items.push({ id: again, display: 'again' })
       }
     }
-    const before = apply(
+    const { before } = apply(
       real,
       this.outcome === 'failed'
         ? { type: 'failed', request, error: new Error('provider') }
@@ -264,21 +324,25 @@ class Respond implements fc.Command<Model, Real> {
               hasMore: this.hasMore,
               paginated: true,
             },
-          }
+          },
+      { cancel: [], start: [] }
     )
     if (request !== pending || session === undefined) {
       // Stale: a request that is not pending changes nothing.
       expect(real.state).toBe(before)
     } else {
       const first = request.type === 'first'
+      session.request = null
       if (this.outcome === 'failed') {
         session.status = first ? 'failed' : 'page-failed'
         session.ids = first ? [] : session.ids
+        // A failed page can be asked for again, with the same cursor.
+        session.cursor = first ? null : session.cursor
       } else {
         const ids = [...(first ? [] : session.ids), ...items.map(({ id }) => String(id))]
         session.ids = ids.filter((id, index) => ids.indexOf(id) === index)
         session.status = 'ready'
-        session.hasNext = this.hasMore
+        session.cursor = this.hasMore ? real.counter : null
       }
       refocus(model)
     }
@@ -292,13 +356,24 @@ class More implements fc.Command<Model, Real> {
   constructor(readonly kind: Kind) {}
   check = (): boolean => true
   run(model: Model, real: Real): void {
-    const before = apply(real, { type: 'more', kind: this.kind })
     const session = model.sessions?.get(this.kind)
     const canPage =
       session !== undefined &&
-      ((session.status === 'ready' && session.hasNext) || session.status === 'page-failed')
+      session.cursor !== null &&
+      (session.status === 'ready' || session.status === 'page-failed')
+    const { before, started } = apply(
+      real,
+      { type: 'more', kind: this.kind },
+      {
+        cancel: [],
+        start: canPage
+          ? [{ kind: this.kind, type: 'page', query: session.query, cursor: session.cursor }]
+          : [],
+      }
+    )
     if (canPage) {
       session.status = 'paging'
+      session.request = started[0]
     } else {
       expect(real.state).toBe(before)
     }
@@ -313,7 +388,7 @@ class Focus implements fc.Command<Model, Real> {
   run(model: Model, real: Real): void {
     const keys = visibleKeys(model)
     const key = keys[this.target % keys.length]
-    apply(real, { type: 'focus', key })
+    apply(real, { type: 'focus', key }, { cancel: [], start: [] })
     model.focus = key
     checkInvariants(model, real)
   }
@@ -323,7 +398,7 @@ class Focus implements fc.Command<Model, Real> {
 class Close implements fc.Command<Model, Real> {
   check = (): boolean => true
   run(model: Model, real: Real): void {
-    apply(real, { type: 'close' })
+    apply(real, { type: 'close' }, { cancel: pendingRequests(model), start: [] })
     model.sessions = null
     model.focus = null
     model.textIndex = null
