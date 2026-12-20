@@ -2,8 +2,7 @@ import { fc, test } from '@fast-check/vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { createRef } from 'react'
 import type { RefObject } from 'react'
-import { afterAll, describe, expect, vi } from 'vitest'
-import { MentionsInput } from '../../../src'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { MentionsInputHandle } from '../../../src/types'
 import {
   deletionLosesCaret,
@@ -18,8 +17,8 @@ import { KNOWN_BUGS, knownBug } from '../knownBugs'
 import {
   Harness,
   checkInvariants,
-  expectAriaReferencesExist,
   relaxFor,
+  sameTextKeepsSelection,
   showStats,
   stepCounts,
   whileReplaying,
@@ -39,7 +38,7 @@ import {
   setCaret,
 } from './mentionsModel'
 import type { EditorModel } from './mentionsModel'
-import { SCENARIOS, mentionElements, scenarioConfigCase, usableItems } from './scenarios'
+import { SCENARIOS, scenarioConfigCase, usableItems } from './scenarios'
 import type { Scenario } from './scenarios'
 
 // Model-based test of the component in jsdom (plan, Layer 2). Each run renders
@@ -127,6 +126,10 @@ afterAll(() => {
 
 const position = (value: number, length: number): number => value % (length + 1)
 
+// v7 keeps a pasted line break in a single-line value and hides it from the <input>
+// (docs/architecture/v7/README.md section 2, "An input removes CR and LF"). The model
+// counts the caret in plain text, so it leaves line breaks out of single-line scenarios;
+// "single-line inputs hide the line breaks the value keeps" below checks the contract.
 const hasLineBreak = (text: string): boolean => /[\r\n]/.test(text)
 
 class SelectCommand implements MentionsCommand {
@@ -310,11 +313,7 @@ class PasteCommand implements MentionsCommand {
 
   check = (model: EditorModel): boolean =>
     (this.text !== null || model.clipboard !== null) &&
-    !(
-      model.scenario.singleLine &&
-      relaxFor(KNOWN_BUGS.singleLineNewlines) &&
-      hasLineBreak(this.text ?? '')
-    )
+    !(model.scenario.singleLine && hasLineBreak(this.text ?? ''))
 
   async run(model: EditorModel, real: Real): Promise<void> {
     placeSelection(model, real)
@@ -325,8 +324,9 @@ class PasteCommand implements MentionsCommand {
       this.text === null
         ? replaceSelection(model, model.clipboard ?? [])
         : replaceSelectionWithText(model, this.text)
+    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, true)
+    setCaret(model, next.caret, !keepsSelection)
     model.suggestionsCheck = afterUnrefreshedEdit(model)
     await settle(real)
     checkInvariants(model, real, this.toString())
@@ -349,6 +349,15 @@ class CutCommand implements MentionsCommand {
     real.clipboard = new Map()
     fireEvent.cut(real.input, { clipboardData: clipboardData(real.clipboard) })
 
+    if (isCollapsed(model)) {
+      // A cut with nothing selected changes nothing, even with the caret inside a mention
+      // (PBT-006, fixed in v7). While that bug was active, check() kept this case out.
+      model.clipboard = []
+      await settle(real)
+      checkInvariants(model, real, this.toString())
+      return
+    }
+
     const { selectionStart: start, selectionEnd: end } = model
     const snapped = snapOutOfMentions(model.value.segments, start, end)
     model.clipboard = segmentsBetween(model.value, start, end)
@@ -367,12 +376,7 @@ class CutCommand implements MentionsCommand {
 class InsertTextCommand implements MentionsCommand {
   constructor(readonly text: string) {}
 
-  check = (model: EditorModel): boolean =>
-    !(
-      model.scenario.singleLine &&
-      relaxFor(KNOWN_BUGS.singleLineNewlines) &&
-      hasLineBreak(this.text)
-    )
+  check = (model: EditorModel): boolean => !(model.scenario.singleLine && hasLineBreak(this.text))
 
   async run(model: EditorModel, real: Real): Promise<void> {
     placeSelection(model, real)
@@ -380,8 +384,9 @@ class InsertTextCommand implements MentionsCommand {
       real.handle.current?.insertText(this.text)
     })
     const next = replaceSelectionWithText(model, this.text)
+    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, true)
+    setCaret(model, next.caret, !keepsSelection)
     refreshed(model)
     await settle(real)
     checkInvariants(model, real, this.toString())
@@ -574,98 +579,44 @@ describe('MentionsInput model (jsdom)', () => {
     propertyTimeout(1000)
   )
 
-  knownBug(KNOWN_BUGS.singleLineNewlines, 'insertText("\\n") into a single-line input', () =>
-    replay(SCENARIOS[4], new InsertTextCommand('\n'))
+  // PBT-014 is by design in v7: the value keeps the line break and the input hides it.
+  it('single-line inputs hide the line breaks the value keeps', async () => {
+    await withHarness(SCENARIOS[4], async (setup) => {
+      const { real } = setup()
+      act(() => {
+        real.handle.current?.insertText('\n')
+      })
+      await settle(real)
+      expect([real.recorder.value, real.input.value]).toEqual(['\n', ''])
+    })
+    await withHarness(SCENARIOS[4], async (setup) => {
+      const { model, real } = setup()
+      await new TypeCommand('a').run(model, real)
+      fireEvent.paste(real.input, {
+        clipboardData: clipboardData(new Map([['text/plain', 'x\r\ny']])),
+      })
+      await settle(real)
+      expect([real.recorder.value, real.input.value, real.input.selectionStart]).toEqual([
+        'ax\ny',
+        'axy',
+        3,
+      ])
+    })
+  })
+
+  knownBug(KNOWN_BUGS.sameTextInsertKeepsSelection, 'pasting "@" over a selected "@"', () =>
+    replay(SCENARIOS[0], new TypeCommand('x@y'), new SelectCommand(1, 2), new PasteCommand('@'))
   )
 
-  knownBug(KNOWN_BUGS.singleLineNewlines, 'pasting two lines into a single-line input', () =>
-    replay(SCENARIOS[4], new TypeCommand('a'), new PasteCommand('x\r\ny'))
-  )
-
-  knownBug(KNOWN_BUGS.caretAfterPick, 'picking Alice Smith with the markup @<__id__>', () =>
-    replay(
-      SCENARIOS[2],
-      new TypeCommand('@'),
-      new SelectCommand(0, 0),
-      new TypeQueryCommand(0, 0, 0),
-      new PickCommand([], 'Enter')
-    )
-  )
-
-  knownBug(
-    KNOWN_BUGS.caretLostAfterMentionDelete,
-    'Delete with the caret before Bob in "Bobxyz"',
-    () =>
-      replay(
-        SCENARIOS[0],
-        new TypeQueryCommand(0, 1, 2),
-        new PickCommand([], 'Enter'),
-        new TypeCommand('xyz'),
-        new SelectCommand(0, 0),
-        new DeleteCommand(true)
-      )
-  )
-
-  knownBug(
-    KNOWN_BUGS.caretLostAfterMentionDelete,
-    'Backspace over "@" and the first letter of the mention after it',
-    () =>
-      replay(
-        SCENARIOS[0],
-        new ExternalResetCommand([
-          { text: '@', mention: [0, 2] },
-          { text: '', mention: [0, 0] },
-        ]),
-        new SelectCommand(0, 2),
-        new DeleteCommand(false)
-      )
-  )
-
-  knownBug(KNOWN_BUGS.staleSuggestionsAfterValueChange, 'the list after the parent sets xyz', () =>
+  knownBug(KNOWN_BUGS.sameTextInsertKeepsSelection, 'insertText("@") over a selected "@"', () =>
     replay(
       SCENARIOS[0],
-      new TypeQueryCommand(0, 0, 2),
-      new ExternalResetCommand([{ text: 'xyz', mention: null }])
+      new TypeCommand('x@y'),
+      new SelectCommand(1, 2),
+      new InsertTextCommand('@')
     )
   )
 
-  knownBug(
-    KNOWN_BUGS.staleSuggestionsAfterValueChange,
-    'Enter after the parent sets xyz keeps xyz',
-    () =>
-      withHarness(SCENARIOS[0], async (setup) => {
-        const { model, real } = setup()
-        await new TypeQueryCommand(0, 0, 2).run(model, real)
-        act(() => {
-          real.recorder.value = 'xyz'
-          real.controls.current?.setValue('xyz')
-        })
-        await settle(real)
-        fireEvent.keyDown(real.input, { key: 'Enter', keyCode: 13 })
-        await settle(real)
-        expect(real.recorder.value).toBe('xyz')
-      })
-  )
-
-  knownBug(KNOWN_BUGS.ariaRefsWithoutOptions, 'a query that matches nothing', async () => {
-    const consoleError = vi.spyOn(console, 'error')
-    const { container } = render(
-      <MentionsInput value="@zz">{mentionElements(SCENARIOS[0])}</MentionsInput>
-    )
-    const input = container.querySelector<HTMLTextAreaElement>('[role="combobox"]')
-    if (input === null) {
-      throw new Error('MentionsInput rendered no combobox')
-    }
-    act(() => {
-      input.focus()
-      input.setSelectionRange(3, 3)
-    })
-    fireEvent.select(input)
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    consoleError.mockRestore()
-    expect(input.getAttribute('aria-expanded')).toBe('true')
-    expectAriaReferencesExist(input)
-  })
+  // PBT-013, -015, -016 and -021 are fixed in v7. Their counterexamples replay clean with
+  // every check on; the general property now runs without their exclusions.
 })

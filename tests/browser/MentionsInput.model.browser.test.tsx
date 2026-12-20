@@ -1,14 +1,19 @@
 import * as fc from 'fast-check'
-import { createRef, useState } from 'react'
+import { createRef } from 'react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { commands, userEvent } from 'vitest/browser'
 import type { MentionsInputClassNames, MentionsInputHandle } from '../../src/types'
 import { deletionLosesCaret, isInsideMention, touchesMention } from '../property/arbitraries/edits'
 import { BROWSER_NUM_RUNS } from '../property/fcConfig'
-import { KNOWN_BUGS, knownBug } from '../property/knownBugs'
-import { Harness, checkInvariants, relaxFor, whileReplaying } from '../property/model/harness'
-import type { HarnessControls, HarnessProps, Recorder, View } from '../property/model/harness'
+import { KNOWN_BUGS } from '../property/knownBugs'
+import {
+  Harness,
+  checkInvariants,
+  relaxFor,
+  sameTextKeepsSelection,
+} from '../property/model/harness'
+import type { HarnessControls, Recorder, View } from '../property/model/harness'
 import {
   afterUnrefreshedEdit,
   createEditorModel,
@@ -197,22 +202,6 @@ const caretOracle = (input: HTMLTextAreaElement): CaretPlace => {
 }
 
 const TOLERANCE = 1.5
-
-/** The overlay's place against the caret: its top from the bottom of the caret's line, and whether it spans the caret. */
-const overlayAgainstCaret = (real: Real): { top: number; spansCaret: boolean } | null => {
-  const overlay = real.container.ownerDocument
-    .querySelector('[data-slot="suggestions"]')
-    ?.getBoundingClientRect()
-  if (overlay === undefined) {
-    return null
-  }
-  const { caret, lineBottom } = caretOracle(real.input as HTMLTextAreaElement)
-  const top = overlay.top - lineBottom
-  return {
-    top: Math.abs(top) <= TOLERANCE ? 0 : Math.round(top),
-    spansCaret: overlay.left - TOLERANCE <= caret.left && caret.left <= overlay.right + TOLERANCE,
-  }
-}
 
 const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => {
   const { input, container } = real
@@ -631,8 +620,9 @@ class InsertTextCommand implements BrowserCommand {
   async run(model: EditorModel, real: Real): Promise<void> {
     real.handle.current?.insertText(this.text)
     const next = replaceSelection(model, this.text)
+    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, true)
+    setCaret(model, next.caret, !keepsSelection)
     refreshed(model)
     real.anchor = null
     await settle()
@@ -687,8 +677,13 @@ class PasteCommand implements BrowserCommand {
     )
     const touches = typingTouchesMention(model)
     const next = replaceSelectionWithText(model, this.text)
+    const keepsSelection = sameTextKeepsSelection(model, next.value.value)
     model.value = next.value
-    setCaret(model, next.caret, !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)))
+    setCaret(
+      model,
+      next.caret,
+      !(touches && relaxFor(KNOWN_BUGS.caretAfterMentionEdit)) && !keepsSelection
+    )
     model.suggestionsCheck = relaxFor(KNOWN_BUGS.staleSuggestionsAfterPaste)
       ? 'unchecked'
       : afterUnrefreshedEdit(model)
@@ -808,30 +803,6 @@ const withFixture = async (
   }
 }
 
-/** The harness under a parent that re-renders on every keydown, as one tracking shortcuts does. */
-function KeyTrackingHarness(props: Readonly<HarnessProps>) {
-  const [, setKeys] = useState(0)
-  return (
-    <div
-      onKeyDownCapture={() => {
-        setKeys((count) => count + 1)
-      }}
-    >
-      <Harness {...props} />
-    </div>
-  )
-}
-
-const replay = (current: Fixture, ...steps: BrowserCommand[]): Promise<void> =>
-  withFixture(current, async (setup) => {
-    const { model, real } = setup()
-    await whileReplaying(async () => {
-      for (const step of steps) {
-        await step.run(model, real)
-      }
-    })
-  })
-
 describe('MentionsInput model (browser)', () => {
   it(
     'real typing, caret moves, picks and composition keep the model, the DOM and the layout in step',
@@ -846,218 +817,6 @@ describe('MentionsInput model (browser)', () => {
     BROWSER_NUM_RUNS * 6000
   )
 
-  knownBug(KNOWN_BUGS.caretAfterPick, 'a click on Alice Smith with the markup @<__id__>', () =>
-    replay(
-      { scenario: SCENARIOS[2], style: 'default', autoResize: false },
-      new KeysCommand('@'),
-      new ArrowCommand('left', false),
-      new KeysCommand('@'),
-      new PickCommand([], 'click')
-    )
-  )
-
-  knownBug(KNOWN_BUGS.escapeReopenedBySelect, 'Escape right after insertText("@")', () =>
-    replay(
-      { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-      new InsertTextCommand('@'),
-      new EscapeCommand()
-    )
-  )
-
-  // Chrome collapses a selected range only after mouseup, when React has
-  // already checked the selection, so the click leaves a select event owed.
-  knownBug(
-    KNOWN_BUGS.escapeReopenedBySelect,
-    'Escape after a click that collapses a selected range',
-    () =>
-      withFixture(
-        { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-        async (setup) => {
-          const { real } = setup()
-          await userEvent.keyboard('x @{Shift>}{Home}{/Shift}')
-          await settle()
-          const box = real.input.getBoundingClientRect()
-          await userEvent.click(real.input, { position: { x: box.width - 20, y: box.height - 10 } })
-          await settle()
-          const overlay = () =>
-            real.container.ownerDocument.querySelector('[data-slot="suggestions"]')
-          expect([real.input.selectionStart, real.input.selectionEnd]).toEqual([3, 3])
-          expect(overlay()).not.toBeNull()
-          await userEvent.keyboard('{Escape}')
-          await settle()
-          expect(overlay()).toBeNull()
-        }
-      )
-  )
-
-  knownBug(
-    KNOWN_BUGS.escapeReopenedBySelect,
-    'ArrowDown and Enter right after insertText("@l")',
-    () =>
-      replay(
-        { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-        new InsertTextCommand('@l'),
-        new PickCommand([1], 'Enter')
-      )
-  )
-
-  knownBug(
-    KNOWN_BUGS.escapeReopenedBySelect,
-    'ArrowDown and Enter right after dictating "@l"',
-    () =>
-      replay(
-        { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-        new DictateCommand('@l'),
-        new PickCommand([1], 'Enter')
-      )
-  )
-
-  knownBug(
-    KNOWN_BUGS.escapeReopenedBySelect,
-    'Enter right after dictating " @", under a parent that re-renders on keydown',
-    async () => {
-      const recorder: Recorder = { value: '', changes: [] }
-      const { container, unmount } = await renderBrowser(
-        <KeyTrackingHarness
-          scenario={SCENARIOS[0]}
-          recorder={recorder}
-          controlsRef={createRef<HarnessControls>()}
-          handleRef={createRef<MentionsInputHandle>()}
-        />
-      )
-      try {
-        const input = container.querySelector<HTMLTextAreaElement>('[role="combobox"]')
-        if (input === null) {
-          throw new Error('MentionsInput rendered no combobox')
-        }
-        await userEvent.click(input)
-        await userEvent.keyboard('abc{ArrowLeft}')
-        await commands.insertText(' @')
-        await settle()
-        await userEvent.keyboard('{Enter}')
-        await settle()
-        expect(input.value).toBe('ab Alice Smithc')
-        expect([input.selectionStart, input.selectionEnd]).toEqual([14, 14])
-      } finally {
-        await unmount()
-      }
-    }
-  )
-
-  knownBug(KNOWN_BUGS.caretLostAfterMentionDelete, 'Delete before Bob in "ab Bobxyz"', () =>
-    withFixture({ scenario: SCENARIOS[0], style: 'default', autoResize: false }, async (setup) => {
-      const { real } = setup()
-      await userEvent.keyboard('ab @Bo{Enter}xyz{Home}{ArrowRight}{ArrowRight}{ArrowRight}')
-      await settle()
-      await userEvent.keyboard('{Delete}')
-      await settle()
-      expect(real.input.value).toBe('ab xyz')
-      expect([real.input.selectionStart, real.input.selectionEnd]).toEqual([3, 3])
-    })
-  )
-
-  knownBug(KNOWN_BUGS.staleSuggestionsAfterPaste, 'pasting "c\\rd" after "@"', () =>
-    replay(
-      { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-      new KeysCommand('@'),
-      new PasteCommand('c\rd')
-    )
-  )
-
-  knownBug(KNOWN_BUGS.overlayLagsCaret, 'the first frame after ArrowUp moves into a query', () =>
-    withFixture({ scenario: SCENARIOS[0], style: 'default', autoResize: false }, async (setup) => {
-      const { real } = setup()
-      await userEvent.keyboard('ab{Enter}cd @Al{Escape}{Enter}f xyz')
-      await settle()
-      // userEvent returns after a round trip to Playwright, so the page samples its own frames.
-      const placements: Array<ReturnType<typeof overlayAgainstCaret>> = []
-      const sample = (frames: number): void => {
-        const placement = overlayAgainstCaret(real)
-        if (placement !== null) {
-          placements.push(placement)
-        }
-        if (frames > 0 && placements.length < 4) {
-          requestAnimationFrame(() => {
-            sample(frames - 1)
-          })
-        }
-      }
-      real.input.addEventListener(
-        'keydown',
-        () => {
-          sample(30)
-        },
-        { once: true }
-      )
-      await userEvent.keyboard('{ArrowUp}')
-      await settle()
-      expect(placements.length).toBeGreaterThan(0)
-      expect(placements).toEqual(placements.map(() => ({ top: 0, spansCaret: true })))
-    })
-  )
-
-  knownBug(KNOWN_BUGS.escapeReopenedBySelect, 'Tab after dictating "@Bo", then Enter', () =>
-    withFixture({ scenario: SCENARIOS[0], style: 'default', autoResize: false }, async (setup) => {
-      const { real } = setup()
-      await commands.insertText('@Bo')
-      await settle()
-      await userEvent.keyboard('{Tab}')
-      await settle()
-      await userEvent.keyboard('{Enter}')
-      await settle()
-      // Typed with keys, the same text gives the mention and then a line break.
-      expect(real.input.value).toBe('Bob\n')
-    })
-  )
-
-  knownBug(
-    KNOWN_BUGS.scrollDesyncAfterEmptyingLastLine,
-    'Delete the only character of the last line',
-    () =>
-      withFixture(
-        { scenario: SCENARIOS[0], style: 'default', autoResize: false },
-        async (setup) => {
-          const { real } = setup()
-          await userEvent.keyboard('abc{Enter}def{Enter}ghi{Enter}jkl{Enter}x{Home}')
-          await settle()
-          if (real.input.scrollTop === 0) {
-            throw new Error('setup: the input should be scrolled')
-          }
-          await userEvent.keyboard('{Delete}')
-          await settle()
-          const highlighter = real.container.querySelector('[data-slot="highlighter"]')
-          expect(highlighter?.scrollTop).toBe(real.input.scrollTop)
-        }
-      )
-  )
-
-  knownBug(KNOWN_BUGS.highlighterIgnoresInputBox, 'scrolling two lines down', () =>
-    withFixture(
-      { scenario: SCENARIOS[0], style: 'input-box', autoResize: false },
-      async (setup) => {
-        const { real } = setup()
-        await userEvent.keyboard('{Enter}{Enter}')
-        await settle()
-        const highlighter = real.container.querySelector('[data-slot="highlighter"]')
-        expect(real.input.scrollTop).toBeGreaterThan(0)
-        expect(highlighter?.scrollTop).toBe(real.input.scrollTop)
-      }
-    )
-  )
-
-  knownBug(KNOWN_BUGS.highlighterIgnoresInputBox, 'the overlay under a 7px input border', () =>
-    withFixture(
-      { scenario: SCENARIOS[0], style: 'input-box', autoResize: false },
-      async (setup) => {
-        const { real } = setup()
-        await userEvent.keyboard('ab @')
-        await settle()
-        expect(overlayAgainstCaret(real)).toEqual({ top: 0, spansCaret: true })
-      }
-    )
-  )
-
-  knownBug(KNOWN_BUGS.highlighterIgnoresInputBox, 'padding and border on classNames.input', () =>
-    replay({ scenario: SCENARIOS[0], style: 'input-box', autoResize: false }, new KeysCommand('@'))
-  )
+  // PBT-015, -017, -018, -019, -020, -021 and -023 are fixed in v7: their pinned
+  // reproductions pass in Chromium, and the property above runs without their exclusions.
 })

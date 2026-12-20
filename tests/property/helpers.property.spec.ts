@@ -66,11 +66,6 @@ interface SearchCase {
   readonly caseInsensitive: boolean | undefined
 }
 
-const foldsToEmpty = ({ haystack, needle, ignoreAccents, caseInsensitive }: SearchCase): boolean =>
-  ignoreAccents &&
-  fold(haystack, ignoreAccents, caseInsensitive) === '' &&
-  fold(needle, ignoreAccents, caseInsensitive) === ''
-
 describe('getSubstringIndex properties', () => {
   const findsNeedle = ({ haystack, needle, ignoreAccents, caseInsensitive }: SearchCase): void => {
     const index = getSubstringIndex(haystack, needle, ignoreAccents, caseInsensitive)
@@ -92,49 +87,41 @@ describe('getSubstringIndex properties', () => {
     ).toBe(true)
   }
 
-  const lowercaseChangesLength = ({
+  // PBT-010 and PBT-011 are fixed in v7. What is left of PBT-011 (PBT-024) needs a case
+  // fold that changes length and a needle that starts with a combining mark.
+  const markNeedleAfterLengthChangingFold = ({
     haystack,
+    needle,
     ignoreAccents,
     caseInsensitive,
   }: SearchCase): boolean =>
     !ignoreAccents &&
     caseInsensitive !== false &&
+    /^\p{M}/u.test(needle) &&
     [...haystack].some((char) => char.toLowerCase().length !== char.length)
 
   test.prop([
-    searchCase
-      .filter(
-        (searchCase) => !(avoids(KNOWN_BUGS.undefinedSubstringIndex) && foldsToEmpty(searchCase))
-      )
-      .filter(
-        (searchCase) => !(avoids(KNOWN_BUGS.lowercaseLength) && lowercaseChangesLength(searchCase))
-      ),
+    searchCase.filter(
+      (searchCase) =>
+        !(
+          avoids(KNOWN_BUGS.markNeedleAfterCaseFold) &&
+          markNeedleAfterLengthChangingFold(searchCase)
+        )
+    ),
   ])(
     'finds the needle where it is, never inside a surrogate pair, and -1 only when it is absent',
     findsNeedle
   )
 
-  knownBug(KNOWN_BUGS.lowercaseLength, 'a query after İ in the display', () => {
-    findsNeedle({
-      haystack: 'İlker Ayşe',
-      needle: 'ay',
-      ignoreAccents: false,
-      caseInsensitive: undefined,
-    })
-  })
-
-  knownBug(KNOWN_BUGS.undefinedSubstringIndex, 'an empty query in an empty display', () => {
-    findsNeedle({ haystack: '', needle: '', ignoreAccents: true, caseInsensitive: undefined })
-  })
-
   knownBug(
-    KNOWN_BUGS.undefinedSubstringIndex,
-    'an empty query in a display of combining marks',
+    KNOWN_BUGS.markNeedleAfterCaseFold,
+    'a combining-mark query after İ is reported at the base letter',
     () => {
+      // 'İ' lowercases to two code units. The mark is at 2; it is reported at 1, the 'e'.
       findsNeedle({
-        haystack: '\u0301',
-        needle: '',
-        ignoreAccents: true,
+        haystack: 'İe\u0301',
+        needle: '\u0301',
+        ignoreAccents: false,
         caseInsensitive: undefined,
       })
     }

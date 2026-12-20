@@ -5,7 +5,6 @@ import escapeRegex from '../../src/utils/escapeRegex'
 import { makeTriggerRegex } from '../../src/utils/makeTriggerRegex'
 import { stripStatefulRegexFlags } from '../../src/utils/regexFlags'
 import { ASCII_PUNCTUATION, TRICKY_FRAGMENTS, anyString } from './arbitraries/text'
-import { INVALID_UNICODE_ESCAPES, KNOWN_BUGS, avoids, knownBug } from './knownBugs'
 
 // Contract (README "Mention props", makeTriggerRegex JSDoc): a string trigger
 // opens a query when it starts the text or follows white space, and the query
@@ -33,32 +32,20 @@ interface TriggerOptions {
   ignoreAccents?: boolean
 }
 
-const hitsUnicodeEscapeBug = (text: string, opts: TriggerOptions): boolean =>
-  avoids(KNOWN_BUGS.unicodeEscapes) &&
-  opts.ignoreAccents === true &&
-  INVALID_UNICODE_ESCAPES.test(text)
-
-const triggerAndOptions = fc
-  .tuple(trigger, options)
-  .filter(([text, opts]) => !hitsUnicodeEscapeBug(text, opts))
-
-const codeUnits = (text: string): string[] => text.split('')
+// PBT-004 (escapes the u flag rejects) and PBT-005 (astral triggers) are fixed in v7, so
+// every trigger, option and query is in the domain again.
+const triggerAndOptions = fc.tuple(trigger, options)
 
 /** A query that holds neither white space (unless allowed) nor a character of the trigger. */
 const queryFor = (triggerText: string, opts: TriggerOptions): fc.Arbitrary<string> => {
   const allowSpace = opts.allowSpaceInQuery === true
   const triggerChars = new Set(triggerText)
-  const triggerUnits = new Set(codeUnits(triggerText))
-  const sharesSurrogate = (char: string): boolean =>
-    avoids(KNOWN_BUGS.astralTrigger) &&
-    opts.ignoreAccents !== true &&
-    codeUnits(char).some((unit) => triggerUnits.has(unit))
   return fc
     .array(fc.constantFrom(...TRICKY_FRAGMENTS, ...ASCII_PUNCTUATION, ' '), { maxLength: 6 })
     .map((parts) => parts.join(''))
     .map((query) =>
       [...query]
-        .filter((char) => !triggerChars.has(char) && !sharesSurrogate(char))
+        .filter((char) => !triggerChars.has(char))
         .filter((char) =>
           allowSpace ? char === ' ' || !WHITESPACE.test(char) : !WHITESPACE.test(char)
         )
@@ -84,12 +71,6 @@ describe('makeTriggerRegex properties', () => {
     buildsRegex(text, opts)
   )
 
-  for (const text of ['#', '-', ',']) {
-    knownBug(KNOWN_BUGS.unicodeEscapes, `makeTriggerRegex('${text}', { ignoreAccents })`, () =>
-      buildsRegex(text, { ignoreAccents: true })
-    )
-  }
-
   interface TriggerCase {
     readonly trigger: string
     readonly options: TriggerOptions
@@ -107,10 +88,6 @@ describe('makeTriggerRegex properties', () => {
   test.prop([triggerCase])(
     'captures the trigger and query when the trigger starts the text or follows white space',
     capturesQuery
-  )
-
-  knownBug(KNOWN_BUGS.astralTrigger, 'an emoji trigger with an emoji query', () =>
-    capturesQuery({ trigger: '🐀', options: {}, query: '😀', lead: '' })
   )
 
   test.prop([triggerCase, fc.constantFrom('a', 'Z', '9', 'é', '😀', '.')])(
@@ -139,23 +116,9 @@ describe('escapeRegex properties', () => {
     expect(regex.test(`${text}x`)).toBe(false)
   }
 
-  test.prop([
-    fc
-      .tuple(anyString(), fc.constantFrom('', 'u'))
-      .filter(
-        ([text, flags]) =>
-          !(
-            avoids(KNOWN_BUGS.unicodeEscapes) &&
-            flags === 'u' &&
-            INVALID_UNICODE_ESCAPES.test(text)
-          )
-      ),
-  ])('an escaped string matches itself, and only itself, literally', ([text, flags]) =>
-    matchesLiterally(text, flags)
-  )
-
-  knownBug(KNOWN_BUGS.unicodeEscapes, 'an escaped carriage return under the u flag', () =>
-    matchesLiterally('\r', 'u')
+  test.prop([fc.tuple(anyString(), fc.constantFrom('', 'u'))])(
+    'an escaped string matches itself, and only itself, literally',
+    ([text, flags]) => matchesLiterally(text, flags)
   )
 })
 

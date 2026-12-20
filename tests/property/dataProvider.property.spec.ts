@@ -1,9 +1,8 @@
 import { fc, test } from '@fast-check/vitest'
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { getDataProvider } from '../../src/MentionsInputSelectors'
 import type { MentionDataItem } from '../../src/types'
 import getSubstringIndex from '../../src/utils/getSubstringIndex'
-import { KNOWN_BUGS, avoids, knownBug } from './knownBugs'
 
 // Contract (README "Data", "Highlighting"): with an array as `data`, the
 // suggestions are the items whose display (or id) contains the query,
@@ -35,9 +34,6 @@ const name = fc
 const fold = (text: string, ignoreAccents: boolean): string =>
   (ignoreAccents ? text.normalize('NFD').replaceAll(/\p{M}/gu, '') : text).toLowerCase()
 
-const hasLongerLowercase = (text: string): boolean =>
-  [...text].some((char) => char.toLowerCase().length !== char.length)
-
 const providerCase = fc
   .record({
     displays: fc.array(name, { minLength: 1, maxLength: 6 }),
@@ -67,10 +63,6 @@ const providerCase = fc
         maxSuggestions: number | undefined
         query: string
       }
-  )
-  .filter(
-    ({ displays, query }) =>
-      !(avoids(KNOWN_BUGS.lowercaseLength) && [...displays, query].some(hasLongerLowercase))
   )
 
 describe('array data provider properties', () => {
@@ -128,30 +120,18 @@ describe('array data provider properties', () => {
     }
   }
 
-  // The bug needs accents: different normalization forms, or combining marks that
-  // only one side has. Keep ASCII-only displays and queries while it is active.
-  const isAscii = (text: string): boolean => /^[\u0000-\u007f]*$/.test(text)
-
-  test.prop([
-    providerCase.filter(
-      ({ displays, ignoreAccents, query }) =>
-        !(
-          avoids(KNOWN_BUGS.accentHighlightLength) &&
-          ignoreAccents &&
-          ![...displays, query].every(isAscii)
-        )
-    ),
-  ])('each highlight covers the part of the display that matched', highlightsMatch)
-
-  knownBug(
-    KNOWN_BUGS.accentHighlightLength,
-    'a decomposed ç in the display, a composed one in the query',
-    () =>
-      highlightsMatch({
-        displays: ['Franc\u0327ois'],
-        ignoreAccents: true,
-        maxSuggestions: undefined,
-        query: 'ço',
-      })
+  // PBT-011 and PBT-012 are fixed in v7: every display and query is in the domain again.
+  test.prop([providerCase])(
+    'each highlight covers the part of the display that matched',
+    highlightsMatch
   )
+
+  // Formerly the PBT-012 pin; kept as a regular example of the fixed behaviour.
+  it('a decomposed ç in the display, a composed one in the query', () =>
+    highlightsMatch({
+      displays: ['Franc\u0327ois'],
+      ignoreAccents: true,
+      maxSuggestions: undefined,
+      query: 'ço',
+    }))
 })

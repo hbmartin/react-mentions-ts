@@ -8,13 +8,14 @@ import type {
   MentionsInputClassNames,
   MentionsInputHandle,
 } from '../../../src/types'
+import { toExpectedMention } from '../arbitraries/edits'
 import { mentionSelectionState } from '../arbitraries/selection'
 import { isEnabled } from '../env'
 import { KNOWN_BUGS, avoids } from '../knownBugs'
 import type { KnownBug } from '../knownBugs'
 import { displayOf, isCollapsed, openSuggestions, suggestionsAt } from './mentionsModel'
 import type { EditorModel } from './mentionsModel'
-import { mentionElements } from './scenarios'
+import { mentionElements, scenarioConfigCase } from './scenarios'
 import type { Scenario } from './scenarios'
 
 // The controlled harness and the invariants shared by the model-based suites:
@@ -96,6 +97,15 @@ export const whileReplaying = async (body: () => Promise<void>): Promise<void> =
 /** Whether a step leaves out, or stops checking, what a known bug breaks. */
 export const relaxFor = (entry: KnownBug): boolean => !replaying && avoids(entry)
 
+/**
+ * Whether a paste or insertText leaves its caret where PBT-025 puts it: its text equals
+ * the selected text, so v7 finds nothing to change and leaves the range selected.
+ */
+export const sameTextKeepsSelection = (model: EditorModel, nextValue: string): boolean =>
+  model.selectionStart !== model.selectionEnd &&
+  nextValue === model.value.value &&
+  relaxFor(KNOWN_BUGS.sameTextInsertKeepsSelection)
+
 // PBT_STATS=1 prints how often each step ran and which states the runs reached,
 // to check that the generators reach picks, open lists and stored mentions.
 export const showStats = isEnabled('PBT_STATS')
@@ -143,15 +153,11 @@ export const checkInvariants = (model: EditorModel, real: View, step: string): v
   const lastChange = recorder.changes.at(-1)
   if (lastChange !== undefined && lastChange.value === recorder.value) {
     expect(lastChange.plainTextValue).toBe(model.value.plain)
-    expect(
-      lastChange.mentions.map(({ id, display, childIndex, index, plainTextIndex }) => ({
-        id: String(id),
-        display,
-        childIndex,
-        index,
-        plainTextIndex,
-      }))
-    ).toEqual(model.value.mentions)
+    // v7 reports each mention's kind and its stored and plain ranges.
+    const { config } = scenarioConfigCase(model.scenario)
+    expect(lastChange.mentions.map((mention) => toExpectedMention(config, mention))).toEqual(
+      model.value.mentions
+    )
   }
 
   const highlighter = real.container.querySelector('[data-slot="highlighter"]')

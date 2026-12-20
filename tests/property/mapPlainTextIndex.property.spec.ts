@@ -1,105 +1,106 @@
 import { fc, test } from '@fast-check/vitest'
 import { describe, expect } from 'vitest'
-import type { InMarkupCorrection } from '../../src/utils/mapPlainTextIndex'
-import mapPlainTextIndex, { mapPlainTextIndices } from '../../src/utils/mapPlainTextIndex'
+import { parse, toPlain, toStored } from '../../src/engine/document'
+import type { Plain, Stored } from '../../src/engine/document'
 import { domainValueModel } from './arbitraries/domain'
-import type { ValueModel } from './arbitraries/value'
+import type { Segment, ValueModel } from './arbitraries/value'
 
-// Contract (mapPlainTextIndex.ts): maps a caret index in the plain text to the
-// index in the markup. Text maps one to one. An index strictly inside a mention
-// maps to the start of its markup (START), the end (END) or null (NULL). An
-// index past the end maps to the end of the value.
+// Contract (src/engine/document.ts; it replaces 6.0's mapPlainTextIndex): `toStored` maps an
+// index in the plain text to the index in the markup, and `toPlain` maps back. Text maps one
+// to one. An index strictly inside an atomic mention maps to the start of the other side's
+// range with bias 'start' (6.0's START) and to its end with bias 'end' (END). A mention whose
+// markup is exactly what it shows is edited as text and maps one to one. An index past the end
+// maps to the end. 6.0's NULL correction and the batch API have no v7 counterpart.
 
-const CORRECTIONS: InMarkupCorrection[] = ['START', 'END', 'NULL']
+type Bias = 'start' | 'end'
+const BIASES: Bias[] = ['start', 'end']
 
-const expectedMarkupIndex = (
-  model: ValueModel,
-  index: number,
-  correction: InMarkupCorrection
-): number | null => {
+const isAtomic = (segment: Extract<Segment, { kind: 'mention' }>): boolean =>
+  segment.markup !== segment.shown
+
+const expectedIndex = (model: ValueModel, index: number, bias: Bias, from: 'plain' | 'stored') => {
   let plainOffset = 0
-  let markupOffset = 0
+  let storedOffset = 0
+  const lengths = (segment: Segment) =>
+    segment.kind === 'text'
+      ? { plain: segment.text.length, stored: segment.text.length }
+      : { plain: segment.shown.length, stored: segment.markup.length }
   for (const segment of model.segments) {
-    if (segment.kind === 'text') {
-      if (index <= plainOffset + segment.text.length) {
-        return markupOffset + (index - plainOffset)
+    const { plain, stored } = lengths(segment)
+    const [offset, length] = from === 'plain' ? [plainOffset, plain] : [storedOffset, stored]
+    const other = from === 'plain' ? storedOffset : plainOffset
+    const otherLength = from === 'plain' ? stored : plain
+    if (index === offset) {
+      return other
+    }
+    if (index < offset + length) {
+      if (segment.kind === 'text' || !isAtomic(segment)) {
+        return other + (index - offset)
       }
-      plainOffset += segment.text.length
-      markupOffset += segment.text.length
-      continue
+      return bias === 'end' ? other + otherLength : other
     }
-    if (index === plainOffset) {
-      return markupOffset
-    }
-    if (index < plainOffset + segment.shown.length) {
-      if (correction === 'NULL') {
-        return null
-      }
-      return correction === 'END' ? markupOffset + segment.markup.length : markupOffset
-    }
-    plainOffset += segment.shown.length
-    markupOffset += segment.markup.length
+    plainOffset += plain
+    storedOffset += stored
   }
-  return model.value.length
+  return from === 'plain' ? model.value.length : model.plain.length
 }
 
-const indexIn = (model: ValueModel): fc.Arbitrary<number> =>
-  fc.integer({ min: 0, max: model.plain.length + 2 })
+const docOf = (model: ValueModel) => parse(model.value, model.configCase.config)
 
-const modelWithIndices = domainValueModel().chain((model) =>
-  fc.record({
-    model: fc.constant(model),
-    requests: fc.array(
-      fc.record({
-        indexInPlainText: fc.oneof(
-          { weight: 6, arbitrary: indexIn(model) },
-          fc.constant(null),
-          fc.constant(undefined)
-        ),
-        inMarkupCorrection: fc.constantFrom(...CORRECTIONS),
-      }),
-      { maxLength: 8 }
-    ),
-  })
-)
-
-describe('mapPlainTextIndex properties', () => {
-  test.prop([domainValueModel(), fc.constantFrom(...CORRECTIONS)])(
-    'maps every plain-text index the way the model does',
-    (model, correction) => {
+describe('toStored and toPlain properties', () => {
+  test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
+    'toStored maps every plain-text index the way the model does',
+    (model, bias) => {
+      const doc = docOf(model)
       for (let index = 0; index <= model.plain.length + 1; index += 1) {
-        expect(mapPlainTextIndex(model.value, model.configCase.config, index, correction)).toBe(
-          expectedMarkupIndex(model, index, correction)
+        expect(toStored(doc, index as Plain, bias)).toBe(expectedIndex(model, index, bias, 'plain'))
+      }
+    }
+  )
+
+  test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
+    'toPlain maps every markup index the way the model does',
+    (model, bias) => {
+      const doc = docOf(model)
+      for (let index = 0; index <= model.value.length + 1; index += 1) {
+        expect(toPlain(doc, index as Stored, bias)).toBe(
+          expectedIndex(model, index, bias, 'stored')
         )
       }
     }
   )
 
-  test.prop([domainValueModel(), fc.constantFrom<InMarkupCorrection>('START', 'END')])(
-    'START and END never move backwards as the index grows',
-    (model, correction) => {
+  test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
+    'neither mapping moves backwards as the index grows',
+    (model, bias) => {
+      const doc = docOf(model)
       let previous = -1
       for (let index = 0; index <= model.plain.length; index += 1) {
-        const mapped = mapPlainTextIndex(model.value, model.configCase.config, index, correction)
+        const mapped = toStored(doc, index as Plain, bias)
         expect(mapped).toBeGreaterThanOrEqual(previous)
-        previous = mapped ?? previous
+        previous = mapped
+      }
+      previous = -1
+      for (let index = 0; index <= model.value.length; index += 1) {
+        const mapped = toPlain(doc, index as Stored, bias)
+        expect(mapped).toBeGreaterThanOrEqual(previous)
+        previous = mapped
       }
     }
   )
 
-  test.prop([modelWithIndices])(
-    'a batch maps each request as a single call would, in request order',
-    ({ model, requests }) => {
-      expect(mapPlainTextIndices(model.value, model.configCase.config, requests)).toEqual(
-        requests.map(({ indexInPlainText, inMarkupCorrection }) =>
-          mapPlainTextIndex(
-            model.value,
-            model.configCase.config,
-            indexInPlainText,
-            inMarkupCorrection
-          )
+  test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
+    'a plain-text index outside every atomic mention survives the round trip',
+    (model, bias) => {
+      const doc = docOf(model)
+      for (let index = 0; index <= model.plain.length; index += 1) {
+        const inside = doc.occurrences.some(
+          (item) => item.editing === 'atomic' && item.plain.start < index && index < item.plain.end
         )
-      )
+        if (!inside) {
+          expect(toPlain(doc, toStored(doc, index as Plain, bias), bias)).toBe(index)
+        }
+      }
     }
   )
 })

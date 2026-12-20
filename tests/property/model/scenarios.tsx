@@ -2,7 +2,8 @@ import * as fc from 'fast-check'
 import { createElement } from 'react'
 import type { ReactElement } from 'react'
 import Mention from '../../../src/Mention'
-import type { MentionComponentProps, MentionDataItem } from '../../../src/types'
+import type { MentionComponentProps, MentionDataItem, MentionDefinition } from '../../../src/types'
+import createMarkupSerializer from '../../../src/utils/createMarkupSerializer'
 import { makeTriggerRegex } from '../../../src/utils/makeTriggerRegex'
 import readConfigFromChildren from '../../../src/utils/readConfigFromChildren'
 import type { ConfigCase } from '../arbitraries/config'
@@ -25,9 +26,38 @@ export interface Scenario {
 export interface MentionChildSpec {
   readonly trigger: string | RegExp
   readonly data: ReadonlyArray<MentionDataItem>
+  /** v7: a template other than the trigger's default goes in a `definition`. */
   readonly markup?: string
+  /** v7: distinct kinds are required; set one with `markup` for children sharing a trigger. */
+  readonly kind?: string
   readonly appendSpaceOnAdd?: boolean
 }
+
+const definitionCache = new Map<MentionChildSpec, MentionDefinition>()
+
+/** A stable `definition` for a child with its own template (README "Upgrading to v7"). */
+const definitionOf = (child: MentionChildSpec): MentionDefinition | undefined => {
+  if (child.markup === undefined) {
+    return undefined
+  }
+  const cached = definitionCache.get(child)
+  if (cached !== undefined) {
+    return cached
+  }
+  const definition: MentionDefinition = {
+    kind: child.kind ?? String(child.trigger),
+    serializer: createMarkupSerializer(child.markup),
+  }
+  definitionCache.set(child, definition)
+  return definition
+}
+
+/** The template v7 reads for a child: its own, or `${trigger}[__display__](__id__)`. */
+const markupOf = (child: MentionChildSpec): string =>
+  child.markup ??
+  (typeof child.trigger === 'string'
+    ? `${child.trigger}[__display__](__id__)`
+    : '@[__display__](__id__)')
 
 // Names with the punctuation, scripts and symbols real directories hold.
 const PEOPLE: MentionDataItem[] = [
@@ -69,17 +99,32 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     children: [{ trigger: '@', data: PEOPLE, markup: '@<__id__>' }],
     singleLine: false,
   }),
+  // v7 needs distinct kinds: children sharing a trigger take definitions with the
+  // `|0` and `|1` serializers 6.0 generated for them (README "Upgrading to v7").
   named({
     name: 'two Mentions sharing @',
     children: [
-      { trigger: '@', data: PEOPLE.slice(0, 4) },
-      { trigger: '@', data: TAGS },
+      {
+        trigger: '@',
+        data: PEOPLE.slice(0, 4),
+        kind: 'person',
+        markup: '@[__display__](__id__)|0',
+      },
+      { trigger: '@', data: TAGS, kind: 'tag', markup: '@[__display__](__id__)|1' },
     ],
     singleLine: false,
   }),
   named({
     name: 'single line, spaces allowed in queries',
-    children: [{ trigger: makeTriggerRegex('@', { allowSpaceInQuery: true }), data: PEOPLE }],
+    // v7: a RegExp trigger needs a definition (readConfigFromChildren throws without one).
+    children: [
+      {
+        trigger: makeTriggerRegex('@', { allowSpaceInQuery: true }),
+        data: PEOPLE,
+        kind: '@',
+        markup: '@[__display__](__id__)',
+      },
+    ],
     singleLine: true,
   }),
 ]
@@ -94,7 +139,7 @@ const elementsFor = (
         key: index,
         trigger: child.trigger,
         data: dataFor(index),
-        ...(child.markup === undefined ? {} : { markup: child.markup }),
+        ...(child.markup === undefined ? {} : { definition: definitionOf(child) }),
         ...(child.appendSpaceOnAdd === true ? { appendSpaceOnAdd: true } : {}),
       }) as ReactElement<MentionComponentProps>
   )
@@ -106,9 +151,7 @@ const templatesOf = (scenario: Scenario): MarkupTemplate[] => {
   if (cached !== undefined) {
     return cached
   }
-  const templates = readConfigFromChildren(
-    elementsFor(scenario, (index) => [...scenario.children[index].data])
-  ).map((child) => describeTemplate(child.serializer.id))
+  const templates = scenario.children.map((child) => describeTemplate(markupOf(child)))
   templateCache.set(scenario, templates)
   return templates
 }

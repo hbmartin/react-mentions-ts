@@ -8,7 +8,7 @@ import {
   waitOnce,
 } from '@antithesishq/bombadil/browser/defaults/actions'
 
-import { KEY, findInput, isPress, readEvents, readProbe } from './page.ts'
+import { KEY, findInput, isPress, readProbe } from './page.ts'
 import type { ProbeState } from './page.ts'
 
 // Black-box exploration of the harness page (demo/bombadil.html, one fixture
@@ -16,10 +16,11 @@ import type { ProbeState } from './page.ts'
 // contract it checks: README, the types' JSDoc, or WAI-ARIA's combobox pattern
 // the component implements.
 //
-// Known 6.0.0 bugs (tests/property/knownBugs.ts) that every fixture would hit
-// are left out of the properties below unless the page is opened with
-// `&strict=1` (PBT_INCLUDE_KNOWN_BUGS=1 for the runner). Bugs that need a
-// fixture's setup show up only in that fixture, which lists them.
+// On 7.0.0 every property checks every case: the gates that kept 6.0.0's known bugs
+// (PBT-013 and PBT-018 to PBT-023) out of relaxed runs are gone, because those bugs are
+// fixed. The `&strict=1` page parameter (PBT_INCLUDE_KNOWN_BUGS=1 for the runner) stays as
+// the switch for a future known bug: gate its exact case on `!view.current.strict`, and list
+// it in its fixture's `expected` map (demo/src/bombadil/fixtures.ts).
 
 // Default properties, named: `export *` would also export defaultActions.
 export {
@@ -48,16 +49,11 @@ const view = extract((state) => {
   const overlay = document.querySelector('[data-slot="suggestions"]')
   return {
     fixture: params.get('fixture') ?? 'default',
+    // Opened with &strict=1: a known bug's gate, when there is one, is off.
     strict: params.get('strict') === '1',
     value: input.value,
     start: input.selectionStart ?? 0,
     end: input.selectionEnd ?? 0,
-    // What Delete removes from a collapsed caret. The page has Intl; the spec's engine does not.
-    graphemeAhead:
-      new Intl.Segmenter()
-        .segment(input.value.slice(input.selectionStart ?? 0))
-        [Symbol.iterator]()
-        .next().value?.segment ?? '',
     focused: document.activeElement === input,
     highlighterText: document.querySelector('[data-slot="highlighter"]')?.textContent ?? null,
     expanded: id('aria-expanded'),
@@ -71,20 +67,12 @@ const view = extract((state) => {
     activeDescendant: id('aria-activedescendant'),
     activeRole: named('aria-activedescendant')?.getAttribute('role') ?? null,
     activeSelected: named('aria-activedescendant')?.getAttribute('aria-selected') ?? null,
-    options: [...document.querySelectorAll('[role="option"]')].map(
-      (option): OptionView => ({
-        text: option.textContent ?? '',
-        highlighted: [...option.querySelectorAll('b')].map((part) => part.textContent ?? ''),
-        selected: option.getAttribute('aria-selected') === 'true',
-      })
-    ),
+    options: [...document.querySelectorAll('[role="option"]')].map((option): OptionView => ({
+      text: option.textContent ?? '',
+      highlighted: [...option.querySelectorAll('b')].map((part) => part.textContent ?? ''),
+      selected: option.getAttribute('aria-selected') === 'true',
+    })),
     ids: [...document.querySelectorAll('[id]')].map((element) => element.id),
-    // React owes the input a select event (PBT-018): text came with no key, or
-    // the selection moved since React last checked it.
-    owed: (() => {
-      const { keyless, seen } = readEvents(document)
-      return keyless || (seen !== null && seen !== `${input.selectionStart},${input.selectionEnd}`)
-    })(),
     change: probe.change,
     triggers: probe.triggers,
   }
@@ -195,9 +183,6 @@ const typedQuery = (current: View): { trigger: Trigger; query: string } | null =
   return found[0] ?? null
 }
 
-/** A known bug's case is checked only on `&strict=1` pages. */
-const relaxed = (current: View): boolean => !current.strict
-
 // ---------------------------------------------------------------------------
 // What the input shows
 
@@ -211,13 +196,20 @@ export const highlighterShowsInputText = always(() => {
   return current.highlighterText.startsWith(current.value) && rest.trim() === ''
 })
 
-/** README, onMentionsChange: `plainTextValue` is the text the input shows. */
+/**
+ * README, onMentionsChange: `plainTextValue` uses the display labels, so it is the text the
+ * input shows, once line breaks are drawn as the control keeps them (v7: a single-line input
+ * hides them, a textarea folds CRLF; see StateProbe's `controlText`).
+ */
 export const changeMatchesInput = always(() => {
   const current = view.current
-  return current?.change == null || current.change.plainTextValue === current.value
+  return current?.change == null || current.change.controlText === current.value
 })
 
-/** Types: each mention's `plainTextIndex` is where its display starts in the plain text. */
+/**
+ * Types: each mention's `plain.start` is where its display starts in the plain text (and,
+ * mapped to the control, where it starts in the text the input shows).
+ */
 export const mentionsSitInPlainText = always(() => {
   const change = view.current?.change
   if (change == null) {
@@ -225,10 +217,13 @@ export const mentionsSitInPlainText = always(() => {
   }
   let previousEnd = 0
   return change.mentions.every((mention) => {
-    const start = mention.plainTextIndex
+    const start = mention.plainStart
     const end = start + mention.display.length
+    const shownAt = mention.plainTextIndex
     const inPlace =
-      start >= previousEnd && change.plainTextValue.slice(start, end) === mention.display
+      start >= previousEnd &&
+      change.plainTextValue.slice(start, end) === mention.display &&
+      change.controlText.slice(shownAt, shownAt + mention.display.length) === mention.display
     previousEnd = end
     return inPlace
   })
@@ -242,25 +237,19 @@ export const expandedMatchesList = always(() => {
   return current === null || current.expanded === String(current.overlayOpen)
 })
 
-/** aria-controls names the listbox. With no options listed it does not (PBT-013). */
+/** aria-controls names the listbox, also while no options are listed (6.0.0: PBT-013). */
 export const controlsNamesListbox = always(() => {
   const current = view.current
   if (current === null || current.controls === '') {
     return true
   }
-  if (current.options.length === 0 && relaxed(current)) {
-    return true
-  }
   return current.controlsRole === 'listbox'
 })
 
-/** aria-activedescendant names the selected option. With no options listed it does not (PBT-013). */
+/** aria-activedescendant names the selected option (6.0.0: PBT-013 named a missing one). */
 export const activeDescendantNamesSelectedOption = always(() => {
   const current = view.current
   if (current === null || current.activeDescendant === '') {
-    return true
-  }
-  if (current.options.length === 0 && relaxed(current)) {
     return true
   }
   return current.activeRole === 'option' && current.activeSelected === 'true'
@@ -331,21 +320,17 @@ const optionsShown = (current: View | null): current is View =>
   current !== null && current.overlayOpen && current.options.length > 0
 
 /**
- * README keyboard support: ArrowDown and ArrowUp move the active option. Right
- * while React owes a select event the first arrow key is lost (PBT-018).
+ * README keyboard support: ArrowDown and ArrowUp move the active option, also right after
+ * text that came without key events (6.0.0: PBT-018 lost the first arrow key then).
  */
 export const arrowKeysMoveActiveOption = always(
   now(() => {
     const before = view.current
-    const owed = before?.owed === true
     return next(() => {
       const after = view.current
       const action = lastAction.current
       const step = isPress(action, KEY.down) ? 1 : isPress(action, KEY.up) ? -1 : 0
       if (!optionsShown(before) || !optionsShown(after) || step === 0) {
-        return true
-      }
-      if (owed && relaxed(before)) {
         return true
       }
       const texts = (options: View['options']) => options.map((option) => option.text).join('\n')
@@ -361,20 +346,17 @@ export const arrowKeysMoveActiveOption = always(
 
 /**
  * README keyboard support: Escape closes the list, loading or not (and
- * tests/MentionsInput.spec.tsx keeps it closed when a late result arrives).
- * While React owes a select event it does not (PBT-018), nor while the list shows
- * only its loading status (PBT-022).
+ * tests/MentionsInput.spec.tsx keeps it closed when a late result arrives). 6.0.0 missed
+ * it after keyless text (PBT-018) and while only the loading status showed (PBT-022).
  */
 export const escapeClosesList = always(
   now(() => {
     const before = view.current
-    const owed = before?.owed === true
-    const loadingOnly = before?.options.length === 0
     return next(() => {
       if (before?.overlayOpen !== true || !isPress(lastAction.current, KEY.escape)) {
         return true
       }
-      return ((owed || loadingOnly) && relaxed(before)) || view.current?.overlayOpen === false
+      return view.current?.overlayOpen === false
     })
   })
 )
@@ -429,18 +411,15 @@ export const deletingRemovesWholeMention = always(
       const start = removed.plainTextIndex
       const expected =
         before.value.slice(0, start) + before.value.slice(start + removed.display.length)
-      // Delete at a mention's start loses the caret (PBT-021).
-      const caretLost = before.start === start && relaxed(before)
-      return (
-        after.value === expected && (caretLost || (after.start === start && after.end === start))
-      )
+      // 6.0.0 lost the caret after Delete at a mention's start (PBT-021).
+      return after.value === expected && after.start === start && after.end === start
     })
   })
 )
 
 /**
- * README, onMentionsChange: `trigger.type` is 'mention-remove' for an edit that
- * removes a mention (the cut and paste examples in tests/MentionsInput.spec.tsx).
+ * README, onMentionsChange (v7): an edit that removes mentions lists them in
+ * `removedAtomic` (6.0 reported `trigger.type` 'mention-remove').
  */
 export const removalReportsMentionRemove = always(
   now(() => {
@@ -450,7 +429,7 @@ export const removalReportsMentionRemove = always(
       if (before === null || after === null || after.value === before.value) {
         return true
       }
-      return after.mentions.length >= before.mentions.length || after.trigger === 'mention-remove'
+      return after.mentions.length >= before.mentions.length || after.removed > 0
     })
   })
 )
@@ -558,17 +537,10 @@ const overlayAligned = (): boolean => {
 }
 
 /**
- * README, anchorMode 'caret': the overlay follows the caret. When the list
- * opens after a caret move it is painted for a frame or two where the caret
- * was (PBT-020), so outside strict mode it has 200 ms to get there.
+ * README, anchorMode 'caret': the overlay follows the caret, from the first frame after a
+ * caret move (6.0.0 painted it where the caret was for a frame or two: PBT-020).
  */
-export const overlayAtCaret = always(
-  now(overlayAligned).or(
-    now(() => view.current?.strict !== true).and(
-      eventually(overlayAligned).within(200, 'milliseconds')
-    )
-  )
-)
+export const overlayAtCaret = always(overlayAligned)
 
 // ---------------------------------------------------------------------------
 // Actions
@@ -607,30 +579,6 @@ const KEYS = [
   KEY.home,
   KEY.end,
 ]
-
-/**
- * Enter or Tab on an open list while React owes a select event (PBT-018): when the caret stays put the list stays open, and
- * the next Enter breaks the mention. Outside strict mode they wait for another key.
- */
-const owedPick = (code: number): boolean =>
-  (code === KEY.enter || code === KEY.tab) &&
-  view.current?.strict !== true &&
-  view.current?.owed === true &&
-  view.current.overlayOpen
-
-/**
- * Delete that empties the last line leaves the highlighter scrolled a line
- * above the input until the next edit (PBT-023). Outside strict mode Delete
- * waits while the caret starts a last line of one character.
- */
-const emptiesLastLine = (current: View | null): boolean => {
-  if (current === null || current.strict || current.start !== current.end) {
-    return false
-  }
-  const rest = current.value.slice(current.start)
-  const startsLine = current.start === 0 || current.value[current.start - 1] === '\n'
-  return startsLine && rest !== '' && rest === current.graphemeAhead
-}
 
 /** Escapes text for a Rust regex, which Bombadil's Regexp generator uses. */
 const escapeForRust = (text: string): string => text.replace(/[\\.+*?()|[\]{}^$#&\-~]/g, '\\$&')
@@ -710,9 +658,7 @@ const deleteIntoMention = actions(() => [
   ...(mentionTouching(view.current, 'behind') === null
     ? []
     : [{ PressKey: { code: KEY.backspace } }]),
-  ...(mentionTouching(view.current, 'ahead') === null || emptiesLastLine(view.current)
-    ? []
-    : [{ PressKey: { code: KEY.delete } }]),
+  ...(mentionTouching(view.current, 'ahead') === null ? [] : [{ PressKey: { code: KEY.delete } }]),
 ])
 
 export const exploration = weighted([
@@ -742,24 +688,16 @@ export const exploration = weighted([
   [
     8,
     actions(() => [
-      ...KEYS.filter(
-        (code) => !owedPick(code) && !(code === KEY.delete && emptiesLastLine(view.current))
-      ).map((code) => ({ PressKey: { code } })),
+      ...KEYS.map((code) => ({ PressKey: { code } })),
       ...[KEY.left, KEY.right, KEY.home, KEY.end].map((code) => ({
         PressKey: { code, shift: true },
       })),
     ]).when(focused),
   ],
   // Boundary values for the paste handler: a line break in each of its
-  // CRLF, CR and LF forms, and a trigger on its own. A paste leaves an open
-  // list stale (PBT-019), so outside strict mode it waits for the list to close.
-  [
-    1,
-    actions(() => [paste('a\r\nb'), paste('c\rd'), paste('e\nf'), paste('@')]).when(
-      () =>
-        focused.current && (view.current?.strict === true || view.current?.overlayOpen === false)
-    ),
-  ],
+  // CRLF, CR and LF forms, and a trigger on its own, with the list open or not
+  // (6.0.0 left an open list stale after a paste: PBT-019).
+  [1, actions(() => [paste('a\r\nb'), paste('c\rd'), paste('e\nf'), paste('@')]).when(focused)],
   // Clicks focus the input, pick options and move focus away.
   [3, clicks],
   [1, waitOnce],

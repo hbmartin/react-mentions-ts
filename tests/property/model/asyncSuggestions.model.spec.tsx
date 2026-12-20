@@ -5,7 +5,6 @@ import { describe, expect, vi } from 'vitest'
 import { Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionSearchContext } from '../../../src/types'
 import { propertyTimeout, scaledRuns } from '../fcConfig'
-import { avoids, KNOWN_BUGS, knownBug } from '../knownBugs'
 
 // Async suggestions under any order of responses (plan, Layer 2 race spec).
 // The data provider's promises go through fc.scheduler, which settles them in
@@ -167,12 +166,10 @@ describe('async suggestions under any response order', () => {
               typeValue(input.value.slice(0, -1), 'Backspace')
             }
           } else if (current.kind === 'escape') {
-            // With no options listed, Escape does nothing (PBT-022).
-            const ignored =
-              optionTexts().length === 0 && avoids(KNOWN_BUGS.escapeIgnoredWhileLoading)
+            // PBT-022 (Escape ignored while only the loading status shows) is fixed in v7.
             const open = document.querySelector('[data-slot="suggestions"]') !== null
             fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 })
-            if (open && !ignored) {
+            if (open) {
               dismissed = true
               lastApplied = []
             }
@@ -203,46 +200,3 @@ describe('async suggestions under any response order', () => {
     propertyTimeout(200)
   )
 })
-
-knownBug(
-  KNOWN_BUGS.escapeIgnoredWhileLoading,
-  'Escape while the first results for "@a" load',
-  async () => {
-    let respond: (results: MentionDataItem[]) => void = () => {}
-    const provider = (): Promise<MentionDataItem[]> =>
-      new Promise((resolve) => {
-        respond = resolve
-      })
-    function Harness() {
-      const [value, setValue] = useState('')
-      return (
-        <MentionsInput value={value} onMentionsChange={({ value: next }) => setValue(next)}>
-          <Mention trigger="@" data={provider} />
-        </MentionsInput>
-      )
-    }
-    const { container, unmount } = render(<Harness />)
-    try {
-      const input = container.querySelector<HTMLTextAreaElement>('textarea')
-      if (input === null) {
-        throw new Error('MentionsInput rendered no textarea')
-      }
-      act(() => {
-        input.focus()
-      })
-      fireEvent.change(input, { target: { value: '@a', selectionStart: 2, selectionEnd: 2 } })
-      fireEvent.keyUp(input, { key: 'a' })
-      await flush()
-      fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 })
-      await flush()
-      await act(async () => {
-        respond(resultsFor('a'))
-        await Promise.resolve()
-      })
-      await flush()
-      expect(document.querySelector('[data-slot="suggestions"]')).toBeNull()
-    } finally {
-      unmount()
-    }
-  }
-)

@@ -2,7 +2,7 @@ import * as fc from 'fast-check'
 import type { ConfigCase } from './config'
 import { ID } from './markup'
 import type { MarkupTemplate } from './markup'
-import { stringAvoiding } from './text'
+import { startsWithWordCharacter, stringAvoiding, wordAvoiding } from './text'
 
 export type Segment =
   | { readonly kind: 'text'; readonly text: string }
@@ -126,12 +126,14 @@ export interface MentionContentOptions {
  */
 export const mentionContent = (
   configCase: ConfigCase,
-  options: MentionContentOptions = {}
-): fc.Arbitrary<string> =>
-  stringAvoiding(new Set([...configCase.literalChars, ...(options.avoid ?? [])]), {
-    minLength: 1,
-    maxLength: options.maxLength ?? 6,
-  })
+  options: MentionContentOptions = {},
+  terminator = 'x'
+): fc.Arbitrary<string> => {
+  const avoid = new Set([...configCase.literalChars, ...(options.avoid ?? [])])
+  const constraints = { minLength: 1, maxLength: options.maxLength ?? 6 }
+  // v7 reads a placeholder that ends its template as one word (markupToRegex.ts).
+  return terminator === '' ? wordAvoiding(avoid, constraints) : stringAvoiding(avoid, constraints)
+}
 
 /** Text that cannot form or extend markup: it avoids every template literal character. */
 export const safeText = (
@@ -148,15 +150,45 @@ export const mentionSegment = (
   options: MentionContentOptions = {}
 ): fc.Arbitrary<Segment> =>
   fc
-    .record({
-      childIndex: fc.nat({ max: configCase.config.length - 1 }),
-      id: fc.oneof(
-        { weight: 4, arbitrary: mentionContent(configCase, options) },
-        fc.nat({ max: 99_999 }).map(String)
-      ),
-      display: mentionContent(configCase, options),
+    .nat({ max: configCase.config.length - 1 })
+    .chain((childIndex) => {
+      const template = configCase.templates[childIndex]
+      return fc.record({
+        childIndex: fc.constant(childIndex),
+        id: fc.oneof(
+          { weight: 4, arbitrary: mentionContent(configCase, options, template.idTerminator) },
+          fc.nat({ max: 99_999 }).map(String)
+        ),
+        display: mentionContent(
+          configCase,
+          options,
+          template.hasDisplay ? template.displayTerminator : 'x'
+        ),
+      })
     })
     .map(({ childIndex, id, display }) => createMentionSegment(configCase, childIndex, id, display))
+
+/** The text a segment starts with, as it is stored. */
+const storedText = (segment: Segment): string =>
+  segment.kind === 'text' ? segment.text : segment.markup
+
+/**
+ * Whether a mention whose template ends in a placeholder runs into a following word, which
+ * would read as part of its id or display: `:alice` then `bob` stores `:alicebob`.
+ */
+const extendsTrailingPlaceholder = (
+  configCase: ConfigCase,
+  segments: ReadonlyArray<Segment>
+): boolean =>
+  segments.some((segment, index) => {
+    if (segment.kind !== 'mention') {
+      return false
+    }
+    const template = configCase.templates[segment.childIndex]
+    const trailing = /__(?:id|display)__$/.test(template.markup)
+    const next = segments.at(index + 1)
+    return trailing && next !== undefined && startsWithWordCharacter(storedText(next))
+  })
 
 export const valueModel = (
   configCase: ConfigCase,
@@ -165,11 +197,14 @@ export const valueModel = (
   fc
     .array(
       fc.oneof(
-        safeText(configCase, { ...options, minLength: 1 }).map(
-          (text): Segment => ({ kind: 'text', text })
-        ),
+        safeText(configCase, { ...options, minLength: 1 }).map((text): Segment => ({
+          kind: 'text',
+          text,
+        })),
         mentionSegment(configCase, options)
       ),
       { maxLength: options.maxSegments ?? 6 }
     )
+    .map((segments) => normalizeSegments(segments))
+    .filter((segments) => !extendsTrailingPlaceholder(configCase, segments))
     .map((segments) => buildValueModel(configCase, segments))

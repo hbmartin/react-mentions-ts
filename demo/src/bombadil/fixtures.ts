@@ -4,15 +4,19 @@ import type { MentionDataItem, MentionSearchContext, MentionsInputClassNames } f
 // `?fixture=` value. Each one sets up MentionsInput the way README shows. The
 // data is local and fixed, so the page needs no network.
 //
-// `expected` maps the known 6.0.0 bugs (tests/property/knownBugs.ts) that the
-// fixture's setup reaches to the properties they violate. The runner reports
-// those violations as expected and any other as new.
+// `expected` maps the known bugs (tests/property/knownBugs.ts) that the
+// fixture's setup reaches on the current code to the properties they violate.
+// The runner reports those violations as expected and any other as new. Ported
+// to v7: PBT-002, -004, -012, -015 and -017 no longer show (strict runs too),
+// and PBT-014's hidden line breaks are v7's documented single-line contract
+// (README "Upgrading to v7"), which `changeMatchesInput` now allows for.
 
 export interface MentionSetup {
   readonly trigger: string
   /** Passed to makeTriggerRegex. Without options the trigger stays a string. */
   readonly regexOptions?: { readonly allowSpaceInQuery?: boolean; readonly ignoreAccents?: boolean }
   readonly data: 'people' | 'people-async' | 'tags' | 'people-with-dollars'
+  /** A custom template, passed as a v7 `definition` (README "Mention Props"). */
   readonly markup?: string
   readonly appendSpaceOnAdd?: boolean
 }
@@ -113,17 +117,17 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
   {
     id: 'accents',
     mentions: [{ trigger: '@', data: 'people', regexOptions: { ignoreAccents: true } }],
-    expected: { 'PBT-012': ['highlightIsTheMatch'] },
+    expected: {},
   },
   {
     id: 'hash-accents',
     mentions: [people, { trigger: '#', data: 'tags', regexOptions: { ignoreAccents: true } }],
-    expected: { 'PBT-004': ['noUncaughtExceptions'] },
+    expected: {},
   },
   {
     id: 'no-display-template',
     mentions: [{ trigger: '@', data: 'people', markup: '@<__id__>' }],
-    expected: { 'PBT-015': ['pickInsertsMention'] },
+    expected: {},
   },
   {
     id: 'allow-space',
@@ -134,7 +138,7 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
     id: 'single-line',
     mentions: [{ trigger: '@', data: 'people', regexOptions: { allowSpaceInQuery: true } }],
     singleLine: true,
-    expected: { 'PBT-014': ['changeMatchesInput', 'highlighterShowsInputText'] },
+    expected: {},
   },
   { id: 'auto-resize', mentions: [people], autoResize: true, expected: {} },
   { id: 'async', mentions: [{ trigger: '@', data: 'people-async' }], expected: {} },
@@ -144,7 +148,7 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
     mentions: [people],
     classNames: { input: 'bombadil-input' },
     css: STYLED_INPUT_CSS,
-    expected: { 'PBT-017': ['highlighterMirrorsInputBox', 'highlighterScrollsWithInput'] },
+    expected: {},
   },
   {
     id: 'control-border',
@@ -156,6 +160,6 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
   {
     id: 'dollar-names',
     mentions: [{ trigger: '@', data: 'people-with-dollars' }],
-    expected: { 'PBT-002': ['pickInsertsMention'] },
+    expected: {},
   },
 ]

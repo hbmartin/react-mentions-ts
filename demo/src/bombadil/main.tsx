@@ -1,7 +1,8 @@
 import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { Mention, MentionsInput, makeTriggerRegex } from '../../../src'
+import { Mention, MentionsInput, createMarkupSerializer, makeTriggerRegex } from '../../../src'
+import type { MentionDefinition } from '../../../src'
 import { TAILWIND_LAYOUT_CSS } from '../../../tests/browser/tailwindLayoutCss'
 import { DATA, FIXTURES } from './fixtures'
 import type { Fixture } from './fixtures'
@@ -21,12 +22,27 @@ const displaysOf = (data: Fixture['mentions'][number]['data']): string[] => {
 function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
   const [value, setValue] = useState('')
   const [change, setChange] = useState<ProbeState['change']>(null)
-  // Built in render, not at module load: makeTriggerRegex throws for some
-  // triggers (PBT-004), and that should surface the way it would in an app.
+  // Built in render, not at module load: makeTriggerRegex threw for some
+  // triggers in 6.0.0 (PBT-004), and a throw should surface the way it would in an app.
   const triggers = useMemo(
     () =>
       fixture.mentions.map(({ trigger, regexOptions }) =>
         regexOptions === undefined ? trigger : makeTriggerRegex(trigger, regexOptions)
+      ),
+    [fixture]
+  )
+  // v7 (README "Mention Props"): a regex trigger or a custom format takes a definition,
+  // with stable references. A plain string trigger keeps the derived default
+  // `${trigger}[__display__](__id__)`.
+  const definitions = useMemo(
+    () =>
+      fixture.mentions.map(({ trigger, regexOptions, markup }): MentionDefinition | undefined =>
+        regexOptions === undefined && markup === undefined
+          ? undefined
+          : {
+              kind: trigger,
+              serializer: createMarkupSerializer(markup ?? `${trigger}[__display__](__id__)`),
+            }
       ),
     [fixture]
   )
@@ -50,7 +66,7 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
         value={value}
         onMentionsChange={(event) => {
           setValue(event.value)
-          setChange(toProbeChange(event))
+          setChange(toProbeChange(event, fixture.singleLine ?? false))
         }}
         a11ySuggestionsListLabel="Suggestions"
         singleLine={fixture.singleLine}
@@ -63,7 +79,7 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
             key={setup.trigger}
             trigger={triggers[index]}
             data={DATA[setup.data]}
-            markup={setup.markup}
+            definition={definitions[index]}
             appendSpaceOnAdd={setup.appendSpaceOnAdd}
           />
         ))}

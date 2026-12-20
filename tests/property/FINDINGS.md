@@ -2,6 +2,8 @@
 
 This suite was written against the `6.0.0` tag as a bug-hunt benchmark. 6.1.0 fixed a number of bugs in 6.0.0, and the question was how many of them property-based testing finds without being told where to look. It records what it finds and fixes nothing: no file under `src/` was changed.
 
+The suite has since been ported to master's 7.0.0 API and rerun there. See [On master (7.0.0)](#on-master-700): 21 of the 23 bugs are fixed (4 in 6.1.0, 17 in 7.0.0), one is still present (PBT-009), one became the documented contract (PBT-014), and the port found four new ones (PBT-024 to PBT-027).
+
 To keep the benchmark honest:
 
 - Properties come from the contract (README, types, JSDoc, existing specs), never from the 6.1 diff.
@@ -30,44 +32,48 @@ To keep the benchmark honest:
 
 Every known bug is pinned by a `knownBug(...)` test. That is an expected failure (`it.fails`) that replays its minimised counterexample. When a fix lands, the pin turns red and should be deleted.
 
-| Switch                              | Effect                                                                                                                                                                                      |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PBT_SHOW_KNOWN_BUGS=1`             | Runs the pins as ordinary tests, so each shows its failure. Example: `PBT_SHOW_KNOWN_BUGS=1 pnpm test:property -t PBT-012`.                                                                 |
-| `PBT_INCLUDE_KNOWN_BUGS=1`          | Turns off every exclusion, so the general properties search the known bugs' input classes too. It also opens Bombadil's page with `strict=1`, where the spec drops its known-bug gates.     |
-| `FC_SEED`, `FC_PATH`, `FC_NUM_RUNS` | Replay an L1 failure. A seed and path replay only with the same run count and the same generators. Some generators changed after a seed below was found, so the pin is the reliable replay. |
-| `FC_VERBOSE=1`, `PBT_STATS=1`       | Print fast-check's run details, and the L2 step mix.                                                                                                                                        |
+| Switch                              | Effect                                                                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PBT_SHOW_KNOWN_BUGS=1`             | Runs the pins as ordinary tests, so each shows its failure. Example: `PBT_SHOW_KNOWN_BUGS=1 pnpm test:property -t PBT-012`.                                                                       |
+| `PBT_INCLUDE_KNOWN_BUGS=1`          | Turns off every exclusion, so the general properties search the known bugs' input classes too. It also opens Bombadil's page with `strict=1`, which turns off any known-bug gate (none on 7.0.0). |
+| `FC_SEED`, `FC_PATH`, `FC_NUM_RUNS` | Replay an L1 failure. A seed and path replay only with the same run count and the same generators. Some generators changed after a seed below was found, so the pin is the reliable replay.       |
+| `FC_VERBOSE=1`, `PBT_STATS=1`       | Print fast-check's run details, and the L2 step mix.                                                                                                                                              |
 
 A model-based failure (L2 or L3) replays only as its command list, never by seed. Each such pin calls `replay(fixture, ...commands)`, which runs the steps directly and skips their `check()` guards.
 
 ## Findings
 
-| ID      | Bug                                                                                                                        | Found by                 | 6.1.0 / master                                          |
-| ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------- |
-| PBT-001 | A trailing placeholder reads one UTF-16 code unit                                                                          | L1                       | Fixed in 6.1.0 (rediscovered)                           |
-| PBT-002 | `$&`, `` $` ``, `$'` and `$$` in an id or display act as `String.replace` patterns                                         | L1, Bombadil             | Present on master                                       |
-| PBT-003 | An id containing `__display__` gets the display substituted in                                                             | L1                       | Present on master                                       |
-| PBT-004 | `makeTriggerRegex(t, { ignoreAccents: true })` throws for `#`, `-`, `,`, …                                                 | L1, Bombadil             | Fixed in 6.1.0 (rediscovered)                           |
-| PBT-005 | An astral trigger blocks queries that share a surrogate with it                                                            | L1                       | Present on master                                       |
-| PBT-006 | Cut with nothing selected, caret inside a mention, removes the mention                                                     | L1                       | Not checked on master                                   |
-| PBT-007 | After an edit that removes a mention, the caret can land past the inserted text                                            | L1                       | Not checked on master                                   |
-| PBT-008 | After cutting from inside a mention, the caret is not where the text was                                                   | L1                       | Not checked on master                                   |
-| PBT-009 | `mergeDeep` and `omit` drop an own `__proto__` key and set the prototype instead                                           | L1                       | Present on master                                       |
-| PBT-010 | `getSubstringIndex` returns `undefined` with `ignoreAccents` when both texts fold to empty                                 | L1                       | Present on master                                       |
-| PBT-011 | Case-insensitive `getSubstringIndex` counts in the lowercased text, so `İ` shifts a match                                  | L1                       | Present on master                                       |
-| PBT-012 | With `ignoreAccents`, a highlight spans the query's length, not the matched text                                           | L1                       | Present on master                                       |
-| PBT-013 | With no options listed, `aria-controls` and `aria-activedescendant` name missing elements                                  | L2                       | Present on master                                       |
-| PBT-014 | In `singleLine` mode, paste and `insertText` store line breaks the `<input>` cannot show                                   | L2, Bombadil             | Present on master                                       |
-| PBT-015 | After a pick, the caret moves by the display's length, not by the text the input shows                                     | L2, L3, Bombadil         | Fixed in 6.1.0 (rediscovered)                           |
-| PBT-016 | When the parent replaces `value`, the open list keeps old suggestions and Enter overwrites the new text                    | L2                       | Likely on master: the code path is unchanged            |
-| PBT-017 | The highlighter copies the input's font but not its padding and border                                                     | L3, Bombadil             | Fixed in 6.1.0 (rediscovered)                           |
-| PBT-018 | After keyless text or a click that collapses a range, React's owed select event refreshes the list from the old text       | L3, Bombadil             | Likely on master: `syncSelectionFromInput` is unchanged |
-| PBT-019 | A paste leaves an open list as it was                                                                                      | Bombadil, then L3        | Likely on master: `handlePaste` is unchanged            |
-| PBT-020 | When the list opens after a caret move, the overlay is painted at the old caret for a frame or two                         | Bombadil, then L3        | Not checked on master                                   |
-| PBT-021 | Deleting into a mention from its start or from before it loses the caret, which jumps to the end of the text               | Bombadil, then L2, L3    | Likely on master: the restore condition is unchanged    |
-| PBT-022 | Escape does nothing while the list shows only its loading status, so the results open it anyway                            | Contract review, then L2 | Likely on master: the early return is unchanged         |
-| PBT-023 | After Delete empties the last line of a scrolled textarea, the highlighter sits a line above the input until the next edit | Bombadil, then L3        | Not checked on master                                   |
+| ID      | Bug                                                                                                                        | Found by                 | 6.1.0 / 7.0.0 (master)                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------- |
+| PBT-001 | A trailing placeholder reads one UTF-16 code unit                                                                          | L1                       | Fixed in 6.1.0                                        |
+| PBT-002 | `$&`, `` $` ``, `$'` and `$$` in an id or display act as `String.replace` patterns                                         | L1, Bombadil             | Fixed in 7.0.0                                        |
+| PBT-003 | An id containing `__display__` gets the display substituted in                                                             | L1                       | Fixed in 7.0.0                                        |
+| PBT-004 | `makeTriggerRegex(t, { ignoreAccents: true })` throws for `#`, `-`, `,`, …                                                 | L1, Bombadil             | Fixed in 6.1.0                                        |
+| PBT-005 | An astral trigger blocks queries that share a surrogate with it                                                            | L1                       | Fixed in 7.0.0                                        |
+| PBT-006 | Cut with nothing selected, caret inside a mention, removes the mention                                                     | L1                       | Fixed in 7.0.0                                        |
+| PBT-007 | After an edit that removes a mention, the caret can land past the inserted text                                            | L1                       | Fixed in 7.0.0                                        |
+| PBT-008 | After cutting from inside a mention, the caret is not where the text was                                                   | L1                       | Fixed in 7.0.0                                        |
+| PBT-009 | `mergeDeep` and `omit` drop an own `__proto__` key and set the prototype instead                                           | L1                       | **Present in 7.0.0**                                  |
+| PBT-010 | `getSubstringIndex` returns `undefined` with `ignoreAccents` when both texts fold to empty                                 | L1                       | Fixed in 7.0.0                                        |
+| PBT-011 | Case-insensitive `getSubstringIndex` counts in the lowercased text, so `İ` shifts a match                                  | L1                       | Fixed in 7.0.0, except PBT-024                        |
+| PBT-012 | With `ignoreAccents`, a highlight spans the query's length, not the matched text                                           | L1                       | Fixed in 7.0.0                                        |
+| PBT-013 | With no options listed, `aria-controls` and `aria-activedescendant` name missing elements                                  | L2                       | Fixed in 7.0.0                                        |
+| PBT-014 | In `singleLine` mode, paste and `insertText` store line breaks the `<input>` cannot show                                   | L2, Bombadil             | The 7.0.0 contract: the input hides kept breaks       |
+| PBT-015 | After a pick, the caret moves by the display's length, not by the text the input shows                                     | L2, L3, Bombadil         | Fixed in 6.1.0                                        |
+| PBT-016 | When the parent replaces `value`, the open list keeps old suggestions and Enter overwrites the new text                    | L2                       | Fixed in 7.0.0                                        |
+| PBT-017 | The highlighter copies the input's font but not its padding and border                                                     | L3, Bombadil             | Fixed in 6.1.0                                        |
+| PBT-018 | After keyless text or a click that collapses a range, React's owed select event refreshes the list from the old text       | L3, Bombadil             | Fixed in 7.0.0                                        |
+| PBT-019 | A paste leaves an open list as it was                                                                                      | Bombadil, then L3        | Fixed in 7.0.0                                        |
+| PBT-020 | When the list opens after a caret move, the overlay is painted at the old caret for a frame or two                         | Bombadil, then L3        | Fixed in 7.0.0                                        |
+| PBT-021 | Deleting into a mention from its start or from before it loses the caret, which jumps to the end of the text               | Bombadil, then L2, L3    | Fixed in 7.0.0                                        |
+| PBT-022 | Escape does nothing while the list shows only its loading status, so the results open it anyway                            | Contract review, then L2 | Fixed in 7.0.0                                        |
+| PBT-023 | After Delete empties the last line of a scrolled textarea, the highlighter sits a line above the input until the next edit | Bombadil, then L3        | Fixed in 7.0.0                                        |
+| PBT-024 | After a case fold that changes length (`İ`), a query that starts with a combining mark is reported at the base letter      | L1                       | **New in 7.0.0 port**; what is left of PBT-011        |
+| PBT-025 | Pasting or `insertText` of the same text over a selection leaves the selection in place                                    | L3, then L2              | **Regression in 7.0.0**                               |
+| PBT-026 | On a single-line input, a hidden line break outlives every visible character, and select-all plus Delete cannot remove it  | Bombadil, then L1        | **New in 7.0.0**; follows from PBT-014's new contract |
+| PBT-027 | A line break that comes to follow a mention whose display ends with CR folds into it, so the textarea does not show it     | L1                       | **New in 7.0.0**; not a regression                    |
 
-"Present on master" means the same input was checked against master's source. "Likely" means the code path that causes the bug has the same shape on master, but nobody ran the reproduction there.
+"Fixed in 7.0.0" means the ported pin passes on master and the general property passes with the bug's exclusion turned off. Master's own tests replay several of these counterexamples (`tests/V7Boundaries.spec.tsx`, `tests/browser/V7Boundaries.browser.test.tsx`, `EditorSessions` and `EditorInvariants`), so the 7.0.0 work was aimed at them; the port checks that the fixes hold beyond the exact replays.
 
 ### PBT-001 A trailing placeholder reads one code unit
 
@@ -148,7 +154,7 @@ A model-based failure (L2 or L3) replays only as its command list, never by seed
 
 - **Property.** The L2 invariant that `aria-controls` and `aria-activedescendant` name existing elements of the right role.
 - **Counterexample.** With the value `@zz` and the caret at 3, the list has no options, but the input still names a listbox and an option that are not in the document.
-- **Pin.** "a query that matches nothing" (`MentionsInput.model.spec.tsx`). Bombadil's `controlsNamesListbox` and `activeDescendantNamesSelectedOption` skip this case unless `strict=1`.
+- **Pin.** "a query that matches nothing" (`MentionsInput.model.spec.tsx`). At 6.0.0, Bombadil's `controlsNamesListbox` and `activeDescendantNamesSelectedOption` skipped this case unless `strict=1`; on 7.0.0 they check it.
 
 ### PBT-014 Line breaks in a single-line input
 
@@ -193,11 +199,11 @@ React fires `onSelect` at the next keydown, keyup or mouseup after the selection
 L3 found the first two effects (seed 7). Bombadil found the other two and the click trigger, and L3 then pinned them.
 
 - **Pins.** "Escape right after insertText("@")", "Escape after a click that collapses a selected range", "ArrowDown and Enter right after insertText("@l")", "ArrowDown and Enter right after dictating "@l"", "Tab after dictating "@Bo", then Enter" and "Enter right after dictating " @", under a parent that re-renders on keydown".
-- **Gates while the bug is active.**
-  - L3 skips arrow picks while an event is owed. It also stops checking the list after Escape and after a pick that leaves the caret in place.
-  - Bombadil's page records the input's selection at each keydown, keyup and mouseup, the moments React checks it. A select event counts as owed after keyless text, or when the selection has moved since that record.
-  - Outside strict mode, Bombadil does not press Enter or Tab on an open list while one is owed.
-  - Outside strict mode, Bombadil's `arrowKeysMoveActiveOption` and `escapeClosesList` skip the step while one is owed.
+- **Gates while the bug was active (6.0.0; all removed on 7.0.0).**
+  - L3 skipped arrow picks while an event was owed. It also stopped checking the list after Escape and after a pick that left the caret in place.
+  - Bombadil's page recorded the input's selection at each keydown, keyup and mouseup, the moments React checks it. A select event counted as owed after keyless text, or when the selection had moved since that record.
+  - Outside strict mode, Bombadil did not press Enter or Tab on an open list while one was owed.
+  - Outside strict mode, Bombadil's `arrowKeysMoveActiveOption` and `escapeClosesList` skipped the step while one was owed.
 
 ### PBT-019 A paste leaves the list stale
 
@@ -206,14 +212,14 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
 - **Why L2 missed it.** jsdom hides it: the L2 harness's `selectionchange` closes the list after the paste.
 - **L3.** The new `PasteCommand` dispatches a real `ClipboardEvent`. It checks nothing about the list after a paste while the bug is active.
 - **Pin.** "pasting "c\rd" after "@"" (L3).
-- **Bombadil.** Outside strict mode, it pastes only while the list is closed.
+- **Bombadil.** At 6.0.0, outside strict mode, it pasted only while the list was closed. On 7.0.0 it pastes either way.
 
 ### PBT-020 The overlay lags the caret
 
 - **Found by.** Bombadil: `overlayAtCaret`, after a click collapsed a selection that crossed a line break.
 - **Counterexample.** With `ab⏎cd @Al⏎f xyz` and the caret at the end, ArrowUp moves the caret into the query on line 2. The overlay is painted one line low (+24px) for two frames, then moves.
 - **Pin.** "the first frame after ArrowUp moves into a query". It samples overlay placement from inside the page, starting at the keydown, because `userEvent` returns after those frames are gone.
-- **Bombadil.** Outside strict mode, `overlayAtCaret` gives the overlay 200 ms to reach the caret.
+- **Bombadil.** At 6.0.0, outside strict mode, `overlayAtCaret` gave the overlay 200 ms to reach the caret. On 7.0.0 it must be there from the first frame.
 
 ### PBT-021 Deleting into a mention loses the caret
 
@@ -225,7 +231,7 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
   - Backspace at or inside a mention's end, and Delete inside a mention, are correct.
 - **A relaxation that hid it.** L2 and L3 had relaxed the caret for every deletion that touched a mention, under PBT-007. PBT-007 is about typing. Narrowing the deletion relaxation to this bug's exact condition (`deletionLosesCaret` in `tests/property/arbitraries/edits.ts`) passes 600 L2 runs and 2 × 200 L3 runs.
 - **Pins.** "Delete with the caret before Bob in "Bobxyz"" and "Backspace over "@" and the first letter of the mention after it" (L2), and "Delete before Bob in "ab Bobxyz"" (L3). A first L2 pin passed by accident: with no text after the mention, the end of the text was also the right place.
-- **Bombadil.** Outside strict mode, `deletingRemovesWholeMention` still checks the value after Delete at a mention's start, but not the caret.
+- **Bombadil.** At 6.0.0, outside strict mode, `deletingRemovesWholeMention` checked the value after Delete at a mention's start, but not the caret. On 7.0.0 it checks both.
 
 ### PBT-022 Escape while loading
 
@@ -234,7 +240,7 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
 - **Cause.** `handleKeyDown` (`src/MentionsInput.tsx:196`) returns early while no suggestions are listed, so Escape on a list that shows only its loading status never clears the query.
 - **L2.** The async race model now presses Escape. With `PBT_INCLUDE_KNOWN_BUGS=1` it finds this bug by itself.
 - **Pin.** "Escape while the first results for "@a" load" (`asyncSuggestions.model.spec.tsx`).
-- **Bombadil.** `escapeClosesList` now watches any open list. Outside strict mode it skips one that shows no options.
+- **Bombadil.** `escapeClosesList` watches any open list. At 6.0.0, outside strict mode, it skipped one that showed no options; on 7.0.0 it does not.
 - **A pitfall found on the way.** The race model typed with `fireEvent.change` alone. To React that is keyless text, so every Escape met PBT-018's owed select event. It now sends a keyup after each change, as a keyboard does.
 
 ### PBT-023 Delete that empties the last line
@@ -244,15 +250,49 @@ L3 found the first two effects (seed 7). Bombadil found the other two and the cl
 - **Not affected.** Delete that leaves the last line non-empty, Delete on a middle line, and Backspace that empties the last line all keep the two in step.
 - **Cause.** Not established. The input's scroll position does not change, so no scroll event fires, and the highlighter ends up clamped one line lower in its scroll range.
 - **Pin.** "Delete the only character of the last line" (L3). L3 relaxes only the scroll check, only after a forward deletion that runs from a line start to the end of the text.
-- **Bombadil.** Outside strict mode, Delete is not offered while the caret starts a last line of one grapheme. The view reports that grapheme from the page, because the spec's engine has no `Intl`.
+- **Bombadil.** At 6.0.0, outside strict mode, Delete was not offered while the caret started a last line of one grapheme. On 7.0.0 it is.
 
 ### DOC-1 The README's rendering example
 
 README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?`)". With the default markup and display, the input shows `Hey Walter White, are you there?`, without the `@`: the example test at `tests/MentionsInput.spec.tsx:1653` expects `plainTextValue` to be `'Alpha'` for `@[Alpha](alpha)`, and every Bombadil trace agrees. The code matches the tests, so the README is the thing to correct.
 
+### PBT-024 A combining-mark query after a length-changing case fold
+
+- **Property.** `helpers.property.spec.ts`: "finds the needle where it is". With PBT-011's exclusion turned off on 7.0.0.
+- **Counterexample.** `getSubstringIndex('İe\u0301', '\u0301')` returns 1, the `e`; the mark is at 2. Without the `İ`, or with a needle that starts with a letter, the index is right.
+- **Cause.** `findSubstring` walks clusters (`\P{M}\p{M}*`) to map a folded match back, so a match that starts at a mark snaps to its cluster's base. The walk runs only when folding changed the length.
+- **Impact.** Very low: a typed query rarely starts with a combining mark. Not a regression; 6.0 was wrong for any match after `İ` (PBT-011).
+- **Pin.** "a combining-mark query after İ is reported at the base letter".
+
+### PBT-025 A same-text paste keeps the selection
+
+- **Found by.** L3 at seeds 7 and 1506272415, then reproduced in L2.
+- **Counterexample.** With value `x@y`, select the `@` (`[1, 2]`) and paste `@`, or call `insertText('@')`. The selection stays `[1, 2]`; `[2, 2]` was expected, as for any other text.
+- **Cause.** `apply()` in `src/engine/edits.ts` returns `unchanged` when the new value equals the old one. The paste handler has already called `preventDefault()`, and `commit` in `src/useMentionsEditing.ts` does not move the selection for `unchanged`.
+- **6.0.0.** `applyInsertTextToMentionsValue` always set a collapsed selection after the inserted text, so this is a regression. Minor: the value is right, only the caret is.
+- **Pins.** "pasting "@" over a selected "@"" and "insertText("@") over a selected "@"" (L2). L2 and L3 relax only a non-collapsed selection whose result equals the current value (`sameTextKeepsSelection` in `harness.tsx`).
+
+### PBT-026 A hidden line break outlives the text
+
+- **Found by.** Bombadil on `single-line`, then pinned with the engine in L1.
+- **Counterexample.** On a single-line input, type `a` and paste `c\rd`: the value is `ac\nd`, the input shows `acd`. Backspace three times: the input is empty, and `onMentionsChange` reports `"\n"`. Further Backspace, Delete, or select-all plus Delete change nothing; typing `x` gives `"\nx"`. Select-all plus Delete on `ab\n` also leaves `"\n"`.
+- **Cause.** In single-line mode `boundary()` in `src/engine/document.ts` puts a range's end before a dropped break and its start after it, so a deletion that ends or starts at a hidden break never takes it. Once the control text is empty, every later edit is `unchanged`.
+- **Contract.** README "Upgrading to v7" and `docs/architecture/v7/migration.md` say a single-line input hides line breaks. They do not say the person cannot delete them, or that an input that shows nothing submits a value. A composer that checks for an empty value, or a `required` form field, sees content the person cannot see or remove.
+- **6.0.0.** Shares PBT-014's root (6.0 stored the breaks too), but the unremovable state comes from 7.0.0's projection.
+- **Pins.** "Backspace over every character of "ac\nd"" and "select all and Delete on "ab\n"" (`editing.property.spec.ts`).
+
+### PBT-027 A line break folds into a mention's CR
+
+- **Found by.** L1, once the edit properties stopped skipping values with CR: "an edit keeps every stored CR outside its range", and the cut-then-paste round trip.
+- **Counterexample.** With `@[a\r](1)` (the default markup, display `a\r`), press Enter right after the mention: the value is `@[a\r](1)\n`, and the textarea shows `a\n`, one break instead of two. Backspace over the `X` in `@[a\r](1)X\nb` does the same: the textarea shows `a\nb`.
+- **Cause.** The guard LF (`docs/architecture/v7/README.md` section 3, step 2) is inserted only when the CR before the edit is in free text. A mention's display that ends with CR, followed by a new LF, projects as one CRLF.
+- **6.0.0.** The same Enter turns `@[a\r](1)` into `\n\n` and loses the mention; 6.0 had no CR handling. Not a regression.
+- **Impact.** Very low: a display that ends with CR is rare. The stored value is what the person typed; only the textarea hides one break.
+- **Pins.** "Enter after "@[a\r](1)"" and "Backspace over the "X" in "@[a\r](1)X\nb"" (`editing.property.spec.ts`). The edit properties exclude only an edit that puts an LF right after a mention's CR, which random values never sampled.
+
 ## Bombadil fixtures
 
-Each fixture is one URL: `demo/bombadil.html?fixture=<id>`. `expected` in `demo/src/bombadil/fixtures.ts` maps each fixture's known bugs to the properties they violate. The runner reports any other violation as new.
+Each fixture is one URL: `demo/bombadil.html?fixture=<id>`. `expected` in `demo/src/bombadil/fixtures.ts` maps each fixture's known bugs to the properties they violate. The runner reports any other violation as new. On 7.0.0 every fixture is clean, strict mode included, so every `expected` map is empty; the column below is what each showed at 6.0.0.
 
 | Fixture               | Setup                                                             | Known bugs it shows                           |
 | --------------------- | ----------------------------------------------------------------- | --------------------------------------------- |
@@ -341,9 +381,37 @@ The third mutant is nearly equivalent. Its splice removes nothing, so the plain 
 - **Check a pin on the bug-free path.** Run the same assertion without the bug's trigger and confirm it passes. A pin can fail for a reason unrelated to its bug, or, like PBT-021's first L2 pin, pass by accident.
 - **Read the trace before believing a violation.** Bombadil's states record the action that led to each one. `bombadil trace <file> --json` with the extractors' snapshots usually shows whether the harness or the library is at fault.
 
-## Porting to master
+## On master (7.0.0)
 
-1. Set `active: false` in `tests/property/knownBugs.ts` for each bug fixed on master (PBT-001, PBT-004, PBT-015, PBT-017 at least), and delete their pins.
-2. Run `PBT_SHOW_KNOWN_BUGS=1` to see which of the remaining pins still fail. Any pin that passes is a fixed bug: deactivate it, and remove its fixture's `expected` entry in `demo/src/bombadil/fixtures.ts`.
-3. Adapt the serializer generators to 6.1's `idPattern` and the plain-text serializer. Then extend the round-trip property to IDs containing `)` and `]` where the template allows them.
-4. Run `PBT_INCLUDE_KNOWN_BUGS=1 pnpm test:property:deep` and `PBT_INCLUDE_KNOWN_BUGS=1 pnpm test:bombadil` once, to confirm the exclusions hide nothing new.
+The port to master's 7.0.0 API changed no file under `src/`.
+
+**Results.** L1 and L2: 13 files, 71 passed, 9 expected failures (PBT-009 and PBT-024 to PBT-027), at 100 and at 5000 runs. L3 passes at 25 and 100 runs, and at 200 runs for seeds 7, 11, 42, 2026 and 1506272415. Every Bombadil fixture is clean for one minute each, relaxed and strict. With `PBT_INCLUDE_KNOWN_BUGS=1`, only the still-active bugs' input classes fail, so the exclusions hide nothing else.
+
+**API mapping.**
+
+| 6.0                                                 | 7.0.0                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `markup` prop, `displayTransform` prop              | `definition: { kind, serializer, displayTransform }`; kinds must differ               |
+| `serializer.id`                                     | gone: config cases carry their templates                                              |
+| `insert()` returns a string                         | `{ markup, mention, expectedId }`                                                     |
+| `getMentions`, `getMentionsAndPlainText`            | `parse()`: `occurrences` with `kind`, `stored` and `plain` ranges, and `spans`        |
+| `mapPlainTextIndex` START / END                     | `toStored` / `toPlain` with bias `start` / `end`; NULL and the batch API are gone     |
+| `applyChangeToValue`, `MentionsInputEditing`        | `edit(frame, intent)` with `input`, `insert-text`, `paste`, `cut`; `copy(frame)`      |
+| `MentionsInputQueryState` helpers                   | the `transition(state, action)` reducer in `src/engine/suggestions.ts`                |
+| `onMentionsChange(value, plain, mentions, trigger)` | one change event with `cause`, `replaced`, `inserted`, `mentions` and `removedAtomic` |
+
+**Contract changes the generators follow.**
+
+- A placeholder that ends its template reads one word in any script (`\p{L}\p{M}\p{N}\p{Pc}` and the joiners). Generated ids and displays for such placeholders are words, and no word follows such a mention.
+- A mention whose markup is exactly what it shows is edited as text (`editing: 'text'`), not removed whole.
+- A single-line input hides the line breaks the value keeps (PBT-014). The L2 model still leaves line breaks out of single-line scenarios.
+- Children that share a trigger need definitions; the generators give them distinct kinds and 6.0's `|N` serializers, as the v7 codemod does.
+
+**Concerns that are not pinned as bugs.**
+
+- **A trailing placeholder absorbs a following word.** With `#__id__`, typing `x` right after `#news` stores `#newsx`: a different mention, reported in `removedAtomic`. Deleting the space in `:alice bob` gives `:alicebob`. README documents the word rule but not this effect on editing.
+- **An unreadable pick fails silently.** `createMarkupSerializer(':__id__').insert({ id: 'a-b' })` writes markup that reads back as `a`. `accept()` rejects the pick (`unreadable-pick`), and `useMentionsEditing` only closes the list: nothing is inserted and nothing is reported. The `idPattern` JSDoc says "letters, digits and underscores", while the code also takes marks and connector punctuation.
+- **DOC-1 is still in README** (line 341).
+- **The L2 and L3 models never store a CR.** Their pastes fold to LF and their scenarios start without one; teaching their caret logic the textarea projection is left for later. L1 covers CR. The general edit properties also still leave out mentions stored as shown; only native edits of plain-text mentions have a property.
+
+**Gaps closed in the port.** The edit properties no longer skip values with CR: their reference model folds CRLF and CR to one control unit, as the textarea does, without calling the engine's projection, and adds the guard LF. 27% of generated values hold a CR, 12% a lone one. A property checks that every stored CR outside an edit's range survives it byte for byte, and one aims edits right after a lone CR, where 59% need the guard. Only a CRLF split across a mention edge (0.03% of values, a documented ambiguity) and PBT-027's case stay out. `serializerPatterns.property.spec.ts` adds properties for `idPattern` and `displayPattern` (ids holding `)` or `]`, displays holding `]`, and the README's patterns), for invalid patterns, for `createPlainTextSerializer`'s insert, read-back and start rule, and for native edits of mentions stored as shown. Bombadil's gates for the fixed bugs are gone, and the relaxed and strict runs check the same properties.

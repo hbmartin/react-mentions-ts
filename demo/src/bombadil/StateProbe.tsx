@@ -8,8 +8,28 @@ export type ProbeState = {
   change: {
     value: string
     plainTextValue: string
-    trigger: string
-    mentions: Array<{ id: string; display: string; plainTextIndex: number; childIndex: number }>
+    /**
+     * `plainTextValue` as the control holds it. v7 draws line breaks as the control keeps
+     * them: a textarea folds CRLF and CR to LF, and a single-line input hides them
+     * (README "Upgrading to v7"; docs/architecture/v7/migration.md). The stored value keeps them.
+     */
+    controlText: string
+    /** v7 `change.cause.type`: input, paste, cut, insert-text or pick. */
+    cause: string
+    /** v7 `change.removedAtomic.length`: the mentions this edit removed. */
+    removed: number
+    /**
+     * `plainTextIndex` is where the mention's display starts in `controlText`, so the spec can
+     * compare it with the input's selection. `plainStart` is v7's `mention.plain.start`, its
+     * offset in `plainTextValue`.
+     */
+    mentions: Array<{
+      id: string
+      display: string
+      kind: string
+      plainTextIndex: number
+      plainStart: number
+    }>
   } | null
   triggers: Array<{
     trigger: string
@@ -22,15 +42,25 @@ export type ProbeState = {
   }>
 }
 
-export const toProbeChange = (event: MentionsInputChangeEvent): ProbeState['change'] => ({
+const toControlText = (plain: string, singleLine: boolean): string =>
+  singleLine ? plain.replaceAll(/[\r\n]+/g, '') : plain.replaceAll(/\r\n?/g, '\n')
+
+export const toProbeChange = (
+  event: MentionsInputChangeEvent,
+  singleLine: boolean
+): ProbeState['change'] => ({
   value: event.value,
   plainTextValue: event.plainTextValue,
-  trigger: event.trigger.type,
+  controlText: toControlText(event.plainTextValue, singleLine),
+  cause: event.cause.type,
+  removed: event.removedAtomic.length,
   mentions: event.mentions.map((mention) => ({
     id: String(mention.id),
     display: mention.display,
-    plainTextIndex: mention.plainTextIndex,
-    childIndex: mention.childIndex,
+    kind: mention.kind,
+    plainTextIndex: toControlText(event.plainTextValue.slice(0, mention.plain.start), singleLine)
+      .length,
+    plainStart: mention.plain.start,
   })),
 })
 
@@ -47,68 +77,22 @@ export function StateProbe({ state }: Readonly<{ state: ProbeState }>) {
 }
 
 /**
- * Records key and pointer events on a hidden element's attributes, through
- * native listeners: a React state update on keydown re-renders the page and
- * changes how MentionsInput behaves (PBT-018), so the probe must not cause one.
- *
- * - `data-last-key`: the `key` of the last keydown.
- * - `data-keyless`: whether text arrived (an input or paste event) with no key
- *   down, and no key or pointer event has happened since.
- * - `data-seen`: the input's selection (`start,end`) at the last keydown, keyup
- *   or mouseup, the moments React checks it for `onSelect`. A selection that
- *   has moved since (a click that collapses a range lands after mouseup) owes
- *   React a select event, like keyless text.
+ * Records the last key on a hidden element's attribute, through a native listener:
+ * a React state update on keydown re-renders the page and can change how
+ * MentionsInput behaves (6.0.0's PBT-018 Enter variant), so the probe must not
+ * cause one. smoke.spec.ts reads `data-last-key` to check Bombadil's key codes.
  */
 export const recordInputEvents = (document: Document): (() => void) => {
   const output = document.createElement('output')
   output.hidden = true
   output.dataset.probe = 'events'
-  output.dataset.keyless = 'false'
   document.body.append(output)
-  let keyDown = false
-  // React reads the focused element's selection, whatever the event's target.
-  const see = () => {
-    const input = document.activeElement
-    if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
-      output.dataset.seen = `${input.selectionStart},${input.selectionEnd}`
-    }
+  const listener = (event: Event) => {
+    output.dataset.lastKey = (event as KeyboardEvent).key
   }
-  const listeners: Array<[string, (event: Event) => void]> = [
-    [
-      'keydown',
-      (event) => {
-        keyDown = true
-        output.dataset.lastKey = (event as KeyboardEvent).key
-        output.dataset.keyless = 'false'
-        see()
-      },
-    ],
-    [
-      'keyup',
-      () => {
-        keyDown = false
-        output.dataset.keyless = 'false'
-        see()
-      },
-    ],
-    ['mousedown', () => (output.dataset.keyless = 'false')],
-    [
-      'mouseup',
-      () => {
-        output.dataset.keyless = 'false'
-        see()
-      },
-    ],
-    ['input', () => (output.dataset.keyless = String(!keyDown))],
-    ['paste', () => (output.dataset.keyless = String(!keyDown))],
-  ]
-  for (const [type, listener] of listeners) {
-    document.addEventListener(type, listener, true)
-  }
+  document.addEventListener('keydown', listener, true)
   return () => {
-    for (const [type, listener] of listeners) {
-      document.removeEventListener(type, listener, true)
-    }
+    document.removeEventListener('keydown', listener, true)
     output.remove()
   }
 }
