@@ -758,7 +758,7 @@ Partially — and this is a platform limitation of DOM inputs, not something the
 **What happens to mentions on copy & paste?**
 Copying or cutting a selection writes three clipboard flavors: `text/plain` (the visible text), `text/react-mentions` (the raw markup), and `text/html` (mentions as `<strong data-mention-id>` elements, with the raw markup carried on a wrapper attribute). Pasting into another `MentionsInput` restores full mention structure — via the custom type when available, or the HTML payload when an app strips custom clipboard types. Pasting into other applications gets the plain text or styled HTML. This also works inside a shadow root.
 
-To handle a copy, cut or paste yourself, call both `event.preventDefault()` and `event.stopPropagation()` in `onCopy`, `onCut` or `onPaste`. Without `stopPropagation()`, `MentionsInput` handles the event after your handler.
+To handle a copy, cut or paste yourself, call both `event.preventDefault()` and `event.stopPropagation()` in `onCopy`, `onCut` or `onPaste`. Without `stopPropagation()`, `MentionsInput` handles the event after your handler. Inside a shadow root, `MentionsInput` handles the event in the root, so a handler outside it runs afterwards and finds `event.defaultPrevented` set when `MentionsInput` handled it.
 
 **`onBlur` isn't firing with the expected signature.**
 The native `onBlur` is unchanged. For the library-specific callback that also reports whether focus moved to a suggestion, use `onMentionBlur(event, clickedSuggestion)`.
