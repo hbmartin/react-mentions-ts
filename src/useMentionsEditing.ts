@@ -18,9 +18,11 @@ import type {
   QueryInfo,
   SuggestionDataItem,
 } from './types'
-import { getMentionsAndPlainText } from './utils'
-import { toControlText } from './utils/controlText'
-import { clipboardHtml, extractMentionsMarkupFromHtml } from './utils/mentionsClipboard'
+import {
+  clipboardHtml,
+  extractMentionsMarkupFromHtml,
+  getTrustedClipboardMarkup,
+} from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
@@ -48,27 +50,6 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
 const reported = (reason: string): boolean =>
   reason === 'serializer' || reason === 'unreadable-pick'
 
-const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
-  markup: string,
-  plainText: string,
-  config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
-): string | null => {
-  if (markup.length === 0) {
-    return null
-  }
-
-  // The plain text is what the source control showed: a textarea holds `\r\n` and `\r` as
-  // `\n`, and an input drops line breaks.
-  const parsedPlainText = getMentionsAndPlainText(markup, config).plainText
-  const copiedText = toControlText(plainText, false)
-
-  return [false, true].some(
-    (singleLine) => toControlText(parsedPlainText, singleLine) === copiedText
-  )
-    ? markup
-    : null
-}
-
 const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   clipboardData: Pick<DataTransfer, 'getData'> | null | undefined,
   config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
@@ -84,14 +65,7 @@ const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   }
 
   const htmlMarkup = extractMentionsMarkupFromHtml(clipboardData.getData('text/html'))
-  if (htmlMarkup !== null) {
-    const trustedHtmlMarkup = getTrustedClipboardMarkup(htmlMarkup, plainText, config)
-    if (trustedHtmlMarkup !== null) {
-      return trustedHtmlMarkup
-    }
-  }
-
-  return plainText
+  return (htmlMarkup && getTrustedClipboardMarkup(htmlMarkup, plainText, config)) ?? plainText
 }
 
 export const useMentionsEditing = <Extra extends Record<string, unknown>>(
@@ -235,10 +209,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
       event.clipboardData.setData('text/plain', fragment.text)
       event.clipboardData.setData('text/react-mentions', fragment.markup)
-      event.clipboardData.setData(
-        'text/html',
-        clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
-      )
+      event.clipboardData.setData('text/html', clipboardHtml(before.view.doc, fragment))
       return true
     }
   )

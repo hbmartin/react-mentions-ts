@@ -119,6 +119,39 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     expect(change.mentions.map((mention) => mention.id)).toEqual(['first'])
   })
 
+  it.each([
+    ['the first letter', 'S', '', '@[Second](second)'],
+    ['a letter inside', 'c', ' data-react-mentions-offset="2"', '@[Second](second)'],
+    ['a letter that is elsewhere', 'c', ' data-react-mentions-offset="1"', 'c'],
+    ['a letter outside', 'x', ' data-react-mentions-offset="0"', 'x'],
+    ['an unreadable offset', 'Second', ' data-react-mentions-offset="x"', 'Second'],
+  ])('reads a copied part of a mention: %s', (_, text, offset, pasted) => {
+    const onMentionsChange = vi.fn()
+    const textarea = renderInput(onMentionsChange)
+    textarea.setSelectionRange(0, 0)
+
+    firePaste(textarea, {
+      'text/html': `<span data-react-mentions="@[Second](second)"${offset}>Second</span>`,
+      'text/plain': text,
+    })
+
+    expect(getLastMentionsChange(onMentionsChange).value).toBe(`${pasted}${value}`)
+  })
+
+  it('falls back to plain text when the HTML markup shows text beside the copied part', () => {
+    const onMentionsChange = vi.fn()
+    const textarea = renderInput(onMentionsChange)
+    textarea.setSelectionRange(0, 0)
+
+    firePaste(textarea, {
+      'text/html':
+        '<span data-react-mentions="ask @[Third](third)" data-react-mentions-offset="4">Third</span>',
+      'text/plain': 'Third',
+    })
+
+    expect(getLastMentionsChange(onMentionsChange).value).toBe(`Third${value}`)
+  })
+
   it('ignores paste events without clipboard data', () => {
     const onMentionsChange = vi.fn()
     const textarea = renderInput(onMentionsChange)

@@ -363,6 +363,69 @@ describe('PBT-026 a single-line input that shows nothing holds nothing', () => {
       )
     })
 
+    const copied = (type: 'copy' | 'cut', input: HTMLElement) => {
+      const formats = new Map<string, string>()
+      const clipboardData = {
+        setData: (format: string, text: string) => formats.set(format, text),
+      }
+      fireEvent(
+        input,
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData })
+      )
+      return formats
+    }
+
+    it('shows other apps the selection alone, for a cut as for a copy', () => {
+      const onMentionsChange = vi.fn()
+      render(
+        <MentionsInput
+          singleLine
+          defaultValue={'\nold\n'}
+          onMentionsChange={(event) => onMentionsChange(event.value)}
+        >
+          <Mention data={people} definition={person} />
+        </MentionsInput>
+      )
+      const input = select(0, 3)
+      const bodies = (['copy', 'cut'] as const).map((type) => {
+        const body = document.createElement('div')
+        body.innerHTML = copied(type, input).get('text/html') ?? ''
+        return body.firstElementChild?.innerHTML
+      })
+      expect(bodies).toEqual(['old', 'old'])
+      expect(onMentionsChange.mock.calls).toEqual([['']])
+    })
+
+    it('restores the value from HTML alone when the cut grew to a whole mention', () => {
+      const stored = '@[Hidden](8)\n@[Ada](7)\n'
+      const onMentionsChange = vi.fn()
+      render(
+        <MentionsInput
+          singleLine
+          defaultValue={stored}
+          onMentionsChange={(event) => onMentionsChange(event.value)}
+        >
+          <Mention
+            data={people}
+            definition={{
+              ...person,
+              displayTransform: (id, display) => (id === '8' ? '' : (display ?? id)),
+            }}
+          />
+        </MentionsInput>
+      )
+      const input = select(1, 2)
+      const formats = copied('cut', input)
+      expect(formats.get('text/plain')).toBe('d')
+      // An app that drops the custom type.
+      formats.delete('text/react-mentions')
+      const paste = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), {
+        clipboardData: { getData: (format: string) => formats.get(format) ?? '' },
+      })
+      fireEvent(input, paste)
+      expect(onMentionsChange.mock.calls).toEqual([[''], [stored]])
+    })
+
     it('writes the removed markup, and the visible text, to the clipboard on cut', () => {
       const onMentionsChange = vi.fn()
       render(
@@ -376,14 +439,10 @@ describe('PBT-026 a single-line input that shows nothing holds nothing', () => {
       )
       const input = select(0, 3)
       expect(input.value).toBe('old')
-      const copied = new Map<string, string>()
-      const cut = Object.assign(new Event('cut', { bubbles: true, cancelable: true }), {
-        clipboardData: { setData: (type: string, text: string) => copied.set(type, text) },
-      })
-      fireEvent(input, cut)
+      const formats = copied('cut', input)
       expect(onMentionsChange.mock.calls).toEqual([['']])
-      expect(copied.get('text/plain')).toBe('old')
-      expect(copied.get('text/react-mentions')).toBe('@[Hidden](7)old')
+      expect(formats.get('text/plain')).toBe('old')
+      expect(formats.get('text/react-mentions')).toBe('@[Hidden](7)old')
     })
   })
 })

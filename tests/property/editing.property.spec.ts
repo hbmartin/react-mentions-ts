@@ -5,10 +5,11 @@ import Mention from '../../src/Mention'
 import { createElement } from 'react'
 import type { ReactElement } from 'react'
 import type { MentionComponentProps } from '../../src/types'
-import { parse } from '../../src/engine/document'
+import { parse, project } from '../../src/engine/document'
 import { copy, edit, selection } from '../../src/engine/edits'
 import type { EditResult, Frame, Intent } from '../../src/engine/edits'
 import getPlainText from '../../src/utils/getPlainText'
+import { getTrustedClipboardMarkup } from '../../src/utils/mentionsClipboard'
 import { domainContentOptions, domainValueModel } from './arbitraries/domain'
 import {
   applyControlEditToModel,
@@ -209,6 +210,25 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
 
   const modelAndRange = editableModel.chain((model) =>
     fc.tuple(fc.constant(model), selectionIn(model))
+  )
+
+  // What the HTML flavour carries: the markup, and where the copied text starts in it. The
+  // encoding itself has examples (mentionsClipboard.spec.ts); jsdom keeps every document a
+  // DOMParser makes, so running it here would slow each run down.
+  test.prop([modelAndRange, fc.boolean(), fc.boolean()])(
+    'a paste trusts the markup of any copy or cut with the text it took',
+    ([model, range], singleLine, cut) => {
+      const { config } = model.configCase
+      const view = project(parse(model.value, config), singleLine)
+      const start = Math.min(range.start, view.text.length)
+      const end = Math.min(range.end, view.text.length)
+      const fragment = copy({ view, selection: selection(start, end) }, cut)
+      if (fragment === null) {
+        return
+      }
+
+      expect(getTrustedClipboardMarkup(fragment, fragment.text, config)).toBe(fragment.markup)
+    }
   )
 
   const cutCase = modelAndRange.filter(([model, { start, end }]) =>

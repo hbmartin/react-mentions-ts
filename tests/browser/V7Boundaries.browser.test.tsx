@@ -412,6 +412,35 @@ describe('PBT-026 in a single-line input beside a mention it hides', () => {
     expect(edits).toEqual(['', '@[Hidden](7)old'])
     expect(input.value).toBe('old')
   })
+
+  it('restores the value from HTML alone when the cut grew to a whole mention', async () => {
+    const edits: string[] = []
+    const value = '@[Hidden](8)\n@[Ada](7)\n'
+    await renderBrowser(
+      <MentionsInput singleLine defaultValue={value} onMentionsChange={(e) => edits.push(e.value)}>
+        <Mention
+          data={people}
+          definition={{
+            ...person,
+            displayTransform: (id, display) => (id === '8' ? '' : (display ?? id)),
+          }}
+        />
+      </MentionsInput>
+    )
+    const input = await select(1, 2)
+    expect(input.value).toBe('Ada')
+    const cut = new DataTransfer()
+    clipboard(input, 'cut', cut)
+    await paint()
+    expect(edits).toEqual([''])
+    expect(cut.getData('text/plain')).toBe('d')
+    // An app that drops the custom type.
+    const stripped = new DataTransfer()
+    for (const type of ['text/plain', 'text/html']) stripped.setData(type, cut.getData(type))
+    clipboard(input, 'paste', stripped)
+    await paint()
+    expect(edits).toEqual(['', value])
+  })
 })
 
 it('restores the proposed caret if the owner merely reorders the same definitions on echo', async () => {
