@@ -2,6 +2,8 @@ import { useLayoutEffect } from 'react'
 
 interface UseMentionsDocumentEventsArgs {
   ownerDocument: Document | undefined
+  /** The input's root: its document, or the shadow root it is in. */
+  root: Node | undefined
   onBeforeInput: (event: Event) => void
   onCopy: (event: ClipboardEvent) => void
   onCut: (event: ClipboardEvent) => void
@@ -11,6 +13,7 @@ interface UseMentionsDocumentEventsArgs {
 
 export const useMentionsDocumentEvents = ({
   ownerDocument,
+  root,
   onBeforeInput,
   onCopy,
   onCut,
@@ -18,22 +21,32 @@ export const useMentionsDocumentEvents = ({
   onSelectionChange,
 }: UseMentionsDocumentEventsArgs): void => {
   useLayoutEffect(() => {
-    if (ownerDocument === undefined) {
+    if (ownerDocument === undefined || root === undefined) {
       return undefined
     }
 
-    ownerDocument.addEventListener('beforeinput', onBeforeInput, true)
-    ownerDocument.addEventListener('copy', onCopy)
-    ownerDocument.addEventListener('cut', onCut)
-    ownerDocument.addEventListener('paste', onPaste)
-    ownerDocument.addEventListener('selectionchange', onSelectionChange)
+    // The document sees a shadow root's host as the target of what happens inside the root.
+    // Both take the same listeners.
+    const target = root as Document
+    // Inside a shadow root, Chromium sends `selectionchange` to the document only, and Firefox
+    // and WebKit send it to the input, from which it does not leave the root.
+    const selectionTargets = new Set([ownerDocument, target])
+    target.addEventListener('beforeinput', onBeforeInput, true)
+    target.addEventListener('copy', onCopy)
+    target.addEventListener('cut', onCut)
+    target.addEventListener('paste', onPaste)
+    for (const each of selectionTargets) {
+      each.addEventListener('selectionchange', onSelectionChange)
+    }
 
     return () => {
-      ownerDocument.removeEventListener('beforeinput', onBeforeInput, true)
-      ownerDocument.removeEventListener('copy', onCopy)
-      ownerDocument.removeEventListener('cut', onCut)
-      ownerDocument.removeEventListener('paste', onPaste)
-      ownerDocument.removeEventListener('selectionchange', onSelectionChange)
+      target.removeEventListener('beforeinput', onBeforeInput, true)
+      target.removeEventListener('copy', onCopy)
+      target.removeEventListener('cut', onCut)
+      target.removeEventListener('paste', onPaste)
+      for (const each of selectionTargets) {
+        each.removeEventListener('selectionchange', onSelectionChange)
+      }
     }
-  }, [ownerDocument, onBeforeInput, onCopy, onCut, onPaste, onSelectionChange])
+  }, [ownerDocument, root, onBeforeInput, onCopy, onCut, onPaste, onSelectionChange])
 }

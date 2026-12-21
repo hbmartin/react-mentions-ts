@@ -4,6 +4,7 @@ import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
 interface DocumentEventsHarnessProps {
   ownerDocument: Document | undefined
+  root: Node | undefined
   onBeforeInput: (event: Event) => void
   onCopy: (event: ClipboardEvent) => void
   onCut: (event: ClipboardEvent) => void
@@ -33,6 +34,7 @@ describe('useMentionsDocumentEvents', () => {
       root.render(
         <DocumentEventsHarness
           ownerDocument={input.ownerDocument}
+          root={input.ownerDocument}
           onBeforeInput={onBeforeInput}
           onCopy={onCopy}
           onCut={onCut}
@@ -62,6 +64,52 @@ describe('useMentionsDocumentEvents', () => {
     removeEventListenerSpy.mockRestore()
   })
 
+  it('hears of a shadow root from the root, and of selections from both', () => {
+    const host = document.createElement('div')
+    const shadow = host.attachShadow({ mode: 'open' })
+    const input = document.createElement('textarea')
+    shadow.append(input)
+    document.body.append(host)
+    const heard: string[] = []
+    const hear = (event?: Event) => heard.push(event?.type ?? 'selectionchange')
+    const root = createRoot(document.createElement('div'))
+    act(() => {
+      root.render(
+        <DocumentEventsHarness
+          ownerDocument={document}
+          root={input.getRootNode()}
+          onBeforeInput={hear}
+          onCopy={hear}
+          onCut={hear}
+          onPaste={hear}
+          onSelectionChange={() => hear()}
+        />
+      )
+    })
+    const fire = () => {
+      for (const type of ['beforeinput', 'copy', 'cut', 'paste', 'selectionchange']) {
+        input.dispatchEvent(new Event(type, { bubbles: true }))
+      }
+      document.dispatchEvent(new Event('selectionchange'))
+    }
+
+    fire()
+    expect(heard).toEqual([
+      'beforeinput',
+      'copy',
+      'cut',
+      'paste',
+      'selectionchange',
+      'selectionchange',
+    ])
+
+    act(() => root.unmount())
+    heard.length = 0
+    fire()
+    expect(heard).toEqual([])
+    host.remove()
+  })
+
   it('skips subscription until the input is mounted', () => {
     const originalDocument = globalThis.document
     const container = originalDocument.createElement('div')
@@ -79,6 +127,7 @@ describe('useMentionsDocumentEvents', () => {
         root.render(
           <DocumentEventsHarness
             ownerDocument={undefined}
+            root={undefined}
             onBeforeInput={onBeforeInput}
             onCopy={onCopy}
             onCut={onCut}

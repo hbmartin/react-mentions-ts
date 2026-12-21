@@ -46,7 +46,8 @@ export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResul
   const detail = stderr.trim().split('\n')[0]
   return {
     violated: [...names].toSorted((left, right) => left.localeCompare(right)),
-    runError: /^end\s+the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
+    // After an action that no state followed, the line names that action first.
+    runError: /^end\s(?:.*\s)?the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
     incomplete:
       failure !== null
         ? `the reader failed: ${failure}${detail === '' ? '' : ` (${detail})`}`
@@ -57,6 +58,18 @@ export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResul
             : 'it holds no state',
   }
 }
+
+/**
+ * Why a fuzzing campaign stopped early, from what it printed, or null when it reached its time
+ * limit. A worker that can't start a browser leaves no trace of it, and the exit status still
+ * tells only whether the runs before it saw a violation.
+ */
+export const campaignFailure = (stdout: string): string | null =>
+  stdout.includes('Fuzzing finished after time limit')
+    ? null
+    : (/^Session initialization failed: .+$/m.exec(stdout)?.[0] ??
+      /^Fuzzing stopped .+$/m.exec(stdout)?.[0] ??
+      'the campaign did not reach its time limit')
 
 /**
  * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,

@@ -138,6 +138,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const editing = useMentionsEditing<Extra>({
     composition,
     ownerDocument: mounted?.ownerDocument,
+    root: mounted?.getRootNode(),
     propose: owner.propose,
     advanceSelection: owner.advanceSelection,
     nextCommand: owner.nextCommand,

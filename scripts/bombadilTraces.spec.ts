@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { checkoutOf, readTrace, runFailure } from './bombadilTraces'
+import { campaignFailure, checkoutOf, readTrace, runFailure } from './bombadilTraces'
 
 const state = (index: number, ...violated: string[]) =>
   [
@@ -30,6 +30,13 @@ describe('readTrace', () => {
   it('reads the error that ended a run', () => {
     expect(read(`${state(0)}\n${errored('no actions available')}`).runError).toBe(
       'no actions available'
+    )
+  })
+
+  it('reads the error that ended a run after an action', () => {
+    const action = 'Click {"point":{"x":240.0,"y":97.0}}: no state followed, '
+    expect(read(`${state(0)}\nend                ${action}the run errored: no page`).runError).toBe(
+      'no page'
     )
   })
 
@@ -95,6 +102,35 @@ describe('runFailure', () => {
     ['another exit code', 3, [clean]],
   ])('fails on %s', (_, status, traces) => {
     expect(runFailure(status, traces)).not.toBeNull()
+  })
+})
+
+describe('campaignFailure', () => {
+  // Bombadil redraws its progress, and then prints how the campaign ended.
+  const progress = '\u001B[2J\u001B[HWorker  Run  Violations\n  0      0      143\n\n'
+  const lost =
+    `${progress}Fuzzing stopped as all workers failed to initialize, finding violations in 1 of 1 ` +
+    'run!\n\nSession initialization failed: timed out while waiting for chrome\n'
+
+  it.each([
+    'Fuzzing finished after time limit with no violations in 3 runs!',
+    'Fuzzing finished after time limit, finding violations in 3 of 3 runs!',
+  ])('trusts a campaign that ends with: %s', (ending) => {
+    expect(campaignFailure(`${progress}${ending}\n`)).toBeNull()
+  })
+
+  it('reports a lost worker, which an expected violation in the one trace would hide', () => {
+    expect(runFailure(2, [trace(`${state(0, 'known')}\n${END}`)])).toBeNull()
+    expect(campaignFailure(lost)).toBe(
+      'Session initialization failed: timed out while waiting for chrome'
+    )
+  })
+
+  it('reports any other early end', () => {
+    expect(campaignFailure('Fuzzing stopped for a new reason\n')).toBe(
+      'Fuzzing stopped for a new reason'
+    )
+    expect(campaignFailure(progress)).toMatch(/did not reach its time limit/)
   })
 })
 
