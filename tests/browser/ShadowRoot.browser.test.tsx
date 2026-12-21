@@ -45,16 +45,24 @@ async function setup(value: string, mode: Mode = 'open') {
     await paint()
   }
   // Real clipboard events are composed: they leave the shadow root.
-  const clipboard = async (type: 'copy' | 'cut' | 'paste', clipboardData: DataTransfer) => {
+  const clipboard = async (
+    type: 'copy' | 'cut' | 'paste',
+    content: Record<string, string> = {}
+  ) => {
     const event = new ClipboardEvent(type, {
-      clipboardData,
+      clipboardData: new DataTransfer(),
       bubbles: true,
       cancelable: true,
       composed: true,
     })
+    // Firefox gives the event a data transfer of its own, so fill and read that one.
+    const data = event.clipboardData!
+    for (const [type, value] of Object.entries(content)) data.setData(type, value)
     input.dispatchEvent(event)
+    const markup = data.getData('text/react-mentions')
+    const text = data.getData('text/plain')
     await paint()
-    return event.defaultPrevented
+    return { handled: event.defaultPrevented, markup, text }
   }
   return { ref, input, queries, edits, select, clipboard }
 }
@@ -83,19 +91,16 @@ describe('MentionsInput in a shadow root', () => {
 
   it.each(['open', 'closed'] as const)('copies, cuts and pastes mentions (%s)', async (mode) => {
     const { input, edits, select, clipboard } = await setup('@[Ada](7)!', mode)
-    const copied = new DataTransfer()
+    const ada = { handled: true, markup: '@[Ada](7)', text: 'Ada' }
     await select(0, 3)
-    expect(await clipboard('copy', copied)).toBe(true)
-    expect(copied.getData('text/react-mentions')).toBe('@[Ada](7)')
+    expect(await clipboard('copy')).toEqual(ada)
 
     await select(4)
-    expect(await clipboard('paste', copied)).toBe(true)
+    await clipboard('paste', { 'text/react-mentions': ada.markup, 'text/plain': ada.text })
     expect([input.value, input.selectionStart]).toEqual(['Ada!Ada', 7])
 
-    const cut = new DataTransfer()
     await select(0, 3)
-    expect(await clipboard('cut', cut)).toBe(true)
-    expect(cut.getData('text/react-mentions')).toBe('@[Ada](7)')
+    expect(await clipboard('cut')).toEqual(ada)
     expect(edits).toEqual(['@[Ada](7)!@[Ada](7)', '!@[Ada](7)'])
   })
 
