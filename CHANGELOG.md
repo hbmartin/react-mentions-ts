@@ -13,6 +13,8 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - A paste or `insertText` of the selected text puts the caret after it, as a native paste does, and calls no `onMentionsChange`.
 - The suggestions stay closed when a handler such as `onPaste` or `onMentionsChange` moves focus away during an edit. When the paste is of the selected text, an edit that `onPaste` makes keeps its own caret. `insertText` places the caret before it focuses the input, so an `onFocus` handler's command reads the new caret. The next command in the same batch also reads it, for example one issued from `onMentionsChange` during a native undo.
 - In a single-line input, a deletion that leaves no visible text, such as select-all and Delete, a cut, or Backspace over the last character or mention, also removes the line breaks and mentions the input hides, so an input that shows nothing holds nothing. Such a cut puts all it removes on the clipboard, so pasting it back restores the value, also when an app has dropped the custom clipboard type; as with any paste, `\r\n` and `\r` in the text between mentions become `\n`. Other apps get what a copy of the selection gives them: its HTML shows a hidden line break inside the selection as `<br>`, and nothing that was hidden outside it. Typing, a paste or `insertText` over all the text keeps them, and so does a deletion that leaves some text.
+- In a shadow root, copying, cutting and pasting keep mentions, moving the caret opens suggestions in Firefox and WebKit too, and a pick before other text leaves the caret after the mention instead of at the end.
+- A paste that holds no text, such as an image, leaves the selected text as it was instead of deleting it.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
 ## 6.1.0
@@ -28,7 +30,6 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - Uncontrolled mode: `MentionsInput` works without `value`, seeded by `defaultValue`. A `name` prop renders a hidden input carrying the markup value, so plain forms, React 19 form actions and form libraries receive it; a form reset restores `defaultValue`.
 - `MentionsText` displays a stored markup value read-only, with the `parseMentionsMarkup` and `renderMentionsToReact` helpers behind it.
 - Copy and cut also write a `text/html` payload, so mentions survive apps that drop the custom clipboard type.
-- In an open shadow root, copying, cutting and pasting keep mentions, and a pick before other text leaves the caret after the mention instead of at the end. A closed one hides the input from the clipboard handlers, so there only plain text is copied and pasted.
 
 ### Fixed
 

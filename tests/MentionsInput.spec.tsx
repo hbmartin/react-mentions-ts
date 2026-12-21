@@ -139,6 +139,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     })
     const editing = useMentionsEditing({
       ownerDocument: document,
+      root: document,
       composition,
       propose: owner.propose,
       advanceSelection: owner.advanceSelection,
@@ -6826,26 +6827,26 @@ describe('MentionsInput', () => {
 
       act(() => {
         instance.handlePaste({
-          composedPath: () => [foreignTarget],
+          target: foreignTarget,
           clipboardData: { getData: vi.fn() },
           preventDefault,
         })
         instance.handleCopy({
-          composedPath: () => [foreignTarget],
+          target: foreignTarget,
           clipboardData: { setData },
           preventDefault,
         })
         instance.handleCut({
-          composedPath: () => [foreignTarget],
+          target: foreignTarget,
           clipboardData: { setData },
           preventDefault,
         })
         instance.handlePaste({
-          composedPath: () => [textarea],
+          target: textarea,
           preventDefault,
         })
         instance.handleCopy({
-          composedPath: () => [textarea],
+          target: textarea,
           preventDefault,
         })
         instance.saveSelectionToClipboard({

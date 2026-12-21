@@ -177,19 +177,32 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     expect(getLastMentionsChange(onMentionsChange).value).toBe(`\r${mention}${mention}`)
   })
 
-  it.each([
-    ['part of a mention', ' data-react-mentions-offset="1"'],
-    ['a whole mention', ''],
-  ])('pastes nothing when the HTML of %s comes without plain text', (_, offset) => {
+  const secondHtml = (attributes = '') =>
+    `<span data-react-mentions="@[Second](second)"${attributes}>Second</span>`
+
+  it.each<[string, Record<string, string>]>([
+    [
+      'the HTML of part of a mention',
+      { 'text/html': secondHtml(' data-react-mentions-offset="1"') },
+    ],
+    ['the HTML of a whole mention', { 'text/html': secondHtml() }],
+    ['an empty text', { 'text/plain': '' }],
+    ['no text at all, as with an image', {}],
+  ])('keeps the text and the selection when a paste holds only %s', (_, content) => {
     const onMentionsChange = vi.fn()
     const textarea = renderInput(onMentionsChange)
-    textarea.setSelectionRange(0, 0)
+    // A caret, a letter of the mention, and text beside it.
+    for (const [start, end] of [
+      [4, 4],
+      [4, 5],
+      [0, 2],
+    ]) {
+      textarea.setSelectionRange(start, end)
+      firePaste(textarea, content)
 
-    firePaste(textarea, {
-      'text/html': `<span data-react-mentions="@[Second](second)"${offset}>Second</span>`,
-    })
-
-    expect(onMentionsChange).not.toHaveBeenCalled()
+      expect(onMentionsChange).not.toHaveBeenCalled()
+      expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([start, end])
+    }
   })
 
   it('ignores paste events without clipboard data', () => {

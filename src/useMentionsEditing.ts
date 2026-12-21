@@ -25,11 +25,12 @@ import {
 } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
-import { isFocused, startedAt } from './utils/shadowRoot'
+import { isFocused } from './utils/shadowRoot'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   ownerDocument: Document | undefined
+  root: Node | undefined
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
   advanceSelection: (range: Proposal['selection'], target: InputElement) => void
@@ -221,7 +222,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   )
   const clipboard = useEventCallback(
     (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
-      if (!startedAt(event, argsRef.current.inputElementRef.current) || !event.clipboardData) {
+      if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
         return
       }
       const before = frame(action === 'copy')
@@ -240,7 +241,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return
       }
       const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.config)
-      commit(before, edit(before, { type: 'paste', text }), event)
+      // Without text, as with an image, there is nothing to put in place of the selection.
+      if (text !== '') {
+        commit(before, edit(before, { type: 'paste', text }), event)
+      }
     }
   )
   const handlePaste = useEventCallback((event: ClipboardEvent) => clipboard(event, 'paste'))
@@ -252,7 +256,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
   const capture = useEventCallback((event: Event) => {
     const input = argsRef.current.inputElementRef.current
-    if (input && startedAt(event, input)) {
+    if (input && event.target === input) {
       const before = frame()
       const snapshot = before && before.view.text === input.value ? { input, before, event } : null
       captured.current = snapshot
@@ -465,6 +469,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   useMentionsDocumentEvents({
     ownerDocument: args.ownerDocument,
+    root: args.root,
     onBeforeInput: capture,
     onCopy: handleCopy,
     onCut: handleCut,

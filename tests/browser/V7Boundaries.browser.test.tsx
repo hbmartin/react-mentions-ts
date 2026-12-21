@@ -176,6 +176,28 @@ it('PBT-025 puts the caret after a paste of the selected text', async () => {
   expect(edits).toEqual(['x@zy'])
 })
 
+it('keeps the selected text when an image is pasted over it', async () => {
+  const edits: string[] = []
+  await renderBrowser(
+    <MentionsInput defaultValue="Hi @[Ada](7)" onMentionsChange={(e) => edits.push(e.value)}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const input = await select(1, 4)
+  const clipboardData = new DataTransfer()
+  clipboardData.items.add(new File(['image'], 'image.png', { type: 'image/png' }))
+  input.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+  )
+  await paint()
+  expect([input.value, input.selectionStart, input.selectionEnd, edits]).toEqual([
+    'Hi Ada',
+    1,
+    4,
+    [],
+  ])
+})
+
 describe('PBT-025 the caret of a paste or insertText of the selected text', () => {
   const paste = (input: HTMLElement, text: string) => {
     const clipboardData = new DataTransfer()
