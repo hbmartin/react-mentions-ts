@@ -152,6 +152,46 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     expect(getLastMentionsChange(onMentionsChange).value).toBe(`Third${value}`)
   })
 
+  // The textarea shows the mention's first line break as part of the CR before it.
+  it.each([
+    ['after the folded line break', 2, 'a'],
+    ['from the folded line break', 1, '\na'],
+  ])('restores a mention copied %s from HTML and plain text', (_, start, text) => {
+    const onMentionsChange = vi.fn()
+    const mention = '@[\n\ra](0)'
+    render(
+      <MentionsInput value={`\r${mention}`} onMentionsChange={onMentionsChange}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const copied = new Map<string, string>()
+    textarea.setSelectionRange(start, 3)
+    fireEvent.copy(textarea, {
+      clipboardData: { setData: (type: string, content: string) => copied.set(type, content) },
+    })
+    expect(copied.get('text/plain')).toBe(text)
+
+    textarea.setSelectionRange(3, 3)
+    firePaste(textarea, { 'text/plain': text, 'text/html': copied.get('text/html') ?? '' })
+    expect(getLastMentionsChange(onMentionsChange).value).toBe(`\r${mention}${mention}`)
+  })
+
+  it.each([
+    ['part of a mention', ' data-react-mentions-offset="1"'],
+    ['a whole mention', ''],
+  ])('pastes nothing when the HTML of %s comes without plain text', (_, offset) => {
+    const onMentionsChange = vi.fn()
+    const textarea = renderInput(onMentionsChange)
+    textarea.setSelectionRange(0, 0)
+
+    firePaste(textarea, {
+      'text/html': `<span data-react-mentions="@[Second](second)"${offset}>Second</span>`,
+    })
+
+    expect(onMentionsChange).not.toHaveBeenCalled()
+  })
+
   it('ignores paste events without clipboard data', () => {
     const onMentionsChange = vi.fn()
     const textarea = renderInput(onMentionsChange)

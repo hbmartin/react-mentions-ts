@@ -147,7 +147,11 @@ const run = (model: ValueModel, start: number, end: number, intent: Intent) => {
   return { frame, result, ...outcome(frame, result) }
 }
 
-describe('engine editing properties (6.0: MentionsInputEditing)', () => {
+// Every property's time grows with FC_NUM_RUNS, also on the regular runner. The two about lone
+// CRs need the most: most values sampled for them have none, so many runs are rejected.
+const timeout = propertyTimeout(5)
+
+describe('engine editing properties (6.0: MentionsInputEditing)', { timeout }, () => {
   test.prop([insertCase])(
     'inserting text or markup replaces the selection grown to whole mentions',
     ({ model, selection: range, inserted }) => {
@@ -388,9 +392,7 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
         composing: false,
       })
       expect(controlTextOf(getPlainText(value, model.configCase.config))).toBe(plainEdit.newPlain)
-    },
-    // Most sampled values have no lone CR or no CR at all, so runs are rejection-heavy.
-    propertyTimeout(5)
+    }
   )
 
   /** An edit of a value with CRs: what the frame selects, the intent, and what it replaces. */
@@ -469,9 +471,7 @@ describe('engine editing properties (6.0: MentionsInputEditing)', () => {
       expect(value.slice(0, replaced.start)).toBe(model.value.slice(0, replaced.start))
       expect(value.slice(stored.end)).toBe(model.value.slice(replaced.end))
       expect(value.slice(stored.start, stored.end)).not.toContain('\r')
-    },
-    // Most sampled values have no lone CR or no CR at all, so runs are rejection-heavy.
-    propertyTimeout(5)
+    }
   )
 
   test.prop([domainValueModel()])('the parsed document agrees with the value', (model) => {

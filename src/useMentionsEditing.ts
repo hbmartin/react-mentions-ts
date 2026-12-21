@@ -25,7 +25,7 @@ import {
 } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
-import { isFocused } from './utils/shadowRoot'
+import { isFocused, startedAt } from './utils/shadowRoot'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
@@ -221,7 +221,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   )
   const clipboard = useEventCallback(
     (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
-      if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
+      if (!startedAt(event, argsRef.current.inputElementRef.current) || !event.clipboardData) {
         return
       }
       const before = frame(action === 'copy')
@@ -252,7 +252,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
   const capture = useEventCallback((event: Event) => {
     const input = argsRef.current.inputElementRef.current
-    if (input && event.target === input) {
+    if (input && startedAt(event, input)) {
       const before = frame()
       const snapshot = before && before.view.text === input.value ? { input, before, event } : null
       captured.current = snapshot

@@ -21,6 +21,7 @@ import {
   type Stored,
   type Occurrence,
 } from './document'
+import { toControlText } from '../utils/controlText'
 
 type Selection = RangeAt<Control>
 type Config<Extra extends Record<string, unknown>> = readonly MentionChildConfig<Extra>[]
@@ -340,7 +341,7 @@ export interface Fragment {
   readonly text: string
   /** What the selection covers or, with `cut`, all that the cut removes. */
   readonly markup: string
-  /** Where `text` starts in what `markup` shows. */
+  /** Where `text` starts in what `markup` shows on its own, in the same kind of control. */
   readonly offset: number
 }
 
@@ -355,14 +356,20 @@ export function copy(before: Omit<Frame, 'config'>, cut = false): Fragment | nul
   }
   const shown = resolveRange(view, range, 'selection')?.stored
   const stored = cut ? resolveRange(view, range, 'delete')?.stored : shown
-  return shown && stored
-    ? {
-        shown,
-        text: view.text.slice(range.start, range.end),
-        markup: view.doc.value.slice(stored.start, stored.end),
-        offset: range.start - toControl(view, toPlain(view.doc, stored.start, 'start')),
-      }
-    : null
+  if (!shown || !stored) {
+    return null
+  }
+  // The control shows a line break that starts the markup as part of a CR before it, and the
+  // markup on its own shows it. Count back from the end, which reads the same either way.
+  const start = toPlain(view.doc, stored.start, 'start')
+  const end = toPlain(view.doc, stored.end, 'end')
+  const alone = toControlText(view.doc.plainText.slice(start, end), view.singleLine)
+  return {
+    shown,
+    text: view.text.slice(range.start, range.end),
+    markup: view.doc.value.slice(stored.start, stored.end),
+    offset: alone.length - (toControl(view, end) - range.start),
+  }
 }
 export function edit<Extra extends Record<string, unknown>>(
   before: Frame<Extra>,

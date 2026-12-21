@@ -43,7 +43,19 @@ async function setup(value: string) {
     input.setSelectionRange(start, end)
     await paint()
   }
-  return { root, ref, input, queries, edits, select }
+  // Real clipboard events are composed: they leave the shadow root.
+  const clipboard = async (type: 'copy' | 'cut' | 'paste', clipboardData: DataTransfer) => {
+    const event = new ClipboardEvent(type, {
+      clipboardData,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    })
+    input.dispatchEvent(event)
+    await paint()
+    return event.defaultPrevented
+  }
+  return { root, ref, input, queries, edits, select, clipboard }
 }
 
 describe('MentionsInput in a shadow root', () => {
@@ -66,5 +78,23 @@ describe('MentionsInput in a shadow root', () => {
     await paint()
     expect(edits.at(-1)).toBe('@[Ada](7) tail')
     expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['Ada tail', 3, 3])
+  })
+
+  it('copies, cuts and pastes mentions', async () => {
+    const { input, edits, select, clipboard } = await setup('@[Ada](7)!')
+    const copied = new DataTransfer()
+    await select(0, 3)
+    expect(await clipboard('copy', copied)).toBe(true)
+    expect(copied.getData('text/react-mentions')).toBe('@[Ada](7)')
+
+    await select(4)
+    expect(await clipboard('paste', copied)).toBe(true)
+    expect([input.value, input.selectionStart]).toEqual(['Ada!Ada', 7])
+
+    const cut = new DataTransfer()
+    await select(0, 3)
+    expect(await clipboard('cut', cut)).toBe(true)
+    expect(cut.getData('text/react-mentions')).toBe('@[Ada](7)')
+    expect(edits).toEqual(['@[Ada](7)!@[Ada](7)', '!@[Ada](7)'])
   })
 })
