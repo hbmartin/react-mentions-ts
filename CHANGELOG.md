@@ -15,6 +15,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - In a single-line input, a deletion that leaves no visible text, such as select-all and Delete, a cut, or Backspace over the last character or mention, also removes the line breaks and mentions the input hides, so an input that shows nothing holds nothing. Such a cut puts all it removes on the clipboard, so pasting it back restores the value, also when an app has dropped the custom clipboard type; as with any paste, `\r\n` and `\r` in the text between mentions become `\n`. Other apps get what a copy of the selection gives them: its HTML shows a hidden line break inside the selection as `<br>`, and nothing that was hidden outside it. Typing, a paste or `insertText` over all the text keeps them, and so does a deletion that leaves some text.
 - In a shadow root, copying, cutting and pasting keep mentions, moving the caret opens suggestions in Firefox and WebKit too, and a pick before other text leaves the caret after the mention instead of at the end.
 - A paste that holds no text, such as an image, leaves the selected text as it was instead of deleting it.
+- `event.stopPropagation()` in `onCopy`, `onCut` or `onPaste` keeps `MentionsInput` from handling the event also when React renders the whole document, as in the Next.js App Router.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
 ## 6.1.0

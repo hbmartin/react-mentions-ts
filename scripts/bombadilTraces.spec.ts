@@ -1,8 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { campaignFailure, checkoutOf, readTrace, runFailure } from './bombadilTraces'
+import {
+  SMOKE_EVIDENCE,
+  campaignFailure,
+  checkoutOf,
+  readTrace,
+  runFailure,
+  smokeFailure,
+} from './bombadilTraces'
 
 const state = (index: number, ...violated: string[]) =>
   [
@@ -126,11 +133,38 @@ describe('campaignFailure', () => {
     )
   })
 
+  it('reports a lost worker also when the others reached the time limit', () => {
+    const ending = 'Fuzzing finished after time limit with no violations in 3 runs!'
+    for (const output of [`${lost}\n${ending}\n`, `${ending}\n\n${lost}`]) {
+      expect(campaignFailure(output)).toMatch(/^Session initialization failed/)
+    }
+  })
+
   it('reports any other early end', () => {
     expect(campaignFailure('Fuzzing stopped for a new reason\n')).toBe(
       'Fuzzing stopped for a new reason'
     )
     expect(campaignFailure(progress)).toMatch(/did not reach its time limit/)
+  })
+})
+
+describe('smokeFailure', () => {
+  const evidence = [...SMOKE_EVIDENCE.keys()]
+
+  it('accepts a run that saw every interaction work', () => {
+    expect(smokeFailure([...evidence, 'other'])).toBeNull()
+  })
+
+  it('names each interaction that a run did not see', () => {
+    expect(smokeFailure(['arrowLeftNeverWorks'])).toBe('the run never saw typing, ArrowDown work')
+    expect(smokeFailure([])).toBe('the run never saw typing, ArrowLeft, ArrowDown work')
+  })
+
+  it('has a property in the smoke spec for each interaction', () => {
+    const spec = readFileSync(path.resolve('bombadil/smoke.spec.ts'), 'utf8')
+    for (const name of evidence) {
+      expect(spec).toContain(`export const ${name} = always(`)
+    }
   })
 })
 

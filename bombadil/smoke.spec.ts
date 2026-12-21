@@ -1,4 +1,4 @@
-import { always, eventually, next, now } from '@antithesishq/bombadil'
+import { always, next, now } from '@antithesishq/bombadil'
 import { actions, extract, weighted } from '@antithesishq/bombadil/browser'
 import { clicks, lastAction } from '@antithesishq/bombadil/browser/defaults/actions'
 
@@ -95,47 +95,58 @@ export const arrowDownMovesActiveOption = always(
   })
 )
 
-// The runner gives a smoke run longer than this. At the end of a run, a deadline that has not
-// passed yet says nothing.
-const SECONDS = 20
+// The runner fails a smoke run that violates none of these (SMOKE_EVIDENCE in
+// scripts/bombadilTraces.ts): each says that an interaction never works, and so its violation
+// is the trace's evidence that it did.
 
-export const someTypedTextReachesReact = eventually(() => {
-  const action = lastAction.current
-  return (
-    action !== null &&
-    typeof action === 'object' &&
-    'TypeText' in action &&
-    probe.current.reported !== null &&
-    probe.current.reported === caret.current?.value
-  )
-}).within(SECONDS, 'seconds')
+export const typingNeverWorks = always(
+  now(() => {
+    const before = caret.current
+    return next(() => {
+      const action = lastAction.current
+      const typed = action !== null && typeof action === 'object' && 'TypeText' in action
+      const after = caret.current
+      return !(
+        typed &&
+        before !== null &&
+        after !== null &&
+        after.value !== before.value &&
+        probe.current.reported === after.value
+      )
+    })
+  })
+)
 
-export const someArrowLeftMovesCaret = eventually(
+export const arrowLeftNeverWorks = always(
   now(() => {
     const before = caret.current
     return next(
       () =>
-        isPress(lastAction.current, KEY.left) &&
-        before !== null &&
-        before.start > 0 &&
-        before.start === before.end &&
-        caret.current?.start === before.start - 1
+        !(
+          isPress(lastAction.current, KEY.left) &&
+          before !== null &&
+          before.start > 0 &&
+          before.start === before.end &&
+          caret.current?.start === before.start - 1
+        )
     )
   })
-).within(SECONDS, 'seconds')
+)
 
-export const someArrowDownMovesActiveOption = eventually(
+export const arrowDownNeverWorks = always(
   now(() => {
     const before = options.current
     return next(
       () =>
-        isPress(lastAction.current, KEY.down) &&
-        before.count > 1 &&
-        before.active >= 0 &&
-        options.current.active === (before.active + 1) % before.count
+        !(
+          isPress(lastAction.current, KEY.down) &&
+          before.count > 1 &&
+          before.active >= 0 &&
+          options.current.active === (before.active + 1) % before.count
+        )
     )
   })
-).within(SECONDS, 'seconds')
+)
 
 export const smokeActions = weighted([
   // Random text seldom leaves a list open, and ArrowDown needs one.

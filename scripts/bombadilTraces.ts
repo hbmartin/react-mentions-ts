@@ -61,15 +61,34 @@ export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResul
 
 /**
  * Why a fuzzing campaign stopped early, from what it printed, or null when it reached its time
- * limit. A worker that can't start a browser leaves no trace of it, and the exit status still
+ * limit with every worker. A worker that can't start a browser leaves no trace of it, and the exit status still
  * tells only whether the runs before it saw a violation.
  */
 export const campaignFailure = (stdout: string): string | null =>
-  stdout.includes('Fuzzing finished after time limit')
+  /^Session initialization failed: .+$/m.exec(stdout)?.[0] ??
+  /^Fuzzing stopped .+$/m.exec(stdout)?.[0] ??
+  (stdout.includes('Fuzzing finished after time limit')
     ? null
-    : (/^Session initialization failed: .+$/m.exec(stdout)?.[0] ??
-      /^Fuzzing stopped .+$/m.exec(stdout)?.[0] ??
-      'the campaign did not reach its time limit')
+    : 'the campaign did not reach its time limit')
+
+/**
+ * The properties of bombadil/smoke.spec.ts that a smoke run has to violate, and what each
+ * violation shows to work. A run that never reached the editor, or ended before it could,
+ * violates nothing, just as a run that found nothing wrong.
+ */
+export const SMOKE_EVIDENCE: ReadonlyMap<string, string> = new Map([
+  ['typingNeverWorks', 'typing'],
+  ['arrowLeftNeverWorks', 'ArrowLeft'],
+  ['arrowDownNeverWorks', 'ArrowDown'],
+])
+
+/** Which interactions a smoke run did not see work in the editor, or null. */
+export const smokeFailure = (violated: readonly string[]): string | null => {
+  const unseen = [...SMOKE_EVIDENCE].filter(([name]) => !violated.includes(name))
+  return unseen.length === 0
+    ? null
+    : `the run never saw ${unseen.map(([, interaction]) => interaction).join(', ')} work`
+}
 
 /**
  * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,

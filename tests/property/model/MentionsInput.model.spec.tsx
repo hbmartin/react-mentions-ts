@@ -329,9 +329,10 @@ class PasteCommand implements MentionsCommand {
     const store = this.text === null ? real.clipboard : new Map([['text/plain', this.text]])
     fireEvent.paste(real.input, { clipboardData: clipboardData(store) })
 
-    if (!store.get('text/plain')) {
+    if (this.text === null ? model.clipboard?.length === 0 : this.text === '') {
       // A paste without text changes nothing, and the selection stays. A cut with nothing
-      // selected leaves such a clipboard.
+      // selected leaves such a clipboard. The model's own cut says so: asking the real clipboard
+      // would accept a cut that wrote nothing.
       await settle(real)
       checkInvariants(model, real, this.toString())
       return
@@ -377,6 +378,7 @@ class CutCommand implements MentionsCommand {
     const { selectionStart: start, selectionEnd: end } = model
     const snapped = snapOutOfMentions(model.value.segments, start, end)
     model.clipboard = segmentsBetween(model.value, start, end)
+    expect(real.clipboard.get('text/plain')).toBe(model.value.plain.slice(start, end))
     const next = replaceSelection(model, '')
     model.value = next.value
     setCaret(model, next.caret, !(snapped.start !== start && relaxFor(KNOWN_BUGS.caretAfterCut)))
@@ -618,6 +620,17 @@ describe('MentionsInput model (jsdom)', () => {
       ])
     })
   })
+
+  // Random sequences seldom paste a cut over other text.
+  it('a cut pasted over other text replaces it', () =>
+    replay(
+      SCENARIOS[0],
+      new TypeCommand('abc xyz'),
+      new SelectCommand(0, 3),
+      new CutCommand(),
+      new SelectCommand(1, 4),
+      new PasteCommand(null)
+    ))
 
   // PBT-025, fixed: a paste or insertText of the selected text puts the caret after it.
   it('pasting "@" over a selected "@" puts the caret after it', () =>
