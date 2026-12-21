@@ -329,6 +329,14 @@ class PasteCommand implements MentionsCommand {
     const store = this.text === null ? real.clipboard : new Map([['text/plain', this.text]])
     fireEvent.paste(real.input, { clipboardData: clipboardData(store) })
 
+    if (!store.get('text/plain')) {
+      // A paste without text changes nothing, and the selection stays. A cut with nothing
+      // selected leaves such a clipboard.
+      await settle(real)
+      checkInvariants(model, real, this.toString())
+      return
+    }
+
     const next =
       this.text === null
         ? replaceSelection(model, model.clipboard ?? [])
