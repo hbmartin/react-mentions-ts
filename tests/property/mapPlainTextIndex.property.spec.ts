@@ -4,6 +4,7 @@ import { parse, toPlain, toStored } from '../../src/engine/document'
 import type { Plain, Stored } from '../../src/engine/document'
 import { domainValueModel } from './arbitraries/domain'
 import type { Segment, ValueModel } from './arbitraries/value'
+import { propertyTimeout } from './fcConfig'
 
 // Contract (src/engine/document.ts; it replaces 6.0's mapPlainTextIndex): `toStored` maps an
 // index in the plain text to the index in the markup, and `toPlain` maps back. Text maps one
@@ -47,8 +48,7 @@ const expectedIndex = (model: ValueModel, index: number, bias: Bias, from: 'plai
 
 const docOf = (model: ValueModel) => parse(model.value, model.configCase.config)
 
-// Each run walks every index of a value, so 5000 runs need more than Vitest's 5 s:
-// they get the 60 s `pnpm test:property:deep` sets for every test.
+// Each run walks every index of a value, so a large FC_NUM_RUNS needs more than Vitest's 5 s.
 describe('toStored and toPlain properties', () => {
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
     'toStored maps every plain-text index the way the model does',
@@ -57,7 +57,8 @@ describe('toStored and toPlain properties', () => {
       for (let index = 0; index <= model.plain.length + 1; index += 1) {
         expect(toStored(doc, index as Plain, bias)).toBe(expectedIndex(model, index, bias, 'plain'))
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -69,7 +70,8 @@ describe('toStored and toPlain properties', () => {
           expectedIndex(model, index, bias, 'stored')
         )
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -88,7 +90,8 @@ describe('toStored and toPlain properties', () => {
         expect(mapped).toBeGreaterThanOrEqual(previous)
         previous = mapped
       }
-    }
+    },
+    propertyTimeout(2)
   )
 
   test.prop([domainValueModel(), fc.constantFrom(...BIASES)])(
@@ -103,6 +106,7 @@ describe('toStored and toPlain properties', () => {
           expect(toPlain(doc, toStored(doc, index as Plain, bias), bias)).toBe(index)
         }
       }
-    }
+    },
+    propertyTimeout(2)
   )
 })

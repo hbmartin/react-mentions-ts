@@ -1,4 +1,5 @@
 import { cloneElement, createRef, forwardRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -176,28 +177,121 @@ it('PBT-025 puts the caret after a paste of the selected text', async () => {
 })
 
 describe('PBT-025 the caret of a paste or insertText of the selected text', () => {
-  it.each(['bc', 'Y'])(
-    'leaves focus where onPaste moved it, pasting %s over "bc"',
-    async (text) => {
-      const next = createRef<HTMLInputElement>()
-      await renderBrowser(
-        <>
-          <MentionsInput defaultValue="abcde" onPaste={() => next.current?.focus()}>
-            <Mention data={people} />
-          </MentionsInput>
-          <input ref={next} aria-label="next" />
-        </>
-      )
-      const input = await select(1, 3)
-      const clipboardData = new DataTransfer()
-      clipboardData.setData('text/plain', text)
-      input.dispatchEvent(
-        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
-      )
-      await paint()
-      expect(document.activeElement).toBe(next.current)
-    }
-  )
+  const paste = (input: HTMLElement, text: string) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    )
+  }
+  const recorder = (queries: string[]) => async (query: string) => {
+    queries.push(query)
+    return [{ id: 7, display: 'abcd' }]
+  }
+
+  it('leaves focus, and the suggestions closed, where onPaste moved focus', async () => {
+    const next = createRef<HTMLInputElement>()
+    const queries: string[] = []
+    const edits: string[] = []
+    await renderBrowser(
+      <>
+        <MentionsInput
+          defaultValue="@ab"
+          onPaste={() => next.current?.focus()}
+          onMentionsChange={(e) => edits.push(e.value)}
+        >
+          <Mention data={recorder(queries)} />
+        </MentionsInput>
+        <input ref={next} aria-label="next" />
+      </>
+    )
+    const input = await select(1, 3)
+    queries.length = 0
+    paste(input, 'ab')
+    await paint()
+    expect(document.activeElement).toBe(next.current)
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['@ab', 3, 3])
+    expect([queries, edits]).toEqual([[], []])
+    expect(input.getAttribute('aria-expanded')).not.toBe('true')
+    expect(document.querySelector('[data-slot="suggestions"]')).toBeNull()
+  })
+
+  it('leaves focus where onPaste moved it when the paste changes the text', async () => {
+    const next = createRef<HTMLInputElement>()
+    await renderBrowser(
+      <>
+        <MentionsInput defaultValue="abcde" onPaste={() => next.current?.focus()}>
+          <Mention data={people} />
+        </MentionsInput>
+        <input ref={next} aria-label="next" />
+      </>
+    )
+    const input = await select(1, 3)
+    paste(input, 'Y')
+    await paint()
+    expect(document.activeElement).toBe(next.current)
+    expect(input.value).toBe('aYde')
+  })
+
+  it('keeps the caret of a command that onPaste issues', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const edits: string[] = []
+    await renderBrowser(
+      <MentionsInput
+        ref={ref}
+        defaultValue="abcde"
+        onPaste={() => ref.current?.insertText('WXYZ012')}
+        onMentionsChange={(e) => edits.push(e.value)}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+    const input = await select(1, 5)
+    paste(input, 'bcde')
+    await paint()
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(['aWXYZ012', 8, 8])
+    await userEvent.keyboard('!')
+    await paint()
+    expect(edits).toEqual(['aWXYZ012', 'aWXYZ012!'])
+  })
+
+  it.each<
+    [string, (handle: MentionsInputHandle, input: HTMLTextAreaElement) => void, string, unknown[]]
+  >([
+    [
+      'an edit it renders at once',
+      (handle) => flushSync(() => handle.insertText('c')),
+      'abc',
+      ['@abc', 4, 4],
+    ],
+    [
+      'a command that only moves the caret',
+      (handle, input) => {
+        input.setSelectionRange(1, 2)
+        handle.insertText('a')
+      },
+      'a',
+      ['@ab', 2, 2],
+    ],
+  ])('reads only the last query when onFocus issues %s', async (_, command, query, after) => {
+    const ref = createRef<MentionsInputHandle>()
+    const queries: string[] = []
+    await renderBrowser(
+      <MentionsInput
+        ref={ref}
+        defaultValue="@ab"
+        onFocus={(event) => command(ref.current!, event.currentTarget as HTMLTextAreaElement)}
+      >
+        <Mention data={recorder(queries)} />
+      </MentionsInput>
+    )
+    const input = document.querySelector('textarea')!
+    input.setSelectionRange(1, 3)
+    ref.current?.insertText('ab')
+    await paint()
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(after)
+    expect(queries).toEqual([query])
+  })
 
   it('places the caret before focusing, so an onFocus command reads it', async () => {
     const ref = createRef<MentionsInputHandle>()
@@ -317,6 +411,35 @@ describe('PBT-026 in a single-line input beside a mention it hides', () => {
     await paint()
     expect(edits).toEqual(['', '@[Hidden](7)old'])
     expect(input.value).toBe('old')
+  })
+
+  it('restores the value from HTML alone when the cut grew to a whole mention', async () => {
+    const edits: string[] = []
+    const value = '@[Hidden](8)\n@[Ada](7)\n'
+    await renderBrowser(
+      <MentionsInput singleLine defaultValue={value} onMentionsChange={(e) => edits.push(e.value)}>
+        <Mention
+          data={people}
+          definition={{
+            ...person,
+            displayTransform: (id, display) => (id === '8' ? '' : (display ?? id)),
+          }}
+        />
+      </MentionsInput>
+    )
+    const input = await select(1, 2)
+    expect(input.value).toBe('Ada')
+    const cut = new DataTransfer()
+    clipboard(input, 'cut', cut)
+    await paint()
+    expect(edits).toEqual([''])
+    expect(cut.getData('text/plain')).toBe('d')
+    // An app that drops the custom type.
+    const stripped = new DataTransfer()
+    for (const type of ['text/plain', 'text/html']) stripped.setData(type, cut.getData(type))
+    clipboard(input, 'paste', stripped)
+    await paint()
+    expect(edits).toEqual(['', value])
   })
 })
 

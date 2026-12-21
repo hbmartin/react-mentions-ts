@@ -1,8 +1,10 @@
+import { parse } from '../engine/document'
 import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
 import type { MentionChildConfig } from '../types'
 import createMarkupSerializer from './createMarkupSerializer'
 import {
   buildMentionsClipboardHtml,
+  clipboardHtml,
   extractMentionsMarkupFromHtml,
   MENTIONS_MARKUP_HTML_ATTRIBUTE,
 } from './mentionsClipboard'
@@ -44,12 +46,26 @@ describe('buildMentionsClipboardHtml', () => {
   })
 })
 
+describe('clipboardHtml', () => {
+  it('shows the selected part, and carries markup that holds more than it', () => {
+    const value = '\n@[First](first)\n'
+    const html = clipboardHtml(parse(value, config), {
+      shown: { start: 1, end: 16 },
+      offset: 2,
+      markup: value,
+    })
+
+    expect(html).toContain('><strong data-mention-id="first">First</strong></span>')
+    expect(extractMentionsMarkupFromHtml(html)).toEqual({ markup: value, offset: 2 })
+  })
+})
+
 describe('extractMentionsMarkupFromHtml', () => {
   it('round-trips markup through the HTML payload', () => {
     const markup = 'Hi @[First](first),\nsee "quotes" & <tags>'
     const html = buildMentionsClipboardHtml(markup, config)
 
-    expect(extractMentionsMarkupFromHtml(html)).toBe(markup)
+    expect(extractMentionsMarkupFromHtml(html)).toEqual({ markup, offset: 0 })
   })
 
   it('returns null for foreign HTML', () => {

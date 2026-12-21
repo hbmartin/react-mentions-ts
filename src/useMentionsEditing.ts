@@ -18,9 +18,11 @@ import type {
   QueryInfo,
   SuggestionDataItem,
 } from './types'
-import { getMentionsAndPlainText } from './utils'
-import { toControlText } from './utils/controlText'
-import { clipboardHtml, extractMentionsMarkupFromHtml } from './utils/mentionsClipboard'
+import {
+  clipboardHtml,
+  extractMentionsMarkupFromHtml,
+  getTrustedClipboardMarkup,
+} from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
@@ -29,7 +31,7 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   ownerDocument: Document | undefined
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
-  advanceSelection: (range: Proposal['selection'], target: InputElement) => () => boolean
+  advanceSelection: (range: Proposal['selection'], target: InputElement) => void
   nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
@@ -48,27 +50,6 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
 const reported = (reason: string): boolean =>
   reason === 'serializer' || reason === 'unreadable-pick'
 
-const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>(
-  markup: string,
-  plainText: string,
-  config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
-): string | null => {
-  if (markup.length === 0) {
-    return null
-  }
-
-  // The plain text is what the source control showed: a textarea holds `\r\n` and `\r` as
-  // `\n`, and an input drops line breaks.
-  const parsedPlainText = getMentionsAndPlainText(markup, config).plainText
-  const copiedText = toControlText(plainText, false)
-
-  return [false, true].some(
-    (singleLine) => toControlText(parsedPlainText, singleLine) === copiedText
-  )
-    ? markup
-    : null
-}
-
 const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   clipboardData: Pick<DataTransfer, 'getData'> | null | undefined,
   config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
@@ -84,14 +65,7 @@ const readPastedMentionsMarkup = <Extra extends Record<string, unknown>>(
   }
 
   const htmlMarkup = extractMentionsMarkupFromHtml(clipboardData.getData('text/html'))
-  if (htmlMarkup !== null) {
-    const trustedHtmlMarkup = getTrustedClipboardMarkup(htmlMarkup, plainText, config)
-    if (trustedHtmlMarkup !== null) {
-      return trustedHtmlMarkup
-    }
-  }
-
-  return plainText
+  return (htmlMarkup && getTrustedClipboardMarkup(htmlMarkup, plainText, config)) ?? plainText
 }
 
 export const useMentionsEditing = <Extra extends Record<string, unknown>>(
@@ -156,19 +130,31 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const input = inputElementRef.current
         if (result.selection && input) {
           // The value stays, so no proposal reaches the owner: place the caret here,
-          // and read the queries as any other paste or insertText does. Like a
-          // change, only insertText takes focus, and only once the caret is placed,
-          // so an onFocus handler's command reads it.
+          // and read the queries as any other paste or insertText does. A paste reads
+          // the committed text, so an edit its onPaste handler made keeps its caret.
           const { start, end } = result.selection
+          if (frame(true, true)?.view !== before.view) {
+            return false
+          }
           release()
           dismissedRef.current = null
-          const isCurrent = argsRef.current.advanceSelection(result.selection, input)
+          argsRef.current.advanceSelection(result.selection, input)
           input.setSelectionRange(start, end)
-          setState({ selectionStart: start, selectionEnd: end })
+          // Like a change, only insertText takes focus, and only once the caret is
+          // placed, so an onFocus handler's command reads it.
           if (result.cause?.type === 'insert-text') {
             input.focus()
           }
-          if (isCurrent()) {
+          // A field that lost focus, as an onPaste handler can make it, stays closed.
+          // An onFocus handler's edit or caret, rendered already or not, stands.
+          const next = frame(true, true)
+          if (
+            input.ownerDocument.activeElement === input &&
+            next?.view === before.view &&
+            next.selection.start === start &&
+            next.selection.end === end
+          ) {
+            setState({ selectionStart: start, selectionEnd: end })
             updateMentionsQueries(before.view, end, 'edit')
           }
           return true
@@ -223,10 +209,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
       event.clipboardData.setData('text/plain', fragment.text)
       event.clipboardData.setData('text/react-mentions', fragment.markup)
-      event.clipboardData.setData(
-        'text/html',
-        clipboardHtml(before.view.doc, fragment.stored.start, fragment.stored.end)
-      )
+      event.clipboardData.setData('text/html', clipboardHtml(before.view.doc, fragment))
       return true
     }
   )

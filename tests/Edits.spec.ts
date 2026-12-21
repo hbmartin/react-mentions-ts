@@ -15,7 +15,12 @@ function frame(value: string, start: number, end = start, config = [person]) {
 }
 it('copies displayed selection, cuts an entire duplicate and identifies which was removed', () => {
   const before = frame('@[Ada](7)!@[Ada](7)', 1, 2)
-  expect(copy(before)).toEqual({ text: 'd', markup: '@[Ada](7)', stored: { start: 0, end: 9 } })
+  expect(copy(before)).toEqual({
+    text: 'd',
+    markup: '@[Ada](7)',
+    shown: { start: 0, end: 9 },
+    offset: 1,
+  })
   expect(edit(before, { type: 'cut' })).toMatchObject({
     type: 'changed',
     cause: { type: 'cut' },

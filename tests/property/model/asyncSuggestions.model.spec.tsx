@@ -1,7 +1,7 @@
 import { fc, test } from '@fast-check/vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { useState } from 'react'
-import { afterAll, describe, expect, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Mention, MentionsInput } from '../../../src'
 import type { MentionDataItem, MentionSearchContext } from '../../../src/types'
 import { propertyTimeout, scaledRuns } from '../fcConfig'
@@ -81,13 +81,39 @@ const steps: fc.Arbitrary<Step[]> = fc
   .map(([first, second, rest]) => [first, second, ...rest])
 
 describe('async suggestions under any response order', () => {
-  // Cases where a response arrived after a newer request had already been answered.
-  let outOfOrder = 0
-  let cases = 0
-  afterAll(() => {
-    if (cases > 0) {
-      expect(outOfOrder).toBeGreaterThan(0)
+  // The order the property is after, which random schedules need not include. The provider
+  // ignores the abort, so the older response really is delivered.
+  it('shows the newer response, and ignores the older one that follows it', async () => {
+    const responses = new Map<string, (results: MentionDataItem[]) => void>()
+    const { container } = render(
+      <MentionsInput defaultValue="">
+        <Mention
+          trigger="@"
+          data={(query: string) =>
+            new Promise<MentionDataItem[]>((resolve) => responses.set(query, resolve))
+          }
+        />
+      </MentionsInput>
+    )
+    const input = container.querySelector('textarea')!
+    act(() => input.focus())
+    for (const text of ['@a', '@al']) {
+      fireEvent.change(input, {
+        target: { value: text, selectionStart: text.length, selectionEnd: text.length },
+      })
+      await flush()
     }
+    expect([...responses.keys()]).toEqual(['a', 'al'])
+    expect(optionTexts()).toEqual([])
+
+    const respond = async (query: string, display: string): Promise<void> => {
+      responses.get(query)?.([{ id: display, display }])
+      await flush()
+    }
+    await respond('al', 'Newer')
+    expect(optionTexts()).toEqual(['Newer'])
+    await respond('a', 'Older')
+    expect(optionTexts()).toEqual(['Newer'])
   })
 
   test.prop([fc.scheduler(), steps, fc.boolean()], {
@@ -95,7 +121,6 @@ describe('async suggestions under any response order', () => {
   })(
     'shows the latest query’s results, keeps the last ones while loading, and never shows stale ones',
     async (scheduler, steps, rejectOnAbort) => {
-      cases += 1
       const consoleError = vi.spyOn(console, 'error')
       const requests: Request[] = []
       // What the model expects: the text, the request for its query, and the last
@@ -105,7 +130,6 @@ describe('async suggestions under any response order', () => {
       let lastApplied: MentionDataItem[] = []
       // Escape closed the list; the next edit opens it again.
       let dismissed = false
-      let answeredNewer = false
 
       const provider = (query: string, { signal }: MentionSearchContext) => {
         const request: Request = { query, results: resultsFor(query), settled: false }
@@ -114,10 +138,6 @@ describe('async suggestions under any response order', () => {
           .schedule(Promise.resolve(request.results), `respond(${JSON.stringify(query)})`)
           .then((results) => {
             request.settled = true
-            const newer = requests.slice(requests.indexOf(request) + 1)
-            if (newer.some(({ settled }) => settled)) {
-              answeredNewer = true
-            }
             if (request === live) {
               lastApplied = results
             }
@@ -217,9 +237,6 @@ describe('async suggestions under any response order', () => {
         })
         await flush()
         check()
-        if (answeredNewer) {
-          outOfOrder += 1
-        }
         expect(
           document.querySelector('[data-slot="suggestions"]')?.getAttribute('aria-busy') ?? 'false'
         ).toBe('false')

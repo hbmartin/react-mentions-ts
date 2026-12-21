@@ -333,21 +333,34 @@ function apply<Extra extends Record<string, unknown>>(
   }
 }
 
+export interface Fragment {
+  /** What the selection covers, grown to whole mentions. Rich-text targets show it. */
+  readonly shown: RangeAt<Stored>
+  /** The selected text, as the control shows it. */
+  readonly text: string
+  /** What the selection covers or, with `cut`, all that the cut removes. */
+  readonly markup: string
+  /** Where `text` starts in what `markup` shows. */
+  readonly offset: number
+}
+
 /**
  * What a copy puts on the clipboard. With `cut`, the markup is what the cut removes, which in a
  * single-line input can be more than the selection.
  */
-export function copy(before: Omit<Frame, 'config'>, cut = false) {
+export function copy(before: Omit<Frame, 'config'>, cut = false): Fragment | null {
   const { view, selection: range } = before
   if (range.start === range.end) {
     return null
   }
-  const extent = resolveRange(view, range, cut ? 'delete' : 'selection')
-  return extent
+  const shown = resolveRange(view, range, 'selection')?.stored
+  const stored = cut ? resolveRange(view, range, 'delete')?.stored : shown
+  return shown && stored
     ? {
-        stored: extent.stored,
+        shown,
         text: view.text.slice(range.start, range.end),
-        markup: view.doc.value.slice(extent.stored.start, extent.stored.end),
+        markup: view.doc.value.slice(stored.start, stored.end),
+        offset: range.start - toControl(view, toPlain(view.doc, stored.start, 'start')),
       }
     : null
 }
