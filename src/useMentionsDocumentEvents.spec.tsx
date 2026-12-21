@@ -69,6 +69,16 @@ describe('useMentionsDocumentEvents', () => {
     expect(fireAll(input)).toEqual(TYPES)
   })
 
+  it('follows an input into another document at the next render', () => {
+    const { input } = setup()
+    const { rerender } = render(<Harness input={input} />)
+    // Appending to another document adopts the same element.
+    document.implementation.createHTMLDocument().body.append(input)
+    rerender(<Harness input={input} />)
+
+    expect(fireAll(input)).toEqual(TYPES)
+  })
+
   it('leaves alone a clipboard event that a handler stopped, also one on the document', () => {
     const { host, input } = setup()
     const stop = (event: Event) => event.stopPropagation()

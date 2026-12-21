@@ -17,12 +17,14 @@ export const useMentionsDocumentEvents = ({
   onClipboard,
   onSelectionChange,
 }: UseMentionsDocumentEventsArgs): void => {
+  // An input that moves to another document, such as an iframe's, stays the same element.
+  const ownerDocument = input?.ownerDocument
+
   useLayoutEffect(() => {
-    if (!input) {
+    if (!input || !ownerDocument) {
       return undefined
     }
 
-    const { ownerDocument } = input
     // The document sees a shadow root's host as the target of what happens inside the root, so
     // the input itself notes the events that start in it. It can also move to another root.
     const noted = new WeakSet<Event>()
@@ -64,5 +66,5 @@ export const useMentionsDocumentEvents = ({
         target.removeEventListener(type, listener, capture)
       }
     }
-  }, [input, onBeforeInput, onClipboard, onSelectionChange])
+  }, [input, ownerDocument, onBeforeInput, onClipboard, onSelectionChange])
 }
