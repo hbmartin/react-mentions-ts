@@ -71,21 +71,34 @@ const matches = (items: ReadonlyArray<MentionDataItem>, query: string) =>
       .includes(query.toLowerCase())
   )
 
+let requests = 0
+
 /**
  * A server that answers after a random delay, honouring the abort signal as
- * fetch does.
+ * fetch does. It numbers its requests on the page's root element: `data-requests`
+ * is the latest, `data-answered` the latest it answered. bombadil/mentions.spec.ts
+ * reads them to tell one request from the next, and to see when MentionsInput
+ * already has the answer it is loading.
  */
 const peopleAsync = (
   query: string,
   { signal }: MentionSearchContext
-): Promise<ReadonlyArray<MentionDataItem>> =>
-  new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(matches(PEOPLE, query)), Math.random() * 600)
+): Promise<ReadonlyArray<MentionDataItem>> => {
+  requests += 1
+  const request = String(requests)
+  document.documentElement.dataset.requests = request
+  return new Promise((resolve, reject) => {
+    const answer = () => {
+      document.documentElement.dataset.answered = request
+      resolve(matches(PEOPLE, query))
+    }
+    const timer = setTimeout(answer, Math.random() * 600)
     signal.addEventListener('abort', () => {
       clearTimeout(timer)
       reject(new DOMException('The request was aborted', 'AbortError'))
     })
   })
+}
 
 export const DATA = {
   people: PEOPLE,

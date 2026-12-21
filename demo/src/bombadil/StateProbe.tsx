@@ -5,6 +5,10 @@ import type { MentionsInputChangeEvent } from '../../../src'
  * up. Plain JSON: Bombadil's extractors return it as is.
  */
 export type ProbeState = {
+  /** The fixture that mounted: the spec checks it is the one the URL names. */
+  fixture: string
+  /** `suggestionsDisplay="inline"`: suggestions show as a hint at the caret, with no list. */
+  inline: boolean
   change: {
     value: string
     plainTextValue: string
@@ -38,6 +42,8 @@ export type ProbeState = {
     appendSpaceOnAdd: boolean
     /** Whether the markup shows the item's display (it has `__display__`) rather than its id. */
     showsDisplay: boolean
+    /** Array data, which MentionsInput filters and highlights itself; else a provider function. */
+    staticData: boolean
     displays: string[]
   }>
 }
@@ -76,11 +82,21 @@ export function StateProbe({ state }: Readonly<{ state: ProbeState }>) {
   )
 }
 
+const findCombobox = (document: Document): HTMLInputElement | HTMLTextAreaElement | null =>
+  document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[role="combobox"]')
+
+const textAndCaret = (input: HTMLInputElement | HTMLTextAreaElement): string =>
+  JSON.stringify([input.value, input.selectionStart])
+
 /**
- * Records the last key on a hidden element's attribute, through a native listener:
+ * Records the last key on a hidden element's attributes, through native listeners:
  * a React state update on keydown re-renders the page and can change how
  * MentionsInput behaves (6.0.0's PBT-018 Enter variant), so the probe must not
  * cause one. smoke.spec.ts reads `data-last-key` to check Bombadil's key codes.
+ *
+ * `data-dismissed-at` is the text and caret Escape dismissed the list at: README keyboard
+ * support, Escape closes the list, and it stays closed until the text or the caret changes.
+ * With an inline hint showing, Escape moves to the next hint instead, so it dismisses nothing.
  */
 export const recordInputEvents = (document: Document): (() => void) => {
   const output = document.createElement('output')
@@ -88,11 +104,31 @@ export const recordInputEvents = (document: Document): (() => void) => {
   output.dataset.probe = 'events'
   document.body.append(output)
   const listener = (event: Event) => {
-    output.dataset.lastKey = (event as KeyboardEvent).key
+    const { key, target } = event as KeyboardEvent
+    output.dataset.lastKey = key
+    const input = findCombobox(document)
+    if (
+      key === 'Escape' &&
+      input !== null &&
+      target === input &&
+      document.querySelector('[data-slot="inline-suggestion"]') === null
+    ) {
+      output.dataset.dismissedAt = textAndCaret(input)
+    }
+  }
+  const forget = () => {
+    const input = findCombobox(document)
+    if (input === null || output.dataset.dismissedAt !== textAndCaret(input)) {
+      delete output.dataset.dismissedAt
+    }
   }
   document.addEventListener('keydown', listener, true)
+  document.addEventListener('input', forget, true)
+  document.addEventListener('selectionchange', forget)
   return () => {
     document.removeEventListener('keydown', listener, true)
+    document.removeEventListener('input', forget, true)
+    document.removeEventListener('selectionchange', forget)
     output.remove()
   }
 }
