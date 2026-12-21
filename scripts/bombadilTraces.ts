@@ -1,0 +1,95 @@
+// What the Bombadil runner (bombadil-run.mjs) reads: whose harness a server serves, and
+// whether a run's traces make its result one to trust. Kept apart so that tests reach it.
+
+/** The checkout whose harness page this is (demo/vite.config.ts names it), or null. */
+export const checkoutOf = (html: string): string | null => {
+  const marker = /<meta name="bombadil-checkout" content="([^"]*)"/.exec(html)?.[1]
+  try {
+    return marker === undefined ? null : decodeURIComponent(marker)
+  } catch {
+    // Malformed, so our config did not write it.
+    return null
+  }
+}
+
+/** How `bombadil trace` ended, and what it printed. */
+export interface ReaderResult {
+  readonly status: number | null
+  readonly signal: string | null
+  readonly error?: Error
+  readonly stdout: string
+  readonly stderr: string
+}
+
+export interface TraceReport {
+  /** The names of the properties the run violated. */
+  readonly violated: readonly string[]
+  /** The error that ended the run, if one did. */
+  readonly runError: string | null
+  /** Why the trace does not hold a whole run, or null. */
+  readonly incomplete: string | null
+}
+
+/**
+ * Reads one trace's report. The reader exits 0 on a trace that was cut off, and only warns, so
+ * its log level must show warnings. (A fuzz run that reached its time limit has no `end` line,
+ * so a missing one says nothing.)
+ */
+export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResult): TraceReport => {
+  const names = new Set<string>()
+  for (const [, list] of stdout.matchAll(/violated: (.+)$/gm)) {
+    for (const [, name] of list.matchAll(/"([^"]+)"/g)) {
+      names.add(name)
+    }
+  }
+  const failure = error?.message ?? (status === 0 ? null : `it exited with ${status ?? signal}`)
+  const detail = stderr.trim().split('\n')[0]
+  return {
+    violated: [...names].toSorted((left, right) => left.localeCompare(right)),
+    runError: /^end\s+the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
+    incomplete:
+      failure !== null
+        ? `the reader failed: ${failure}${detail === '' ? '' : ` (${detail})`}`
+        : stderr.includes('trace was not finished')
+          ? 'it was cut off before its end'
+          : /^#\d+\s/m.test(stdout)
+            ? null
+            : 'it holds no state',
+  }
+}
+
+/**
+ * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,
+ * 2 when one was violated, and 1 when the run itself failed. A violation is only reported
+ * through its trace, so a violation without a trace that names it is a failed run, never a
+ * clean one. A campaign with a violation exits 2 even when some of its runs failed.
+ */
+export const runFailure = (
+  status: number | null,
+  traces: ReadonlyArray<TraceReport & { readonly file: string }>
+): string | null => {
+  if (status === null) {
+    return 'Bombadil was stopped by a signal'
+  }
+  if (traces.length === 0) {
+    return 'Bombadil wrote no trace'
+  }
+  const incomplete = traces.find((trace) => trace.incomplete !== null)
+  if (incomplete !== undefined) {
+    return `cannot trust ${incomplete.file}: ${incomplete.incomplete}`
+  }
+  // A page that cannot render offers nothing to do, and Bombadil stops with what it saw.
+  const stopped = ({ runError, violated }: TraceReport) =>
+    runError === 'no actions available' && violated.length > 0
+  const failed = traces.filter((trace) => trace.runError !== null && !stopped(trace))
+  if (failed.length > 0) {
+    return `${failed.length} of ${traces.length} run(s) failed: ${failed[0].runError}`
+  }
+  if (status === 2 && traces.every(({ violated }) => violated.length === 0)) {
+    return 'Bombadil reported a violation, but no trace names one'
+  }
+  if (status === 1 && !traces.some(stopped)) {
+    return 'Bombadil exited with 1, so the run itself failed (its errors are above)'
+  }
+  return [0, 1, 2].includes(status) ? null : `Bombadil exited with ${status}`
+}

@@ -54,6 +54,9 @@ export default defineConfig({
     },
   },
   server: {
+    // Not `localhost`: another server can hold its other address, IPv4 or IPv6, on this port,
+    // and then the Bombadil runner and its browser could each reach a different one.
+    host: '127.0.0.1',
     port: 3033,
   },
 })

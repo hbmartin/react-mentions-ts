@@ -4,7 +4,8 @@
 //
 //   pnpm test:bombadil                      every fixture, 2 minutes each
 //   pnpm test:bombadil --fixture default    one fixture (repeat the flag for more)
-//   pnpm test:bombadil --smoke              bombadil/smoke.spec.ts on `default`
+//   pnpm test:bombadil --smoke              bombadil/smoke.spec.ts on `default`, once it has
+//                                           refused another fixture in its place
 //   pnpm test:bombadil --fuzz               a fuzzing campaign per fixture instead of one run
 //
 // Environment:
@@ -36,7 +37,9 @@ const ROOT = path.resolve(import.meta.dirname, '..')
 const VITE = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
 const BOMBADIL = path.join(ROOT, 'node_modules', '@antithesishq', 'bombadil', 'bin', 'bombadil.js')
 const PORT = 3033
-const ORIGIN = `http://localhost:${PORT}`
+// Where demo/vite.config.ts binds. `localhost` can be two servers, one on IPv4 and one on IPv6,
+// and Node and Chromium need not pick the same one.
+const ORIGIN = `http://127.0.0.1:${PORT}`
 // The platforms @antithesishq/bombadil 0.9.0 ships a binary for (its bin/bombadil.js).
 const PLATFORMS = new Set(['linux-x64', 'linux-arm64', 'darwin-arm64'])
 
@@ -48,17 +51,20 @@ const { values: options } = parseArgs({
   },
 })
 
-const loadFixtures = async () => {
+/** Imports a TypeScript module of this checkout, which the tests or the harness share. */
+const load = async (file) => {
   try {
-    const { FIXTURES } = await import(path.join(ROOT, 'demo/src/bombadil/fixtures.ts'))
-    return FIXTURES
+    return await import(path.join(ROOT, file))
   } catch (error) {
-    throw new Error(
-      `Cannot load demo/src/bombadil/fixtures.ts (${error.message}). ` +
+    console.error(
+      `\nbombadil-run: Cannot load ${file} (${error.message}). ` +
         'This needs a Node that runs TypeScript files (22.18 or later).'
     )
+    process.exit(1)
   }
 }
+const { FIXTURES } = await load('demo/src/bombadil/fixtures.ts')
+const { checkoutOf, readTrace, runFailure } = await load('scripts/bombadilTraces.ts')
 
 /** Playwright's Chrome (full or headless shell), else the system's. */
 const findChrome = () => {
@@ -110,12 +116,11 @@ const probeServer = async () => {
   } catch {
     return { kind: 'none' }
   }
-  const checkout = /<meta name="bombadil-checkout" content="([^"]*)"/.exec(html)?.[1]
-  if (checkout === undefined) {
+  const checkout = checkoutOf(html)
+  if (checkout === null) {
     return { kind: 'foreign' }
   }
-  const served = decodeURIComponent(checkout)
-  return served === ROOT ? { kind: 'ours' } : { kind: 'other', checkout: served }
+  return checkout === ROOT ? { kind: 'ours' } : { kind: 'other', checkout }
 }
 
 const refuseServer = (found) =>
@@ -158,25 +163,32 @@ const startServer = async () => {
     exit = reason
   })
   const failed = (message) => {
-    server.kill()
     const log = output.trim()
     return new Error(log === '' ? message : `${message}. Vite said:\n${log}`)
   }
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    if (exit !== null) {
-      throw failed(`Vite (demo/vite.config.ts) exited (${exit}) before serving ${ORIGIN}`)
+  try {
+    const deadline = Date.now() + 30_000
+    while (Date.now() < deadline) {
+      if (exit !== null) {
+        throw failed(`Vite (demo/vite.config.ts) exited (${exit}) before serving ${ORIGIN}`)
+      }
+      const served = await probeServer()
+      if (served.kind === 'ours') {
+        return () => server.kill()
+      }
+      if (served.kind !== 'none') {
+        throw failed(refuseServer(served).message)
+      }
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))])
     }
-    const served = await probeServer()
-    if (served.kind === 'ours') {
-      return () => server.kill()
-    }
-    if (served.kind !== 'none') {
-      throw failed(refuseServer(served).message)
-    }
-    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))])
+    throw failed(
+      `Vite (demo/vite.config.ts) did not serve ${ORIGIN}/bombadil.html within 30 seconds`
+    )
+  } catch (error) {
+    // Whatever went wrong, no Vite outlives it.
+    server.kill()
+    throw error
   }
-  throw failed(`Vite (demo/vite.config.ts) did not serve ${ORIGIN}/bombadil.html within 30 seconds`)
 }
 
 const bombadil = (args, chrome) =>
@@ -189,60 +201,45 @@ const bombadil = (args, chrome) =>
     maxBuffer: 256 * 1024 * 1024,
   })
 
-/**
- * The names of the properties a trace (or each trace of a campaign) violates, and why a
- * trace could not be read, if one could not: a run is only as clean as its traces.
- */
-const readTraces = (traces) => {
-  const names = new Set()
-  for (const trace of traces) {
-    const result = spawnSync(process.execPath, [BOMBADIL, 'trace', trace], {
+const readTraceFile = (file) => ({
+  file: path.relative(ROOT, file),
+  ...readTrace(
+    spawnSync(process.execPath, [BOMBADIL, 'trace', file], {
       cwd: ROOT,
+      // The reader only warns about a trace that was cut off.
+      env: { ...process.env, RUST_LOG: 'warn' },
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
     })
-    if (result.error !== undefined || result.status !== 0) {
-      const reason = result.error?.message ?? `it exited with ${result.status ?? result.signal}`
-      const detail = (result.stderr ?? '').trim().split('\n')[0] ?? ''
-      return {
-        violated: [],
-        traceError: `cannot read ${path.relative(ROOT, trace)}: ${reason}${detail === '' ? '' : ` (${detail})`}`,
-      }
-    }
-    for (const match of result.stdout.matchAll(/violated: (.+)$/gm)) {
-      for (const name of match[1].matchAll(/"([^"]+)"/g)) {
-        names.add(name[1])
-      }
-    }
-  }
-  return {
-    violated: [...names].toSorted((left, right) => left.localeCompare(right)),
-    traceError: null,
-  }
-}
+  ),
+})
 
-const runFixture = (fixture, spec, chrome, outputDirectory) => {
+/** Runs a spec on a fixture's page. `wanted` is the fixture the spec expects there. */
+const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fixture.id }) => {
   const strict = process.env.PBT_INCLUDE_KNOWN_BUGS === '1'
   const url = `${ORIGIN}/bombadil.html?fixture=${fixture.id}${strict ? '&strict=1' : ''}`
   const output = path.join(outputDirectory, `${fixture.id}.bin`)
-  const time = process.env.BOMBADIL_TIME ?? '2m'
-  const browserOptions = [
+  const time = mode === 'control' ? '20s' : (process.env.BOMBADIL_TIME ?? '2m')
+  const args = [
+    'browser',
+    ...(mode === 'fuzz'
+      ? [
+          'fuzz',
+          // Swarm testing enables a different subset of the actions in each run.
+          '--swarm',
+          '--time-limit-fuzz',
+          time,
+          '--time-limit-run',
+          process.env.BOMBADIL_RUN_TIME ?? '30s',
+        ]
+      : ['test', '--time-limit', time]),
+    ...(mode === 'control' ? ['--exit-on-violation'] : []),
     '--headless',
     ...(chrome.headlessShell ? ['--chrome-variant', 'headless-shell'] : []),
+    // `fixtureMounts` (bombadil/mount.ts) compares it with the fixture on the page.
+    '--cookie',
+    `bombadil-fixture=${wanted}`,
   ]
-  const args = options.fuzz
-    ? [
-        'browser',
-        'fuzz',
-        ...browserOptions,
-        // Swarm testing enables a different subset of the actions in each run.
-        '--swarm',
-        '--time-limit-fuzz',
-        time,
-        '--time-limit-run',
-        process.env.BOMBADIL_RUN_TIME ?? '30s',
-      ]
-    : ['browser', 'test', ...browserOptions, '--time-limit', time]
   console.log(`\n── ${fixture.id} (${time}) ${url}`)
   const result = bombadil([...args, '--output-path', output, url, spec], chrome)
   const errors = result.stderr.trim()
@@ -251,48 +248,21 @@ const runFixture = (fixture, spec, chrome, outputDirectory) => {
     const lines = errors.split('\n').filter((line) => !/^\s*at /.test(line))
     console.log(lines.slice(0, 5).join('\n'))
   }
-  const traces = options.fuzz
-    ? readdirSync(outputDirectory)
-        .filter((name) => name.startsWith(`${fixture.id}-`) && name.endsWith('.bin'))
-        .map((name) => path.join(outputDirectory, name))
-    : [output].filter((trace) => existsSync(trace))
+  const files =
+    mode === 'fuzz'
+      ? readdirSync(outputDirectory)
+          .filter((name) => name.startsWith(`${fixture.id}-`) && name.endsWith('.bin'))
+          .map((name) => path.join(outputDirectory, name))
+      : [output].filter((file) => existsSync(file))
+  const traces = files.map(readTraceFile)
   return {
     fixture,
-    status: result.status,
-    // A page that cannot render offers nothing to do, and Bombadil stops there.
-    noActions: errors.includes('no actions available'),
     traces,
-    ...readTraces(traces),
+    violated: [...new Set(traces.flatMap((trace) => trace.violated))].toSorted((left, right) =>
+      left.localeCompare(right)
+    ),
+    failure: runFailure(result.status, traces),
   }
-}
-
-/**
- * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,
- * 2 when one was violated, and 1 when the run itself failed. A violation is only reported
- * through its trace, so a violation without a readable trace that names it is a failed run,
- * never a clean one.
- */
-const runFailure = ({ status, noActions, traces, violated, traceError }) => {
-  if (status === null) {
-    return 'Bombadil was stopped by a signal'
-  }
-  if (traceError !== null) {
-    return traceError
-  }
-  if (!options.fuzz && traces.length === 0) {
-    return 'Bombadil wrote no trace'
-  }
-  if (status === 2 && violated.length === 0) {
-    return 'Bombadil reported a violation, but no trace names one'
-  }
-  // A page that cannot render: Bombadil stops with the violations it saw.
-  if (status === 1 && !(noActions && violated.length > 0)) {
-    return 'Bombadil exited with 1, so the run itself failed (its errors are above)'
-  }
-  if (![0, 1, 2].includes(status)) {
-    return `Bombadil exited with ${status}`
-  }
-  return null
 }
 
 const main = async () => {
@@ -303,16 +273,15 @@ const main = async () => {
         'Linux x64, Linux arm64 and Apple Silicon macOS only.'
     )
   }
-  const fixtures = await loadFixtures()
   const selected = options.smoke
-    ? fixtures.filter(({ id }) => id === 'default')
+    ? FIXTURES.filter(({ id }) => id === 'default')
     : options.fixture === undefined
-      ? fixtures
+      ? FIXTURES
       : options.fixture.map((id) => {
-          const fixture = fixtures.find((candidate) => candidate.id === id)
+          const fixture = FIXTURES.find((candidate) => candidate.id === id)
           if (fixture === undefined) {
             throw new Error(
-              `Unknown fixture ${id}. Fixtures: ${fixtures.map((f) => f.id).join(', ')}`
+              `Unknown fixture ${id}. Fixtures: ${FIXTURES.map((f) => f.id).join(', ')}`
             )
           }
           return fixture
@@ -329,8 +298,22 @@ const main = async () => {
   const stopServer = await startServer()
   const results = []
   try {
+    if (options.smoke) {
+      // A mount check that accepts any page would make every run below, and every other, clean.
+      const other = FIXTURES.find(({ id }) => id === 'async')
+      const run = { spec, chrome, outputDirectory, mode: 'control', wanted: 'default' }
+      const { failure, violated } = runFixture(other, run)
+      if (failure !== null || !violated.includes('fixtureMounts')) {
+        throw new Error(
+          `${spec} did not refuse the ${other.id} fixture in place of default` +
+            `${failure === null ? '' : ` (${failure})`}, so fixtureMounts checks nothing.`
+        )
+      }
+      console.log('Refused, as it should be')
+    }
+    const mode = options.fuzz ? 'fuzz' : 'test'
     for (const fixture of selected) {
-      results.push(runFixture(fixture, spec, chrome, outputDirectory))
+      results.push(runFixture(fixture, { spec, chrome, outputDirectory, mode }))
     }
   } finally {
     stopServer()
@@ -338,13 +321,11 @@ const main = async () => {
 
   console.log('\nSummary')
   let unexpected = false
-  for (const result of results) {
-    const { fixture, traces, violated } = result
+  for (const { fixture, traces, violated, failure } of results) {
     const expected = new Set(Object.values(fixture.expected).flat())
     const bugs = Object.keys(fixture.expected)
     const surprises = violated.filter((name) => !expected.has(name))
     const missing = [...expected].filter((name) => !violated.includes(name))
-    const failure = runFailure(result)
     unexpected ||= failure !== null || surprises.length > 0
     const verdict =
       failure !== null
@@ -361,8 +342,8 @@ const main = async () => {
     if (missing.length > 0 && !options.smoke) {
       console.log(`    expected but not seen this time: ${missing.join(', ')}`)
     }
-    for (const trace of violated.length > 0 ? traces : []) {
-      console.log(`    inspect:  pnpm exec bombadil browser inspect ${path.relative(ROOT, trace)}`)
+    for (const { file } of traces.filter((trace) => trace.violated.length > 0)) {
+      console.log(`    inspect:  pnpm exec bombadil browser inspect ${file}`)
     }
   }
   process.exitCode = unexpected ? 1 : 0

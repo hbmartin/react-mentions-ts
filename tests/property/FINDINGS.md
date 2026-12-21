@@ -32,7 +32,9 @@ To keep the benchmark honest:
 
 Bombadil runs on Linux (x64 or arm64) and on Apple Silicon macOS: `@antithesishq/bombadil` 0.9.0 ships binaries for those only, not for Windows or Intel macOS, and the runner says so before it starts. It also needs a Chromium, Playwright's or the one `CHROME` names, and Node 22.18 or later, which runs the fixtures file as TypeScript. The runner reuses a server on port 3033 only when its harness page names this checkout (`demo/vite.config.ts` adds the name in development). Otherwise it starts Vite and stops it afterwards. Anything else on the port is an error, and so is a Vite that exits or never serves the page, with Vite's output.
 
-A run counts as clean only when its trace says so. It fails when Bombadil reports a violation but no readable trace names one, when a trace cannot be read, and when the page is not the fixture the runner asked for (`fixtureMounts`).
+The server, the runner's check and the browser all use `127.0.0.1`, because `localhost` can be two servers, one on IPv4 and one on IPv6.
+
+A run counts as clean only when its trace says so. It fails when Bombadil reports a violation but no trace names one, when a trace cannot be read or was cut off, when a run of a `--fuzz` campaign failed, and when the page is not the fixture the runner asked for (`fixtureMounts`). The runner names that fixture in a cookie, because the page picks its own from the URL. `--smoke` first checks that `fixtureMounts` refuses another fixture.
 
 Every known bug is pinned by a `knownBug(...)` test. That is an expected failure (`it.fails`) that replays its minimised counterexample. When a fix lands, the pin turns red and should be deleted.
 

@@ -4,6 +4,8 @@ import { clicks, lastAction } from '@antithesishq/bombadil/browser/defaults/acti
 
 import { KEY, findInput, isPress, readEvents, readProbe } from './page.ts'
 
+export { fixtureMounts } from './mount.ts'
+
 // Checks the harness and Bombadil's key codes before mentions.spec.ts relies
 // on them: typed text reaches React's onMentionsChange, ArrowLeft (37) moves
 // the caret one place back, and ArrowDown (40) moves the active option one
