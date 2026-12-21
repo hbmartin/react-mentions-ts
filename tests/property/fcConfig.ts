@@ -5,10 +5,13 @@ import { readEnv, readInteger } from './env'
 //
 // FC_NUM_RUNS   runs per property (default 100; `pnpm test:property:deep` uses 5000)
 // FC_SEED       replay a reported failure: copy the seed from the failure message
-// FC_PATH       replay a reported failure: copy the path from the failure message
-// FC_REPLAY_PATH  replay a command-model failure: copy the replayPath from the
-//               `/*replayPath="…"*/` comment after its command list; with FC_SEED and
-//               FC_PATH it replays the minimised sequence on the first run
+// FC_PATH       replay a reported failure: copy the path from the failure message. It fits
+//               only the property that printed it, so select that one with
+//               `-t '<failing test>'`; any other can fail with "Unable to replay"
+// FC_REPLAY_PATH  replay an `fc.commands` failure (not the async scheduler property, which
+//               has no command path): copy the replayPath from the `/*replayPath="…"*/`
+//               comment after its command list; with FC_SEED and FC_PATH it replays the
+//               minimised sequence on the first run
 // FC_VERBOSE    1 or 2 for fast-check's verbose failure reports
 // FC_BROWSER_NUM_RUNS  runs per browser-mode property (default 25)
 
