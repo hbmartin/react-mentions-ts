@@ -289,7 +289,7 @@ export interface MentionsInputProps<
    * lands. The pick inserts nothing either way, and the error goes to `reportError`.
    * `'consume'` (the default) ends the key there, as a successful pick does. `'native'` lets
    * the key do what it would with no list open, such as add a line break or submit the form,
-   * and calls `onKeyDown`.
+   * and calls `onKeyDown`. A key pressed with Shift, Ctrl, Alt or Cmd always does that.
    */
   rejectedPickKey?: 'consume' | 'native'
   /** Markup value for controlled usage; omit it (optionally with `defaultValue`) for uncontrolled usage */

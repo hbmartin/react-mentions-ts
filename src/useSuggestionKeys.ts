@@ -49,6 +49,7 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
       return
     }
     const inline = suggestionsQuery.inline
+    const modified = event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
     const entry = suggestionsQuery.getFocusedSuggestionEntry()
     const current = mounted.current
     if (key === KEY.ESC) {
@@ -74,12 +75,20 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
     } else if (
       key === KEY.RETURN ||
       (key === KEY.TAB && !event.shiftKey) ||
-      (inline && key === KEY.RIGHT)
+      (inline && key === KEY.RIGHT && !modified)
     ) {
       const picked = editing.addMention(entry.result, entry.queryInfo)
-      if (picked === false || (picked === 'rejected' && props.rejectedPickKey === 'native')) {
+      if (
+        picked === false ||
+        (picked === 'rejected' && (modified || props.rejectedPickKey === 'native'))
+      ) {
         pass()
         return
+      }
+      // The key is spent, so a select event still owed for this caret must not reopen the
+      // list: the next Tab would pick the same row again instead of moving focus.
+      if (picked === 'rejected') {
+        editing.dismiss()
       }
     } else {
       pass()

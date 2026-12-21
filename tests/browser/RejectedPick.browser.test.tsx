@@ -1,8 +1,10 @@
+import { createRef } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
   MentionsInput,
   createPlainTextSerializer,
+  type MentionsInputHandle,
   type MentionsInputProps,
 } from '../../src'
 import { renderBrowser } from './render'
@@ -44,6 +46,22 @@ const fixtures = {
   },
 }
 
+/** Runs `body` with every error sent to reportError kept in `errors`, and out of the runner. */
+async function collectingErrors<T>(errors: string[], body: () => Promise<T>): Promise<T> {
+  // reportError dispatches an ErrorEvent at window: keep it from the test runner's handler.
+  const onError = (event: ErrorEvent) => {
+    errors.push(String(event.error))
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  window.addEventListener('error', onError, true)
+  try {
+    return await body()
+  } finally {
+    window.removeEventListener('error', onError, true)
+  }
+}
+
 async function press(
   key: 'Enter' | 'Tab' | 'ArrowRight',
   {
@@ -57,14 +75,7 @@ async function press(
   const keys: string[] = []
   let submits = 0
   const errors: string[] = []
-  // reportError dispatches an ErrorEvent at window: keep it from the test runner's handler.
-  const onError = (event: ErrorEvent) => {
-    errors.push(String(event.error))
-    event.preventDefault()
-    event.stopImmediatePropagation()
-  }
-  window.addEventListener('error', onError, true)
-  try {
+  return collectingErrors(errors, async () => {
     await renderBrowser(
       <form
         onSubmit={(event) => {
@@ -107,9 +118,7 @@ async function press(
       submits,
       fixture,
     }
-  } finally {
-    window.removeEventListener('error', onError, true)
-  }
+  })
 }
 
 describe.each([false, true])('a rejected pick (singleLine: %s)', (singleLine) => {
@@ -162,4 +171,97 @@ describe.each([false, true])('a rejected pick (singleLine: %s)', (singleLine) =>
       fixture.caret + 1,
     ])
   })
+})
+
+const suggestion = () => document.querySelector('[data-slot="inline-suggestion"], [role="option"]')
+
+describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (display) => {
+  // `A]da` can't be stored, so its pick is rejected; `Ada` can.
+  const setup = async ({ value, caret }: { value: string; caret: number }, name: string) => {
+    const ref = createRef<MentionsInputHandle>()
+    const edits: string[] = []
+    // What onKeyDown receives, and whether the input had already cancelled it.
+    const keys: [string, boolean][] = []
+    await renderBrowser(
+      <>
+        <MentionsInput
+          ref={ref}
+          defaultValue={value}
+          suggestionsDisplay={display}
+          onKeyDown={(event) => keys.push([event.key, event.defaultPrevented])}
+          onMentionsChange={(change) => edits.push(change.value)}
+        >
+          <Mention trigger="@" data={[{ id: 'ada', display: name }]} />
+        </MentionsInput>
+        <button type="button">Next</button>
+      </>
+    )
+    const input = document.querySelector<HTMLTextAreaElement>('textarea')!
+    input.focus()
+    input.setSelectionRange(caret, caret)
+    input.ownerDocument.dispatchEvent(new Event('selectionchange'))
+    return { input, ref, edits, keys }
+  }
+
+  it('consumes one Tab for a rejected pick, also after insertText', async () => {
+    const errors: string[] = []
+    await collectingErrors(errors, async () => {
+      const { input, ref } = await setup({ value: '', caret: 0 }, 'A]da')
+      ref.current?.insertText('@a')
+      await expect.poll(suggestion).not.toBeNull()
+      await userEvent.keyboard('{Tab}')
+      await paint()
+      expect(document.activeElement).toBe(input)
+      expect(suggestion()).toBeNull()
+      await userEvent.keyboard('{Tab}')
+      await paint()
+      expect(document.activeElement?.textContent).toBe('Next')
+    })
+    expect(errors).toHaveLength(1)
+  })
+
+  it.each(['Shift', 'Control', 'Alt', 'Meta'])(
+    'leaves %s+Enter to the app when the pick is rejected',
+    async (modifier) => {
+      const errors: string[] = []
+      const keys = await collectingErrors(errors, async () => {
+        const editor = await setup({ value: 'hi @a there', caret: 5 }, 'A]da')
+        await expect.poll(suggestion).not.toBeNull()
+        await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`)
+        await paint()
+        return editor.keys
+      })
+      expect(keys).toEqual([
+        [modifier, false],
+        ['Enter', false],
+      ])
+      expect(errors).toHaveLength(1)
+    }
+  )
+
+  it.each(['Shift', 'Control'])('accepts a valid pick with %s+Enter', async (modifier) => {
+    const { edits } = await setup({ value: 'hi @a there', caret: 5 }, 'Ada')
+    await expect.poll(suggestion).not.toBeNull()
+    await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`)
+    await paint()
+    expect(edits).toEqual(['hi @[Ada](ada) there'])
+  })
+
+  it.each(['Shift', 'Control', 'Alt', 'Meta'])(
+    'never accepts with %s+ArrowRight',
+    async (modifier) => {
+      const { input, edits, keys } = await setup({ value: 'hi @a there', caret: 5 }, 'Ada')
+      await expect.poll(suggestion).not.toBeNull()
+      await userEvent.keyboard(`{${modifier}>}{ArrowRight}{/${modifier}}`)
+      await paint()
+      expect([input.value, edits]).toEqual(['hi @a there', []])
+      expect(keys).toEqual([
+        [modifier, false],
+        ['ArrowRight', false],
+      ])
+      if (modifier === 'Shift') {
+        expect([input.selectionStart, input.selectionEnd]).toEqual([5, 6])
+      }
+    }
+  )
 })

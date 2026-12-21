@@ -12,7 +12,7 @@ description: WAI-ARIA combobox semantics, expected screen-reader behavior, and t
 
 ## Expected screen-reader behavior
 
-Typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion; Escape closes the list.
+Typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with a modifier key held, except Shift+Tab, which moves focus back; Escape closes the list.
 
 ## Known deviation
 

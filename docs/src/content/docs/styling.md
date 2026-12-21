@@ -63,7 +63,7 @@ See the "Caret mention states" demo (`demo/src/examples/MentionSelection.tsx`) f
 
 ## Inline autocomplete styling
 
-When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key. While the caret is inside a mention stored as shown, such as a plain-text `@alice`, a hint would cover the rest of it, so the suggestions list opens there instead, with the list's keys.
+When `suggestionsDisplay="inline"` is set, the component renders a ghost-text hint next to the caret instead of a dropdown overlay. The user accepts the suggestion with Tab, Enter, or the right arrow key. With Shift, Ctrl, Alt or Cmd held, the right arrow key accepts nothing: it extends the selection or moves the caret as usual. While the caret is inside a mention stored as shown, such as a plain-text `@alice`, a hint would cover the rest of it, so the suggestions list opens there instead, with the list's keys.
 
 ```tsx
 <MentionsInput
