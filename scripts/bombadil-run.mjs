@@ -9,7 +9,7 @@
 //   pnpm test:bombadil --fuzz               a fuzzing campaign per fixture instead of one run
 //
 // Environment:
-//   BOMBADIL_TIME            time per fixture (default 2m); --smoke always takes 30 seconds
+//   BOMBADIL_TIME            time per fixture (default 2m, or 30s with --smoke)
 //   BOMBADIL_RUN_TIME        with --fuzz, time per run (default 30s)
 //   PBT_INCLUDE_KNOWN_BUGS=1 opens the page with &strict=1: properties check
 //                            known bugs too (see the spec)
@@ -64,9 +64,8 @@ const load = async (file) => {
   }
 }
 const { FIXTURES } = await load('demo/src/bombadil/fixtures.ts')
-const { campaignFailure, checkoutOf, readTrace, runFailure } = await load(
-  'scripts/bombadilTraces.ts'
-)
+const { SMOKE_EVIDENCE, campaignFailure, checkoutOf, readTrace, runFailure, smokeFailure } =
+  await load('scripts/bombadilTraces.ts')
 
 /** Playwright's Chrome (full or headless shell), else the system's. */
 const findChrome = () => {
@@ -222,13 +221,7 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
   const url = `${ORIGIN}/bombadil.html?fixture=${fixture.id}${strict ? '&strict=1' : ''}`
   const output = path.join(outputDirectory, `${fixture.id}.bin`)
   const time =
-    mode === 'control'
-      ? '20s'
-      : mode === 'smoke'
-        ? // Longer than the 20 seconds in which the spec must see its interactions: a run that
-          // ends before a deadline passes without them.
-          '30s'
-        : (process.env.BOMBADIL_TIME ?? '2m')
+    mode === 'control' ? '20s' : (process.env.BOMBADIL_TIME ?? (mode === 'smoke' ? '30s' : '2m'))
   const args = [
     'browser',
     ...(mode === 'fuzz'
@@ -264,15 +257,18 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
           .map((name) => path.join(outputDirectory, name))
       : [output].filter((file) => existsSync(file))
   const traces = files.map(readTraceFile)
+  const violated = [...new Set(traces.flatMap((trace) => trace.violated))].toSorted((left, right) =>
+    left.localeCompare(right)
+  )
   return {
     fixture,
     traces,
-    violated: [...new Set(traces.flatMap((trace) => trace.violated))].toSorted((left, right) =>
-      left.localeCompare(right)
-    ),
+    // What a smoke run has to violate is no finding.
+    violated: violated.filter((name) => mode !== 'smoke' || !SMOKE_EVIDENCE.has(name)),
     failure:
       (mode === 'fuzz' ? campaignFailure(result.stdout) : null) ??
-      runFailure(result.status, traces),
+      runFailure(result.status, traces) ??
+      (mode === 'smoke' ? smokeFailure(violated) : null),
   }
 }
 
@@ -357,7 +353,9 @@ const main = async () => {
     if (missing.length > 0 && !options.smoke) {
       console.log(`    expected but not seen this time: ${missing.join(', ')}`)
     }
-    for (const { file } of traces.filter((trace) => trace.violated.length > 0)) {
+    for (const { file } of traces.filter((trace) =>
+      trace.violated.some((name) => violated.includes(name))
+    )) {
       console.log(`    inspect:  pnpm exec bombadil browser inspect ${file}`)
     }
   }
