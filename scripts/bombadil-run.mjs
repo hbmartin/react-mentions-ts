@@ -14,6 +14,14 @@
 //                            known bugs too (see the spec)
 //   CHROME                   the Chrome to drive; by default Playwright's, else the system's
 //
+// Needs Linux (x64 or arm64) or Apple Silicon macOS: @antithesishq/bombadil ships binaries
+// for those only, not for Windows or Intel macOS. Also needs a Chromium (Playwright's, or
+// CHROME) and Node 22.18 or later, which runs the fixtures file as TypeScript.
+//
+// It reuses a server on port 3033 only when that server's harness page names this
+// checkout (demo/vite.config.ts adds the name); otherwise it starts Vite, and stops it
+// when done. Something else on the port is an error, never a page to test.
+//
 // Traces go to report/bombadil/<time>/, which is git-ignored. Local only: no CI
 // runs this.
 
@@ -29,6 +37,8 @@ const VITE = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
 const BOMBADIL = path.join(ROOT, 'node_modules', '@antithesishq', 'bombadil', 'bin', 'bombadil.js')
 const PORT = 3033
 const ORIGIN = `http://localhost:${PORT}`
+// The platforms @antithesishq/bombadil 0.9.0 ships a binary for (its bin/bombadil.js).
+const PLATFORMS = new Set(['linux-x64', 'linux-arm64', 'darwin-arm64'])
 
 const { values: options } = parseArgs({
   options: {
@@ -69,11 +79,9 @@ const findChrome = () => {
       revisionDirectory.replace('chromium-', 'chromium_headless_shell-')
     )
     for (const entry of existsSync(shellDirectory) ? readdirSync(shellDirectory) : []) {
-      for (const name of ['chrome-headless-shell', 'chrome-headless-shell.exe']) {
-        const candidate = path.join(shellDirectory, entry, name)
-        if (existsSync(candidate)) {
-          return { path: candidate, headlessShell: true }
-        }
+      const candidate = path.join(shellDirectory, entry, 'chrome-headless-shell')
+      if (existsSync(candidate)) {
+        return { path: candidate, headlessShell: true }
       }
     }
   } catch {
@@ -82,7 +90,6 @@ const findChrome = () => {
   const system = {
     darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     linux: '/usr/bin/google-chrome',
-    win32: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   }[process.platform]
   if (system && existsSync(system)) {
     return { path: system, headlessShell: false }
@@ -90,34 +97,86 @@ const findChrome = () => {
   throw new Error('No Chrome found: set CHROME, or run `pnpm exec playwright install chromium`.')
 }
 
-const serverResponds = async () => {
+/**
+ * What answers at the harness page's URL: nothing, this checkout's harness, another
+ * checkout's harness (its path), or something else. Something that holds the port without
+ * answering counts as nothing here: Vite then fails to bind it, and says so.
+ */
+const probeServer = async () => {
+  let html
   try {
-    const response = await fetch(`${ORIGIN}/bombadil.html`)
-    return response.ok
+    const response = await fetch(`${ORIGIN}/bombadil.html`, { signal: AbortSignal.timeout(5000) })
+    html = response.ok ? await response.text() : ''
   } catch {
-    return false
+    return { kind: 'none' }
   }
+  const checkout = /<meta name="bombadil-checkout" content="([^"]*)"/.exec(html)?.[1]
+  if (checkout === undefined) {
+    return { kind: 'foreign' }
+  }
+  const served = decodeURIComponent(checkout)
+  return served === ROOT ? { kind: 'ours' } : { kind: 'other', checkout: served }
 }
 
-/** Starts `pnpm demo` unless something already serves the harness page. */
+const refuseServer = (found) =>
+  new Error(
+    found.kind === 'other'
+      ? `${ORIGIN} serves the harness of another checkout, ${found.checkout}. ` +
+          `Stop that server, or run from there.`
+      : `Something other than this checkout's harness answers at ${ORIGIN}/bombadil.html. ` +
+          `Stop it to free port ${PORT}.`
+  )
+
+/** Starts Vite with the demo's config unless this checkout's harness is already served. */
 const startServer = async () => {
-  if (await serverResponds()) {
-    console.log(`Using the server already at ${ORIGIN}`)
+  const found = await probeServer()
+  if (found.kind === 'ours') {
+    console.log(`Using this checkout's harness server at ${ORIGIN}`)
     return () => {}
+  }
+  if (found.kind !== 'none') {
+    throw refuseServer(found)
   }
   const server = spawn(
     process.execPath,
     [VITE, '--config', 'demo/vite.config.ts', '--strictPort'],
-    { cwd: ROOT, stdio: 'ignore' }
+    { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
   )
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    if (await serverResponds()) {
+  // The last of Vite's output, for the error if it never serves the page.
+  let output = ''
+  const keep = (chunk) => {
+    output = (output + chunk).slice(-8192)
+  }
+  server.stdout.on('data', keep)
+  server.stderr.on('data', keep)
+  const exited = new Promise((resolve) => {
+    server.once('exit', (code, signal) => resolve(signal ?? `code ${code}`))
+    server.once('error', (error) => resolve(error.message))
+  })
+  let exit = null
+  void exited.then((reason) => {
+    exit = reason
+  })
+  const failed = (message) => {
+    server.kill()
+    const log = output.trim()
+    return new Error(log === '' ? message : `${message}. Vite said:\n${log}`)
+  }
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    if (exit !== null) {
+      throw failed(`Vite (demo/vite.config.ts) exited (${exit}) before serving ${ORIGIN}`)
+    }
+    const served = await probeServer()
+    if (served.kind === 'ours') {
       return () => server.kill()
     }
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    if (served.kind !== 'none') {
+      throw failed(refuseServer(served).message)
+    }
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))])
   }
-  server.kill()
-  throw new Error(`pnpm demo did not serve ${ORIGIN}/bombadil.html within 30 seconds`)
+  throw failed(`Vite (demo/vite.config.ts) did not serve ${ORIGIN}/bombadil.html within 30 seconds`)
 }
 
 const bombadil = (args, chrome) =>
@@ -130,22 +189,36 @@ const bombadil = (args, chrome) =>
     maxBuffer: 256 * 1024 * 1024,
   })
 
-/** The names of the properties a trace (or each trace of a campaign) violates. */
-const violatedProperties = (traces) => {
+/**
+ * The names of the properties a trace (or each trace of a campaign) violates, and why a
+ * trace could not be read, if one could not: a run is only as clean as its traces.
+ */
+const readTraces = (traces) => {
   const names = new Set()
   for (const trace of traces) {
-    const output = spawnSync(process.execPath, [BOMBADIL, 'trace', trace], {
+    const result = spawnSync(process.execPath, [BOMBADIL, 'trace', trace], {
       cwd: ROOT,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
-    }).stdout
-    for (const match of output.matchAll(/violated: (.+)$/gm)) {
+    })
+    if (result.error !== undefined || result.status !== 0) {
+      const reason = result.error?.message ?? `it exited with ${result.status ?? result.signal}`
+      const detail = (result.stderr ?? '').trim().split('\n')[0] ?? ''
+      return {
+        violated: [],
+        traceError: `cannot read ${path.relative(ROOT, trace)}: ${reason}${detail === '' ? '' : ` (${detail})`}`,
+      }
+    }
+    for (const match of result.stdout.matchAll(/violated: (.+)$/gm)) {
       for (const name of match[1].matchAll(/"([^"]+)"/g)) {
         names.add(name[1])
       }
     }
   }
-  return [...names].toSorted((left, right) => left.localeCompare(right))
+  return {
+    violated: [...names].toSorted((left, right) => left.localeCompare(right)),
+    traceError: null,
+  }
 }
 
 const runFixture = (fixture, spec, chrome, outputDirectory) => {
@@ -183,18 +256,53 @@ const runFixture = (fixture, spec, chrome, outputDirectory) => {
         .filter((name) => name.startsWith(`${fixture.id}-`) && name.endsWith('.bin'))
         .map((name) => path.join(outputDirectory, name))
     : [output].filter((trace) => existsSync(trace))
-  // Exit 2: a property was violated; 1: the run stalled or failed.
   return {
     fixture,
     status: result.status,
     // A page that cannot render offers nothing to do, and Bombadil stops there.
     noActions: errors.includes('no actions available'),
     traces,
-    violated: violatedProperties(traces),
+    ...readTraces(traces),
   }
 }
 
+/**
+ * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,
+ * 2 when one was violated, and 1 when the run itself failed. A violation is only reported
+ * through its trace, so a violation without a readable trace that names it is a failed run,
+ * never a clean one.
+ */
+const runFailure = ({ status, noActions, traces, violated, traceError }) => {
+  if (status === null) {
+    return 'Bombadil was stopped by a signal'
+  }
+  if (traceError !== null) {
+    return traceError
+  }
+  if (!options.fuzz && traces.length === 0) {
+    return 'Bombadil wrote no trace'
+  }
+  if (status === 2 && violated.length === 0) {
+    return 'Bombadil reported a violation, but no trace names one'
+  }
+  // A page that cannot render: Bombadil stops with the violations it saw.
+  if (status === 1 && !(noActions && violated.length > 0)) {
+    return 'Bombadil exited with 1, so the run itself failed (its errors are above)'
+  }
+  if (![0, 1, 2].includes(status)) {
+    return `Bombadil exited with ${status}`
+  }
+  return null
+}
+
 const main = async () => {
+  const platform = `${process.platform}-${process.arch}`
+  if (!PLATFORMS.has(platform)) {
+    throw new Error(
+      `Bombadil does not run on ${platform}: @antithesishq/bombadil ships binaries for ` +
+        'Linux x64, Linux arm64 and Apple Silicon macOS only.'
+    )
+  }
   const fixtures = await loadFixtures()
   const selected = options.smoke
     ? fixtures.filter(({ id }) => id === 'default')
@@ -230,20 +338,22 @@ const main = async () => {
 
   console.log('\nSummary')
   let unexpected = false
-  for (const { fixture, status, noActions, traces, violated } of results) {
+  for (const result of results) {
+    const { fixture, traces, violated } = result
     const expected = new Set(Object.values(fixture.expected).flat())
     const bugs = Object.keys(fixture.expected)
     const surprises = violated.filter((name) => !expected.has(name))
     const missing = [...expected].filter((name) => !violated.includes(name))
-    const failed = status === null || (status === 1 && !(noActions && violated.length > 0))
-    unexpected ||= failed || surprises.length > 0
-    const verdict = failed
-      ? 'RUN FAILED'
-      : surprises.length > 0
-        ? 'NEW VIOLATIONS'
-        : violated.length > 0
-          ? `known bugs only (${bugs.join(', ')})`
-          : 'clean'
+    const failure = runFailure(result)
+    unexpected ||= failure !== null || surprises.length > 0
+    const verdict =
+      failure !== null
+        ? `RUN FAILED: ${failure}`
+        : surprises.length > 0
+          ? 'NEW VIOLATIONS'
+          : violated.length > 0
+            ? `known bugs only (${bugs.join(', ')})`
+            : 'clean'
     console.log(`  ${fixture.id.padEnd(20)} ${verdict}`)
     if (violated.length > 0) {
       console.log(`    violated: ${violated.join(', ')}`)
@@ -258,4 +368,10 @@ const main = async () => {
   process.exitCode = unexpected ? 1 : 0
 }
 
-await main()
+try {
+  await main()
+} catch (error) {
+  // The runner's own errors explain themselves: no stack trace.
+  console.error(`\nbombadil-run: ${error.message}`)
+  process.exitCode = 1
+}
