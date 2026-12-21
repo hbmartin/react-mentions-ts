@@ -29,8 +29,7 @@ import { isFocused } from './utils/shadowRoot'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
-  ownerDocument: Document | undefined
-  root: Node | undefined
+  mounted: InputElement | null
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
   advanceSelection: (range: Proposal['selection'], target: InputElement) => void
@@ -220,43 +219,37 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       return true
     }
   )
-  const clipboard = useEventCallback(
-    (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
-      if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
-        return
-      }
-      const before = frame(action === 'copy')
-      if (!before) {
-        return
-      }
-      if (action !== 'paste' && !saveSelectionToClipboard(event, action === 'cut')) {
-        return
-      }
-      event.preventDefault()
-      if (action === 'copy') {
-        return
-      }
-      if (action === 'cut') {
-        commit(before, edit(before, { type: 'cut' }), event)
-        return
-      }
-      const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.config)
-      // Without text, as with an image, there is nothing to put in place of the selection.
-      if (text !== '') {
-        commit(before, edit(before, { type: 'paste', text }), event)
-      }
+  const handleClipboard = useEventCallback((event: ClipboardEvent): void => {
+    if (!event.clipboardData) {
+      return
     }
-  )
-  const handlePaste = useEventCallback((event: ClipboardEvent) => clipboard(event, 'paste'))
-  const handleCopy = useEventCallback((event: ClipboardEvent) => clipboard(event, 'copy'))
-  const handleCut = useEventCallback((event: ClipboardEvent) => clipboard(event, 'cut'))
+    const cut = event.type === 'cut'
+    const copying = event.type === 'copy'
+    const before = frame(copying)
+    if (!before || ((cut || copying) && !saveSelectionToClipboard(event, cut))) {
+      return
+    }
+    event.preventDefault()
+    if (copying) {
+      return
+    }
+    if (cut) {
+      commit(before, edit(before, { type: 'cut' }), event)
+      return
+    }
+    const text = readPastedMentionsMarkup(event.clipboardData, argsRef.current.config)
+    // Without text, as with an image, there is nothing to put in place of the selection.
+    if (text !== '') {
+      commit(before, edit(before, { type: 'paste', text }), event)
+    }
+  })
 
   // Capture the pre-mutation control, not React's last selection event.
   // A canceled beforeinput cannot carry a range across a target or value change.
   const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
   const capture = useEventCallback((event: Event) => {
     const input = argsRef.current.inputElementRef.current
-    if (input && event.target === input) {
+    if (input) {
       const before = frame()
       const snapshot = before && before.view.text === input.value ? { input, before, event } : null
       captured.current = snapshot
@@ -468,12 +461,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   useMentionsDocumentEvents({
-    ownerDocument: args.ownerDocument,
-    root: args.root,
+    input: args.mounted,
     onBeforeInput: capture,
-    onCopy: handleCopy,
-    onCut: handleCut,
-    onPaste: handlePaste,
+    onClipboard: handleClipboard,
     onSelectionChange: handleDocumentSelectionChange,
   })
 
@@ -481,10 +471,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     endInteraction,
     isComposingRef: composition.isComposingRef,
     insertText,
-    handlePaste,
+    handleClipboard,
     saveSelectionToClipboard,
-    handleCopy,
-    handleCut,
     handleChange,
     handleSelect,
     syncSelectionFromInput,

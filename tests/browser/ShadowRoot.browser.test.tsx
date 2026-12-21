@@ -1,5 +1,7 @@
 import { createRef } from 'react'
-import { createPortal } from 'react-dom'
+import type { ReactNode } from 'react'
+import { createPortal, flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { userEvent } from 'vitest/browser'
 import { Mention, MentionsInput, type MentionsInputHandle } from '../../src'
 import { renderBrowser } from './render'
@@ -7,9 +9,34 @@ import { renderBrowser } from './render'
 // Inside a shadow root, `document` sees the root's host as its active element, and as the
 // target of the events that reach it.
 type Mode = ShadowRootMode | 'none'
+type ParametersAfterFirst<T> = T extends (first: never, ...rest: infer Rest) => unknown
+  ? Rest
+  : never
 
 async function paint(count = 4) {
   for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
+}
+
+// Real clipboard events are composed: they leave the shadow root.
+function sendClipboard(
+  input: HTMLTextAreaElement,
+  type: 'copy' | 'cut' | 'paste',
+  content: Record<string, string> = {}
+) {
+  // The input can be in another window.
+  const view = input.ownerDocument.defaultView as typeof globalThis & Window
+  const event = new view.ClipboardEvent(type, {
+    clipboardData: new view.DataTransfer(),
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  })
+  // Firefox gives the event a data transfer of its own, so fill and read that one.
+  const data = event.clipboardData!
+  for (const [flavor, value] of Object.entries(content)) data.setData(flavor, value)
+  input.dispatchEvent(event)
+  const markup = data.getData('text/react-mentions')
+  return { handled: event.defaultPrevented, markup, text: data.getData('text/plain') }
 }
 
 async function setup(value: string, mode: Mode = 'open') {
@@ -44,25 +71,10 @@ async function setup(value: string, mode: Mode = 'open') {
     input.setSelectionRange(start, end)
     await paint()
   }
-  // Real clipboard events are composed: they leave the shadow root.
-  const clipboard = async (
-    type: 'copy' | 'cut' | 'paste',
-    content: Record<string, string> = {}
-  ) => {
-    const event = new ClipboardEvent(type, {
-      clipboardData: new DataTransfer(),
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-    })
-    // Firefox gives the event a data transfer of its own, so fill and read that one.
-    const data = event.clipboardData!
-    for (const [type, value] of Object.entries(content)) data.setData(type, value)
-    input.dispatchEvent(event)
-    const markup = data.getData('text/react-mentions')
-    const text = data.getData('text/plain')
+  const clipboard = async (...args: ParametersAfterFirst<typeof sendClipboard>) => {
+    const result = sendClipboard(input, ...args)
     await paint()
-    return { handled: event.defaultPrevented, markup, text }
+    return result
   }
   return { ref, input, queries, edits, select, clipboard }
 }
@@ -135,5 +147,125 @@ it.each(['none', 'open', 'closed'] as const)(
     input.dispatchEvent(new InputEvent('input', replacement))
     await paint()
     expect(edits).toEqual(['Axtail'])
+  }
+)
+
+/** Renders with a React root on the given node, which is where React then listens. */
+function renderOn(container: Element | Document | DocumentFragment, ui: ReactNode) {
+  const root = createRoot(container)
+  flushSync(() => root.render(ui))
+  onTestFinished(() => flushSync(() => root.unmount()))
+}
+
+const PLACES = {
+  'a light container': (host, editor) => {
+    renderOn(host, editor)
+    return host
+  },
+  'an open shadow root': (host, editor) => {
+    const root = host.attachShadow({ mode: 'open' })
+    renderOn(root, editor)
+    return root
+  },
+  'a closed shadow root': (host, editor) => {
+    const root = host.attachShadow({ mode: 'closed' })
+    renderOn(root, editor)
+    return root
+  },
+  'a portal into a shadow root': (host, editor) => {
+    const root = host.attachShadow({ mode: 'open' })
+    renderOn(document.createElement('div'), createPortal(editor, root))
+    return root
+  },
+  'a whole document': async (host, editor) => {
+    const frame = document.createElement('iframe')
+    host.append(frame)
+    // Firefox replaces the first document of a frame.
+    await paint()
+    const root = frame.contentDocument!
+    renderOn(
+      root,
+      <html lang="en">
+        <head />
+        <body>{editor}</body>
+      </html>
+    )
+    return root
+  },
+} satisfies Record<string, (host: Element, editor: ReactNode) => ParentNode | Promise<ParentNode>>
+
+describe('the app handles the clipboard itself', () => {
+  it.each(Object.keys(PLACES) as Array<keyof typeof PLACES>)('in %s', async (place) => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    onTestFinished(() => host.remove())
+    const handled: string[] = []
+    const edits: string[] = []
+    let intercept = true
+    const handle = (event: React.ClipboardEvent) => {
+      handled.push(event.type)
+      if (intercept) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const scope = await PLACES[place](
+      host,
+      <MentionsInput
+        defaultValue="abc"
+        onMentionsChange={(change) => edits.push(change.value)}
+        onCopy={handle}
+        onCut={handle}
+        onPaste={handle}
+      >
+        <Mention trigger="@" data={[]} />
+      </MentionsInput>
+    )
+    await paint()
+    const input = scope.querySelector('textarea')!
+    input.focus()
+    input.setSelectionRange(0, 3)
+    await paint()
+
+    expect(sendClipboard(input, 'copy').markup).toBe('')
+    expect(sendClipboard(input, 'cut').markup).toBe('')
+    sendClipboard(input, 'paste', { 'text/plain': 'x' })
+    await paint()
+    expect([handled, input.value, edits]).toEqual([['copy', 'cut', 'paste'], 'abc', []])
+
+    // A handler that only looks on leaves the event to MentionsInput.
+    intercept = false
+    sendClipboard(input, 'paste', { 'text/plain': 'x' })
+    await paint()
+    expect([input.value, edits]).toEqual(['x', ['x']])
+  })
+})
+
+it.each(['open', 'closed'] as const)(
+  'handles a paste right after its container moved into a shadow root (%s)',
+  async (mode) => {
+    const host = document.createElement('div')
+    const container = document.createElement('div')
+    document.body.append(host, container)
+    onTestFinished(() => host.remove())
+    const edits: string[] = []
+    renderOn(
+      container,
+      <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+        <Mention trigger="@" data={[]} />
+      </MentionsInput>
+    )
+    const input = container.querySelector('textarea')!
+    input.focus()
+    input.setSelectionRange(3, 3)
+    await paint()
+
+    // Nothing may render in between: that would bring listeners on the old root up to date.
+    host.attachShadow({ mode }).append(container)
+    input.focus()
+    input.setSelectionRange(3, 3)
+    expect(sendClipboard(input, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+    await paint()
+    expect(edits).toEqual(['abcx'])
   }
 )

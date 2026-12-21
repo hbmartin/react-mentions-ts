@@ -1,151 +1,95 @@
-import { act } from '@testing-library/react'
-import { createRoot } from 'react-dom/client'
+import { act, render } from '@testing-library/react'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
-interface DocumentEventsHarnessProps {
-  ownerDocument: Document | undefined
-  root: Node | undefined
-  onBeforeInput: (event: Event) => void
-  onCopy: (event: ClipboardEvent) => void
-  onCut: (event: ClipboardEvent) => void
-  onPaste: (event: ClipboardEvent) => void
-  onSelectionChange: () => void
+const TYPES = ['beforeinput', 'copy', 'cut', 'paste', 'selectionchange']
+
+const heard: string[] = []
+const hear = (event: Event) => {
+  heard.push(event.type)
+}
+const hearSelection = () => {
+  heard.push('selectionchange')
 }
 
-const DocumentEventsHarness = (props: DocumentEventsHarnessProps) => {
-  useMentionsDocumentEvents(props)
+const Harness = ({ input }: { input: HTMLElement | null }) => {
+  useMentionsDocumentEvents({
+    input,
+    onBeforeInput: hear,
+    onClipboard: hear,
+    onSelectionChange: hearSelection,
+  })
   return null
 }
 
+/** Sends one event of each type to the target, and says which of them the hook heard. */
+const fireAll = (target: Element): string[] => {
+  heard.length = 0
+  act(() => {
+    for (const type of TYPES) {
+      target.dispatchEvent(new Event(type, { bubbles: true, composed: true }))
+    }
+  })
+  return [...heard]
+}
+
+const setup = (mode: ShadowRootMode | 'none' = 'none') => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  onTestFinished(() => host.remove())
+  const input = document.createElement('textarea')
+  const root = mode === 'none' ? host : host.attachShadow({ mode })
+  root.append(input)
+  return { host, input, root }
+}
+
 describe('useMentionsDocumentEvents', () => {
-  it('subscribes on the input owner document and cleans up listeners', () => {
-    const input = document.createElement('textarea')
-    const onBeforeInput = vi.fn()
-    const onCopy = vi.fn()
-    const onCut = vi.fn()
-    const onPaste = vi.fn()
-    const onSelectionChange = vi.fn()
-    const addEventListenerSpy = vi.spyOn(input.ownerDocument, 'addEventListener')
-    const removeEventListenerSpy = vi.spyOn(input.ownerDocument, 'removeEventListener')
-    const container = document.createElement('div')
-    const root = createRoot(container)
+  it.each(['none', 'open', 'closed'] as const)(
+    'hears once of each event that starts in the input (shadow root: %s)',
+    (mode) => {
+      const { input, root } = setup(mode)
+      const other = document.createElement('textarea')
+      root.append(other)
+      const { unmount } = render(<Harness input={input} />)
 
-    act(() => {
-      root.render(
-        <DocumentEventsHarness
-          ownerDocument={input.ownerDocument}
-          root={input.ownerDocument}
-          onBeforeInput={onBeforeInput}
-          onCopy={onCopy}
-          onCut={onCut}
-          onPaste={onPaste}
-          onSelectionChange={onSelectionChange}
-        />
-      )
-    })
+      expect(fireAll(input)).toEqual(TYPES)
+      // A selection has no input of its own: the caller reads which one has focus.
+      expect(fireAll(other)).toEqual(['selectionchange'])
 
-    expect(addEventListenerSpy).toHaveBeenCalledWith('beforeinput', onBeforeInput, true)
-    expect(addEventListenerSpy).toHaveBeenCalledWith('copy', onCopy)
-    expect(addEventListenerSpy).toHaveBeenCalledWith('cut', onCut)
-    expect(addEventListenerSpy).toHaveBeenCalledWith('paste', onPaste)
-    expect(addEventListenerSpy).toHaveBeenCalledWith('selectionchange', onSelectionChange)
+      unmount()
+      expect(fireAll(input)).toEqual([])
+    }
+  )
 
-    act(() => {
-      root.unmount()
-    })
+  it.each(['open', 'closed'] as const)('still hears of an input that moved (%s root)', (mode) => {
+    const { input } = setup()
+    const { root } = setup(mode)
+    render(<Harness input={input} />)
+    root.append(input)
 
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('beforeinput', onBeforeInput, true)
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('copy', onCopy)
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('cut', onCut)
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('paste', onPaste)
-    expect(removeEventListenerSpy).toHaveBeenCalledWith('selectionchange', onSelectionChange)
-
-    addEventListenerSpy.mockRestore()
-    removeEventListenerSpy.mockRestore()
+    expect(fireAll(input)).toEqual(TYPES)
   })
 
-  it('hears of a shadow root from the root, and of selections from both', () => {
-    const host = document.createElement('div')
-    const shadow = host.attachShadow({ mode: 'open' })
-    const input = document.createElement('textarea')
-    shadow.append(input)
-    document.body.append(host)
-    const heard: string[] = []
-    const hear = (event?: Event) => heard.push(event?.type ?? 'selectionchange')
-    const root = createRoot(document.createElement('div'))
-    act(() => {
-      root.render(
-        <DocumentEventsHarness
-          ownerDocument={document}
-          root={input.getRootNode()}
-          onBeforeInput={hear}
-          onCopy={hear}
-          onCut={hear}
-          onPaste={hear}
-          onSelectionChange={() => hear()}
-        />
-      )
-    })
-    const fire = () => {
-      for (const type of ['beforeinput', 'copy', 'cut', 'paste', 'selectionchange']) {
-        input.dispatchEvent(new Event(type, { bubbles: true }))
-      }
-      document.dispatchEvent(new Event('selectionchange'))
+  it('leaves alone a clipboard event that a handler stopped, also one on the document', () => {
+    const { host, input } = setup()
+    const stop = (event: Event) => event.stopPropagation()
+    // As React's listeners, these are there before the input mounts.
+    for (const target of [host, document]) {
+      const controller = new AbortController()
+      target.addEventListener('paste', stop, { signal: controller.signal })
+      const { unmount } = render(<Harness input={input} />)
+
+      expect(fireAll(input)).toEqual(TYPES.filter((type) => type !== 'paste'))
+      unmount()
+      controller.abort()
     }
-
-    fire()
-    expect(heard).toEqual([
-      'beforeinput',
-      'copy',
-      'cut',
-      'paste',
-      'selectionchange',
-      'selectionchange',
-    ])
-
-    act(() => root.unmount())
-    heard.length = 0
-    fire()
-    expect(heard).toEqual([])
-    host.remove()
   })
 
-  it('skips subscription until the input is mounted', () => {
-    const originalDocument = globalThis.document
-    const container = originalDocument.createElement('div')
-    const root = createRoot(container)
-    const onBeforeInput = vi.fn()
-    const onCopy = vi.fn()
-    const onCut = vi.fn()
-    const onPaste = vi.fn()
-    const onSelectionChange = vi.fn()
+  it('hears nothing until the input is mounted', () => {
+    const { input } = setup()
+    const { rerender } = render(<Harness input={null} />)
+    expect(fireAll(input)).toEqual([])
 
-    vi.stubGlobal('document', undefined)
-
-    try {
-      act(() => {
-        root.render(
-          <DocumentEventsHarness
-            ownerDocument={undefined}
-            root={undefined}
-            onBeforeInput={onBeforeInput}
-            onCopy={onCopy}
-            onCut={onCut}
-            onPaste={onPaste}
-            onSelectionChange={onSelectionChange}
-          />
-        )
-      })
-    } finally {
-      act(() => {
-        root.unmount()
-      })
-      vi.stubGlobal('document', originalDocument)
-    }
-
-    expect(onCopy).not.toHaveBeenCalled()
-    expect(onCut).not.toHaveBeenCalled()
-    expect(onPaste).not.toHaveBeenCalled()
-    expect(onSelectionChange).not.toHaveBeenCalled()
+    rerender(<Harness input={input} />)
+    expect(fireAll(input)).toEqual(TYPES)
   })
 })

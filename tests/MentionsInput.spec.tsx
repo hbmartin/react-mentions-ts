@@ -112,6 +112,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
     const config = preparedChildren.config
     const mentionChildren = preparedChildren.mentionChildren
     const inputElementRef = React.useRef<InputElement | null>(null)
+    const [mounted, setMounted] = React.useState<InputElement | null>(null)
     const owner = useOwnerBinding(currentSnapshot, false, inputElementRef, state, setState)
     const composition = useMentionsComposition({ stateRef, inputElementRef })
     const suggestionsQuery = useSuggestionsQuery({
@@ -138,8 +139,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       suggestionsLayoutKey: suggestionsQuery.layoutKey,
     })
     const editing = useMentionsEditing({
-      ownerDocument: document,
-      root: document,
+      mounted,
       composition,
       propose: owner.propose,
       advanceSelection: owner.advanceSelection,
@@ -187,9 +187,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           addMention: editing.addMention,
           canApplyInlineSuggestion,
           handleKeyDown,
-          handlePaste: editing.handlePaste,
-          handleCopy: editing.handleCopy,
-          handleCut: editing.handleCut,
+          handleClipboard: editing.handleClipboard,
           saveSelectionToClipboard: editing.saveSelectionToClipboard,
           syncSelectionFromInput: editing.syncSelectionFromInput,
           handleChange: editing.handleChange,
@@ -262,6 +260,15 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       return handle
     })
 
+    const { setInputRef } = caretLayout
+    const mountInput = React.useCallback(
+      (element: HTMLTextAreaElement | null) => {
+        setInputRef(element)
+        setMounted(element)
+      },
+      [setInputRef]
+    )
+
     return (
       <div ref={caretLayout.setContainerElement}>
         <div data-slot="highlighter" ref={caretLayout.setHighlighterElement} />
@@ -272,7 +279,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
           aria-activedescendant={
             hasOption ? `test-option-${suggestionsQuery.focusIndex}` : undefined
           }
-          ref={caretLayout.setInputRef}
+          ref={mountInput}
           role="combobox"
           value={currentSnapshot.plainText}
           onBlur={editing.handleBlur}
@@ -6810,7 +6817,7 @@ describe('MentionsInput', () => {
       unmount()
     })
 
-    it('ignores clipboard handlers when targets or clipboard data are unavailable', () => {
+    it('ignores clipboard events without an input or clipboard data', () => {
       const onMentionsChange = vi.fn()
       const ref = React.createRef<MentionsInputHandle>()
       const { unmount } = render(
@@ -6820,35 +6827,13 @@ describe('MentionsInput', () => {
       )
 
       const instance = ref.current as unknown as any
-      const textarea = screen.getByRole<InputElement>('combobox')
-      const foreignTarget = document.createElement('div')
       const preventDefault = vi.fn()
       const setData = vi.fn()
 
       act(() => {
-        instance.handlePaste({
-          target: foreignTarget,
-          clipboardData: { getData: vi.fn() },
-          preventDefault,
-        })
-        instance.handleCopy({
-          target: foreignTarget,
-          clipboardData: { setData },
-          preventDefault,
-        })
-        instance.handleCut({
-          target: foreignTarget,
-          clipboardData: { setData },
-          preventDefault,
-        })
-        instance.handlePaste({
-          target: textarea,
-          preventDefault,
-        })
-        instance.handleCopy({
-          target: textarea,
-          preventDefault,
-        })
+        for (const type of ['copy', 'cut', 'paste']) {
+          instance.handleClipboard({ type, preventDefault })
+        }
         instance.saveSelectionToClipboard({
           clipboardData: undefined,
         })
@@ -6856,6 +6841,13 @@ describe('MentionsInput', () => {
         instance.saveSelectionToClipboard({
           clipboardData: { setData },
         })
+        for (const type of ['copy', 'cut', 'paste']) {
+          instance.handleClipboard({
+            type,
+            clipboardData: { getData: () => 'text', setData },
+            preventDefault,
+          })
+        }
       })
 
       expect(preventDefault).not.toHaveBeenCalled()
