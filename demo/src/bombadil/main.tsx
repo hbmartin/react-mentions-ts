@@ -10,7 +10,7 @@ import { StateProbe, recordInputEvents, toProbeChange } from './StateProbe'
 import type { ProbeState } from './StateProbe'
 
 // The Bombadil harness page: one MentionsInput fixture, picked by ?fixture=.
-// Served by `pnpm demo` at /bombadil.html. Runs in development mode under
+// Served by Vite (`pnpm demo`) at /bombadil.html. Runs in development mode under
 // StrictMode, so React's warnings reach the console, which the spec watches.
 
 const displaysOf = (data: Fixture['mentions'][number]['data']): string[] => {
@@ -47,6 +47,8 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
     [fixture]
   )
   const probe: ProbeState = {
+    fixture: fixture.id,
+    inline: fixture.suggestionsDisplay === 'inline',
     change,
     triggers: fixture.mentions.map((setup) => ({
       trigger: setup.trigger,
@@ -54,6 +56,7 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
       ignoreAccents: setup.regexOptions?.ignoreAccents ?? false,
       appendSpaceOnAdd: setup.appendSpaceOnAdd ?? false,
       showsDisplay: setup.markup?.includes('__display__') ?? true,
+      staticData: typeof DATA[setup.data] !== 'function',
       displays: displaysOf(setup.data),
     })),
   }

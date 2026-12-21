@@ -8,7 +8,7 @@ import {
   waitOnce,
 } from '@antithesishq/bombadil/browser/defaults/actions'
 
-import { KEY, findInput, isPress, readProbe } from './page.ts'
+import { KEY, findInput, isPress, readEvents, readProbe } from './page.ts'
 import type { ProbeState } from './page.ts'
 
 // Black-box exploration of the harness page (demo/bombadil.html, one fixture
@@ -51,6 +51,10 @@ const view = extract((state) => {
     fixture: params.get('fixture') ?? 'default',
     // Opened with &strict=1: a known bug's gate, when there is one, is off.
     strict: params.get('strict') === '1',
+    inline: probe.inline,
+    // Escape closed the list at this text and caret (StateProbe's `recordInputEvents`).
+    dismissed:
+      readEvents(document).dismissedAt === JSON.stringify([input.value, input.selectionStart]),
     value: input.value,
     start: input.selectionStart ?? 0,
     end: input.selectionEnd ?? 0,
@@ -59,6 +63,9 @@ const view = extract((state) => {
     expanded: id('aria-expanded'),
     // The overlay, not the input, says when a query is loading.
     busy: overlay?.getAttribute('aria-busy') === 'true',
+    // The async fixture's latest request, and the latest it answered (fixtures.ts).
+    request: document.documentElement.dataset.requests ?? null,
+    answered: document.documentElement.dataset.answered ?? null,
     overlayOpen: overlay !== null,
     // The ghost text inline mode shows at the caret.
     inlineHint: document.querySelector('[data-slot="inline-suggestion"]')?.textContent ?? null,
@@ -184,6 +191,25 @@ const typedQuery = (current: View): { trigger: Trigger; query: string } | null =
 }
 
 // ---------------------------------------------------------------------------
+// The harness
+
+const harness = extract((state) => ({
+  wanted: new URLSearchParams(state.window.location.search).get('fixture') ?? 'default',
+  mounted: readProbe(state.document)?.fixture ?? null,
+  input: findInput(state.document) !== null,
+}))
+
+/**
+ * The page is the fixture the runner asked for, with its input and probe. Every other
+ * property passes on a page without them, so without this one a page that failed to mount,
+ * or some other page, would pass as clean.
+ */
+export const fixtureMounts = always(() => {
+  const { wanted, mounted, input } = harness.current
+  return mounted === wanted && input
+})
+
+// ---------------------------------------------------------------------------
 // What the input shows
 
 /** README: the highlighter mirrors the input's text to draw mentions under it. */
@@ -264,6 +290,19 @@ export const idsAreUnique = always(() => {
 // Suggestions
 
 /**
+ * README: array data is filtered by the query (maxSuggestions is unlimited by default), so
+ * an open list that has settled holds every match, in data order.
+ */
+const matchesOf = ({ trigger, query }: { trigger: Trigger; query: string }): string[] => {
+  const needle = fold(query, trigger.ignoreAccents)
+  return trigger.displays.filter((display) => fold(display, trigger.ignoreAccents).includes(needle))
+}
+
+const listsExactly = (current: View, expected: ReadonlyArray<string>): boolean =>
+  current.options.length === expected.length &&
+  current.options.every((option, index) => option.text === expected[index])
+
+/**
  * README, Mention `data`: an array is filtered by the query, case-insensitively
  * (and ignoring accents when the trigger does). The async fixture's server
  * filters the same way.
@@ -281,19 +320,85 @@ export const optionsMatchQuery = always(() => {
   if (typed === null) {
     return current.options.length === 0
   }
-  // README: array data is filtered by the query (maxSuggestions is unlimited by
-  // default), so an open list that has settled holds every match, in data order.
-  const query = fold(typed.query, typed.trigger.ignoreAccents)
-  const expected = typed.trigger.displays.filter((display) =>
-    fold(display, typed.trigger.ignoreAccents).includes(query)
-  )
-  return (
-    current.options.length === expected.length &&
-    current.options.every((option, index) => option.text === expected[index])
-  )
+  return listsExactly(current, matchesOf(typed))
 })
 
-/** The highlighted part of each option is the text the query matched. */
+/** Whether the collapsed caret sits strictly inside a mention, where no query starts. */
+const insideMention = (current: View): boolean =>
+  (current.change?.mentions ?? []).some(
+    (mention) =>
+      mention.plainTextIndex < current.start &&
+      current.start < mention.plainTextIndex + mention.display.length
+  )
+
+/**
+ * A query that should list suggestions: the focused input's collapsed caret ends a trigger
+ * and query (outside any mention), some suggestion matches, and Escape has not dismissed it.
+ * `key` tells one such query from the next.
+ */
+const eligibleQuery = (current: View | null) => {
+  if (current === null || !current.focused || current.start !== current.end) {
+    return null
+  }
+  const typed = typedQuery(current)
+  if (typed === null || current.dismissed || insideMention(current)) {
+    return null
+  }
+  const expected = matchesOf(typed)
+  return expected.length === 0
+    ? null
+    : {
+        ...typed,
+        expected,
+        key: JSON.stringify([current.value, current.start, typed.trigger.trigger, typed.query]),
+      }
+}
+
+/**
+ * README: typing a trigger and a query lists the matching suggestions, and inline mode
+ * shows the first as a hint at the caret. A query gets one step to settle (array data is
+ * filtered on a microtask, a provider's answer shows loading first). From then on, until
+ * the query changes or Escape dismisses it, the list holds exactly the matches, or the hint
+ * shows. Every other property passes when no list shows at all, so this is the one that
+ * notices suggestions going missing.
+ */
+export const eligibleQueryListsMatches = always(
+  now(() => {
+    const before = eligibleQuery(view.current)
+    if (before === null) {
+      return true
+    }
+    return next(() => {
+      const current = view.current
+      const after = eligibleQuery(current)
+      if (current === null || after === null || after.key !== before.key) {
+        return true
+      }
+      if (current.busy) {
+        return true
+      }
+      if (current.inline) {
+        // A hint shows what the name adds to the query, so a query that is a whole name
+        // (with no space to append) shows none. Hints for a provider are not checked: their
+        // loading state has no busy flag to wait on.
+        const whole = after.expected.some(
+          (display) =>
+            !after.trigger.appendSpaceOnAdd &&
+            fold(display, after.trigger.ignoreAccents) ===
+              fold(after.query, after.trigger.ignoreAccents)
+        )
+        return current.inlineHint !== null || whole || !after.trigger.staticData
+      }
+      return current.overlayOpen && listsExactly(current, after.expected)
+    })
+  })
+)
+
+/**
+ * The highlighted part of each option is the text the query matched. MentionsInput
+ * highlights array data itself, so there every option for a nonempty query has a highlight
+ * (6.0.0: PBT-012). A provider's options carry the highlights it returns, if any.
+ */
 export const highlightIsTheMatch = always(() => {
   const current = view.current
   if (current === null || current.busy || current.options.length === 0) {
@@ -304,16 +409,33 @@ export const highlightIsTheMatch = always(() => {
     return true
   }
   const query = fold(typed.query, typed.trigger.ignoreAccents)
-  return current.options.every((option) =>
-    option.highlighted.every((part) => fold(part, typed.trigger.ignoreAccents) === query)
+  return current.options.every(
+    (option) =>
+      (option.highlighted.length > 0 || !typed.trigger.staticData) &&
+      option.highlighted.every((part) => fold(part, typed.trigger.ignoreAccents) === query)
   )
 })
 
-/** README, async data: a loading state ends once the request settles. */
+/**
+ * README, async data: a loading state ends once the request settles. A new query replaces
+ * the request (the old one is aborted), so each deadline belongs to one request: typing on
+ * while a slow provider answers is not a loading state that never ends. Once the provider
+ * has answered the latest request, the list shows the answer by the next state. That is the
+ * case Bombadil sees most: it changes the query every few dozen milliseconds, which seldom
+ * leaves one request out for the whole deadline.
+ */
 export const loadingSettles = always(
-  now(() => view.current?.busy === true).implies(
-    eventually(() => view.current?.busy !== true).within(3, 'seconds')
-  )
+  now(() => {
+    const current = view.current
+    if (current?.busy !== true) {
+      return true
+    }
+    const { request } = current
+    const settled = () => view.current?.busy !== true || view.current.request !== request
+    return request !== null && current.answered === request
+      ? next(settled)
+      : eventually(settled).within(3, 'seconds')
+  })
 )
 
 const optionsShown = (current: View | null): current is View =>

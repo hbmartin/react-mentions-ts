@@ -38,7 +38,12 @@ export const isPress = (action: Action | null, code: number, shift = false): boo
   (action.PressKey.shift ?? false) === shift
 
 /** What demo/src/bombadil/StateProbe.tsx `recordInputEvents` saw. */
-export const readEvents = (document: Document): { lastKey: string | null } => {
+export const readEvents = (
+  document: Document
+): { lastKey: string | null; dismissedAt: string | null } => {
   const output = document.querySelector<HTMLElement>('[data-probe="events"]')
-  return { lastKey: output?.dataset.lastKey ?? null }
+  return {
+    lastKey: output?.dataset.lastKey ?? null,
+    dismissedAt: output?.dataset.dismissedAt ?? null,
+  }
 }
