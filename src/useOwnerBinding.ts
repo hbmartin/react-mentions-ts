@@ -35,19 +35,18 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
       (pending.current?.change === change || committed.current?.view === change.view)
   })
   // A command that changes no text still moves the caret of the batch awaiting the
-  // owner, so the next command reads it and the echo restores it. No proposal is
-  // made. The check reports whether a later edit was made since.
+  // owner, so the next command reads it and the echo restores it. No proposal is made.
+  // The caller checks that the command was computed from that batch's last view.
   const advanceSelection = useEventCallback(
-    (range: Proposal['selection'], target: InputElement) => {
-      const last = pending.current
-      if (last?.target === target && last.base === frame.view) {
+    (range: Proposal['selection'], target: InputElement): void => {
+      const change = nextCommand(target)
+      if (change) {
         pending.current = {
-          ...last,
-          change: { ...last.change, selection: range, restoreSelection: true },
+          base: frame.view,
+          change: { ...change, selection: range, restoreSelection: true },
+          target,
         }
       }
-      const current = pending.current
-      return () => pending.current === current
     }
   )
   useLayoutEffect(() => {

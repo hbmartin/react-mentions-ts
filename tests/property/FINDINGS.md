@@ -277,7 +277,7 @@ README.md:366 says "the user sees plain text (`Hey @Walter White, are you there?
 - **Cause.** `apply()` in `src/engine/edits.ts` returns `unchanged` when the new value equals the old one. The paste handler has already called `preventDefault()`, and `commit` in `src/useMentionsEditing.ts` does not move the selection for `unchanged`.
 - **6.0.0.** `applyInsertTextToMentionsValue` always set a collapsed selection after the inserted text, so this is a regression. Minor: the value is right, only the caret is.
 - **Pins.** "pasting "@" over a selected "@"" and "insertText("@") over a selected "@"" (L2). L2 and L3 relax only a non-collapsed selection whose result equals the current value (`sameTextKeepsSelection` in `harness.tsx`).
-- **Fix (after 7.0.0).** `apply()` returns `unchanged` with the caret after the inserted text when that differs from the selection, and `commit` puts it there and reads the queries as for any other paste, with no `onMentionsChange`. The pins replay as ordinary tests, and L1, L2 and L3 check the caret after every same-text paste or `insertText` again.
+- **Fix (after 7.0.0).** `apply()` returns `unchanged` with the caret after the inserted text when that differs from the selection, and `commit` puts it there and reads the queries as for any other paste, with no `onMentionsChange`. It does neither when an `onPaste` handler has made an edit of its own, whose caret stands, and it leaves the list closed when the input has lost focus. The pins replay as ordinary tests, and L1, L2 and L3 check the caret after every same-text paste or `insertText` again.
 
 ### PBT-026 A hidden line break outlives the text
 

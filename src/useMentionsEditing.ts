@@ -29,7 +29,7 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   ownerDocument: Document | undefined
   composition: ReturnType<typeof useMentionsComposition<Extra>>
   propose: (change: Proposal, target: InputElement) => () => boolean
-  advanceSelection: (range: Proposal['selection'], target: InputElement) => () => boolean
+  advanceSelection: (range: Proposal['selection'], target: InputElement) => void
   nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
@@ -156,19 +156,31 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         const input = inputElementRef.current
         if (result.selection && input) {
           // The value stays, so no proposal reaches the owner: place the caret here,
-          // and read the queries as any other paste or insertText does. Like a
-          // change, only insertText takes focus, and only once the caret is placed,
-          // so an onFocus handler's command reads it.
+          // and read the queries as any other paste or insertText does. A paste reads
+          // the committed text, so an edit its onPaste handler made keeps its caret.
           const { start, end } = result.selection
+          if (frame(true, true)?.view !== before.view) {
+            return false
+          }
           release()
           dismissedRef.current = null
-          const isCurrent = argsRef.current.advanceSelection(result.selection, input)
+          argsRef.current.advanceSelection(result.selection, input)
           input.setSelectionRange(start, end)
-          setState({ selectionStart: start, selectionEnd: end })
+          // Like a change, only insertText takes focus, and only once the caret is
+          // placed, so an onFocus handler's command reads it.
           if (result.cause?.type === 'insert-text') {
             input.focus()
           }
-          if (isCurrent()) {
+          // A field that lost focus, as an onPaste handler can make it, stays closed.
+          // An onFocus handler's edit or caret, rendered already or not, stands.
+          const next = frame(true, true)
+          if (
+            input.ownerDocument.activeElement === input &&
+            next?.view === before.view &&
+            next.selection.start === start &&
+            next.selection.end === end
+          ) {
+            setState({ selectionStart: start, selectionEnd: end })
             updateMentionsQueries(before.view, end, 'edit')
           }
           return true
