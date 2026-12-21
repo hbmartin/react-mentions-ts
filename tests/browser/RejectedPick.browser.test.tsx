@@ -1,4 +1,5 @@
 import { createRef } from 'react'
+import { flushSync } from 'react-dom'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -47,12 +48,17 @@ const fixtures = {
 }
 
 /** Runs `body` with every error sent to reportError kept in `errors`, and out of the runner. */
-async function collectingErrors<T>(errors: string[], body: () => Promise<T>): Promise<T> {
+async function collectingErrors<T>(
+  errors: string[],
+  body: () => Promise<T>,
+  handle?: () => void
+): Promise<T> {
   // reportError dispatches an ErrorEvent at window: keep it from the test runner's handler.
   const onError = (event: ErrorEvent) => {
     errors.push(String(event.error))
     event.preventDefault()
     event.stopImmediatePropagation()
+    handle?.()
   }
   window.addEventListener('error', onError, true)
   try {
@@ -216,6 +222,63 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
       await userEvent.keyboard('{Tab}')
       await paint()
       expect(document.activeElement?.textContent).toBe('Next')
+    })
+    expect(errors).toHaveLength(1)
+  })
+
+  it.each(['Enter', 'Tab'])(
+    'keeps the query that an error handler opens when it rejects the %s',
+    async (key) => {
+      const ref = createRef<MentionsInputHandle>()
+      const errors: string[] = []
+      const body = async () => {
+        await renderBrowser(
+          <MentionsInput ref={ref} defaultValue="@a" suggestionsDisplay={display}>
+            <Mention
+              trigger="@"
+              data={async (query: string) => [
+                query === 'ab' ? { id: 'abi', display: 'Abigail' } : { id: 'ada', display: 'A]da' },
+              ]}
+            />
+          </MentionsInput>
+        )
+        const input = document.querySelector<HTMLTextAreaElement>('textarea')!
+        input.focus()
+        input.setSelectionRange(2, 2)
+        input.ownerDocument.dispatchEvent(new Event('selectionchange'))
+        await expect.poll(suggestion).not.toBeNull()
+        await userEvent.keyboard(`{${key}}`)
+        await paint()
+        expect([input.value, document.activeElement]).toEqual(['@ab', input])
+        await expect.poll(() => suggestion()?.textContent).toMatch(/igail$/)
+      }
+      await collectingErrors(errors, body, () => flushSync(() => ref.current?.insertText('b')))
+      expect(errors).toHaveLength(1)
+    }
+  )
+
+  it('keeps the list closed when the key of a rejected pick goes on', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const errors: string[] = []
+    await collectingErrors(errors, async () => {
+      await renderBrowser(
+        <MentionsInput
+          ref={ref}
+          defaultValue=""
+          suggestionsDisplay={display}
+          rejectedPickKey="native"
+          // The app uses the Enter itself, so the text and the caret stay.
+          onKeyDown={(event) => event.preventDefault()}
+        >
+          <Mention trigger="@" data={[{ id: 'ada', display: 'A]da' }]} />
+        </MentionsInput>
+      )
+      // React still owes a select event for the caret this leaves. The Enter delivers it.
+      ref.current?.insertText('@a')
+      await expect.poll(suggestion).not.toBeNull()
+      await userEvent.keyboard('{Enter}')
+      await paint()
+      expect(suggestion()).toBeNull()
     })
     expect(errors).toHaveLength(1)
   })

@@ -5,6 +5,7 @@ import { selection } from './engine/edits'
 import { reconcile, type BoundFrame, type Pending, type Proposal } from './engine/adapter'
 import type { InputElement, MentionsInputState } from './types'
 import type { SetMentionsInputState } from './MentionsInputState'
+import { isFocused } from './utils/shadowRoot'
 import { useEventCallback } from './utils/useEventCallback'
 
 export function useOwnerBinding<Extra extends Record<string, unknown>>(
@@ -59,7 +60,7 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
     if (!input || type === 'reuse') {
       return
     }
-    const focused = input.ownerDocument.activeElement === input
+    const focused = isFocused(input)
     if (
       type === 'echo' &&
       observed?.target === input &&

@@ -216,22 +216,32 @@ describe('PBT-025 the caret of a paste or insertText of the selected text', () =
     expect(document.querySelector('[data-slot="suggestions"]')).toBeNull()
   })
 
-  it('leaves focus where onPaste moved it when the paste changes the text', async () => {
-    const next = createRef<HTMLInputElement>()
-    await renderBrowser(
-      <>
-        <MentionsInput defaultValue="abcde" onPaste={() => next.current?.focus()}>
-          <Mention data={people} />
-        </MentionsInput>
-        <input ref={next} aria-label="next" />
-      </>
-    )
-    const input = await select(1, 3)
-    paste(input, 'Y')
-    await paint()
-    expect(document.activeElement).toBe(next.current)
-    expect(input.value).toBe('aYde')
-  })
+  it.each<[string, string, (input: HTMLTextAreaElement) => unknown]>([
+    ['a paste', 'onPaste', (input) => paste(input, 'c')],
+    ['a paste', 'onMentionsChange', (input) => paste(input, 'c')],
+    ['typing', 'onMentionsChange', () => userEvent.keyboard('c')],
+  ])(
+    'leaves focus, and the suggestions closed, when %s changes the text and %s moves focus',
+    async (_, handler, change) => {
+      const next = createRef<HTMLInputElement>()
+      const queries: string[] = []
+      await renderBrowser(
+        <>
+          <MentionsInput defaultValue="@ab" {...{ [handler]: () => next.current?.focus() }}>
+            <Mention data={recorder(queries)} />
+          </MentionsInput>
+          <input ref={next} aria-label="next" />
+        </>
+      )
+      const input = await select(2, 3)
+      queries.length = 0
+      await change(input as HTMLTextAreaElement)
+      await paint()
+      expect(document.activeElement).toBe(next.current)
+      expect([input.value, queries]).toEqual(['@ac', []])
+      expect(document.querySelector('[data-slot="suggestions"]')).toBeNull()
+    }
+  )
 
   it('keeps the caret of a command that onPaste issues', async () => {
     const ref = createRef<MentionsInputHandle>()
