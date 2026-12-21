@@ -17,11 +17,12 @@ async function paint(count = 4) {
   for (let frame = 0; frame < count; frame++) await new Promise(requestAnimationFrame)
 }
 
-// Real clipboard events are composed: they leave the shadow root.
+// Real clipboard events are composed: they leave the shadow root. A synthetic one need not.
 function sendClipboard(
   input: HTMLTextAreaElement,
   type: 'copy' | 'cut' | 'paste',
-  content: Record<string, string> = {}
+  content: Record<string, string> = {},
+  composed = true
 ) {
   // The input can be in another window.
   const view = input.ownerDocument.defaultView as typeof globalThis & Window
@@ -29,7 +30,7 @@ function sendClipboard(
     clipboardData: new view.DataTransfer(),
     bubbles: true,
     cancelable: true,
-    composed: true,
+    composed,
   })
   // Firefox gives the event a data transfer of its own, so fill and read that one.
   const data = event.clipboardData!
@@ -47,12 +48,16 @@ async function setup(value: string, mode: Mode = 'open') {
   const ref = createRef<MentionsInputHandle>()
   const queries: string[] = []
   const edits: string[] = []
+  const targets: Array<EventTarget | null> = []
   await renderBrowser(
     createPortal(
       <MentionsInput
         ref={ref}
         defaultValue={value}
-        onMentionsChange={(change) => edits.push(change.value)}
+        onMentionsChange={(change) => {
+          edits.push(change.value)
+          targets.push(change.nativeEvent?.target ?? null)
+        }}
       >
         <Mention
           trigger="@"
@@ -76,7 +81,7 @@ async function setup(value: string, mode: Mode = 'open') {
     await paint()
     return result
   }
-  return { ref, input, queries, edits, select, clipboard }
+  return { host, ref, input, queries, edits, targets, select, clipboard }
 }
 
 describe('MentionsInput in a shadow root', () => {
@@ -116,6 +121,56 @@ describe('MentionsInput in a shadow root', () => {
     expect(edits).toEqual(['@[Ada](7)!@[Ada](7)', '!@[Ada](7)'])
   })
 
+  describe.each(['open', 'closed'] as const)('(%s)', (mode) => {
+    it.each([true, false])(
+      'edits on a cut and a paste, which name the input as their target (composed: %s)',
+      async (composed) => {
+        const { input, edits, targets, select, clipboard } = await setup('abc', mode)
+        await select(0, 1)
+        await clipboard('cut', {}, composed)
+        await select(2)
+        await clipboard('paste', { 'text/plain': 'x' }, composed)
+        expect([edits, targets]).toEqual([
+          ['bc', 'bcx'],
+          [input, input],
+        ])
+      }
+    )
+
+    it('runs a handler outside the root afterwards, which cannot stop the paste', async () => {
+      const { host, input, edits, select, clipboard } = await setup('abc', mode)
+      const seen: boolean[] = []
+      host.addEventListener('paste', (event) => {
+        seen.push(event.defaultPrevented)
+        event.stopPropagation()
+      })
+      await select(3)
+      await clipboard('paste', { 'text/plain': 'x' })
+      expect([edits, seen, input.value]).toEqual([['abcx'], [true], 'abcx'])
+    })
+
+    it('handles each dispatch of an event on its own', async () => {
+      const first = await setup('a', mode)
+      const second = await setup('b', mode)
+      const view = first.input.ownerDocument.defaultView!
+      const paste = new view.ClipboardEvent('paste', {
+        clipboardData: new view.DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+      })
+      paste.clipboardData!.setData('text/plain', 'x')
+      await first.select(1)
+      // The app stops the first dispatch.
+      first.input.addEventListener('paste', (event) => event.stopPropagation(), { once: true })
+      first.input.dispatchEvent(paste)
+      await second.select(1)
+      second.input.dispatchEvent(paste)
+      await paint()
+      expect([first.edits, second.edits]).toEqual([[], ['bx']])
+    })
+  })
+
   it.each(['open', 'closed'] as const)(
     'reads the query at a moved caret when only the root hears of it (%s)',
     async (mode) => {
@@ -135,20 +190,25 @@ describe('MentionsInput in a shadow root', () => {
 
 // The text alone cannot tell which part a replacement replaced: `Adatail` to `Axatail` also
 // reads as `x` over `d`. Only the selection at `beforeinput` says that `Ax` replaced `Ad`.
-it.each(['none', 'open', 'closed'] as const)(
-  'stores all of a replacement that says nothing of its text (shadow root: %s)',
-  async (mode) => {
-    const { input, edits, select } = await setup('@[Ada](7)tail', mode)
-    await select(7)
-    input.setSelectionRange(0, 2)
-    const replacement = { inputType: 'insertReplacementText', bubbles: true, composed: true }
-    input.dispatchEvent(new InputEvent('beforeinput', { ...replacement, cancelable: true }))
-    input.setRangeText('Ax', 0, 2, 'end')
-    input.dispatchEvent(new InputEvent('input', replacement))
-    await paint()
-    expect(edits).toEqual(['Axtail'])
-  }
-)
+// An ancestor can stop beforeinput and still let the browser edit.
+describe.each(['none', 'inside the root', 'outside the root'] as const)('stopped %s', (stop) => {
+  it.each(['none', 'open', 'closed'] as const)(
+    'stores all of a replacement that says nothing of its text (shadow root: %s)',
+    async (mode) => {
+      const { host, input, edits, select } = await setup('@[Ada](7)tail', mode)
+      const ancestor = stop === 'inside the root' ? input.parentNode : stop === 'none' ? null : host
+      ancestor?.addEventListener('beforeinput', (event) => event.stopPropagation(), true)
+      await select(7)
+      input.setSelectionRange(0, 2)
+      const replacement = { inputType: 'insertReplacementText', bubbles: true, composed: true }
+      input.dispatchEvent(new InputEvent('beforeinput', { ...replacement, cancelable: true }))
+      input.setRangeText('Ax', 0, 2, 'end')
+      input.dispatchEvent(new InputEvent('input', replacement))
+      await paint()
+      expect(edits).toEqual(['Axtail'])
+    }
+  )
+})
 
 /** Renders with a React root on the given node, which is where React then listens. */
 function renderOn(container: Element | Document | DocumentFragment, ui: ReactNode) {

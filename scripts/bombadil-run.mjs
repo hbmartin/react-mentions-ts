@@ -267,7 +267,11 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
     violated: violated.filter((name) => mode !== 'smoke' || !SMOKE_EVIDENCE.has(name)),
     failure:
       (mode === 'fuzz' ? campaignFailure(result.stdout) : null) ??
-      runFailure(result.status, traces) ??
+      runFailure(
+        result.status,
+        traces,
+        new Set([...SMOKE_EVIDENCE.keys(), ...Object.values(fixture.expected).flat()])
+      ) ??
       (mode === 'smoke' ? smokeFailure(violated) : null),
   }
 }

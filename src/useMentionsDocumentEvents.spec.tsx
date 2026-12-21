@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
-const TYPES = ['beforeinput', 'copy', 'cut', 'paste', 'selectionchange']
+const CLIPBOARD = ['copy', 'cut', 'paste']
 
 const heard: string[] = []
 const hear = (event: Event) => {
@@ -21,16 +21,18 @@ const Harness = ({ input }: { input: HTMLElement | null }) => {
   return null
 }
 
-/** Sends one event of each type to the target, and says which of them the hook heard. */
-const fireAll = (target: Element): string[] => {
+/** Sends the events to the target, and says which of them the hook heard, and how often. */
+const fire = (target: EventTarget, events: Event[]): string[] => {
   heard.length = 0
   act(() => {
-    for (const type of TYPES) {
-      target.dispatchEvent(new Event(type, { bubbles: true, composed: true }))
+    for (const event of events) {
+      target.dispatchEvent(event)
     }
   })
   return [...heard]
 }
+const clipboard = (composed = true) =>
+  CLIPBOARD.map((type) => new Event(type, { bubbles: true, cancelable: true, composed }))
 
 const setup = (mode: ShadowRootMode | 'none' = 'none') => {
   const host = document.createElement('div')
@@ -43,30 +45,63 @@ const setup = (mode: ShadowRootMode | 'none' = 'none') => {
 }
 
 describe('useMentionsDocumentEvents', () => {
-  it.each(['none', 'open', 'closed'] as const)(
-    'hears once of each event that starts in the input (shadow root: %s)',
-    (mode) => {
+  describe.each(['none', 'open', 'closed'] as const)('with shadow root: %s', (mode) => {
+    it('hears once of each clipboard event that starts in the input, and of no other', () => {
       const { input, root } = setup(mode)
       const other = document.createElement('textarea')
       root.append(other)
       const { unmount } = render(<Harness input={input} />)
 
-      expect(fireAll(input)).toEqual(TYPES)
-      // A selection has no input of its own: the caller reads which one has focus.
-      expect(fireAll(other)).toEqual(['selectionchange'])
+      expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+      // A synthetic event need not leave a shadow root.
+      expect(fire(input, clipboard(false))).toEqual(CLIPBOARD)
+      expect(fire(other, clipboard())).toEqual([])
 
       unmount()
-      expect(fireAll(input)).toEqual([])
-    }
-  )
+      expect(fire(input, clipboard())).toEqual([])
+    })
 
-  it.each(['open', 'closed'] as const)('still hears of an input that moved (%s root)', (mode) => {
+    it('hears of each dispatch on its own, also of an event sent again to another input', () => {
+      const { input, root } = setup(mode)
+      const other = document.createElement('textarea')
+      root.append(other)
+      render(<Harness input={input} />)
+      const stop = (event: Event) => event.stopPropagation()
+      const event = new Event('paste', { bubbles: true, composed: true })
+
+      input.addEventListener('paste', stop, { once: true })
+      expect(fire(input, [event, event])).toEqual(['paste'])
+      expect(fire(other, [event])).toEqual([])
+    })
+
+    it('hears once of each selection change, wherever the browser sends it', () => {
+      const { input } = setup(mode)
+      render(<Harness input={input} />)
+      const selectionChange = () => new Event('selectionchange', { bubbles: true })
+
+      expect(fire(input, [selectionChange()])).toEqual(['selectionchange'])
+      expect(fire(document, [selectionChange()])).toEqual(['selectionchange'])
+    })
+
+    it('hears of beforeinput that an ancestor stops on its way to the focused input', () => {
+      const { host, input } = setup(mode)
+      render(<Harness input={input} />)
+      host.addEventListener('beforeinput', (event) => event.stopPropagation(), true)
+      input.focus()
+
+      const event = new Event('beforeinput', { bubbles: true, cancelable: true, composed: true })
+      expect(fire(input, [event])).toEqual(['beforeinput'])
+    })
+  })
+
+  it.each(['open', 'closed'] as const)('follows an input into another root (%s)', (mode) => {
     const { input } = setup()
     const { root } = setup(mode)
     render(<Harness input={input} />)
     root.append(input)
 
-    expect(fireAll(input)).toEqual(TYPES)
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+    expect(fire(input, clipboard(false))).toEqual(CLIPBOARD)
   })
 
   it('follows an input into another document at the next render', () => {
@@ -76,10 +111,12 @@ describe('useMentionsDocumentEvents', () => {
     document.implementation.createHTMLDocument().body.append(input)
     rerender(<Harness input={input} />)
 
-    expect(fireAll(input)).toEqual(TYPES)
+    const selectionChange = new Event('selectionchange')
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+    expect(fire(input.ownerDocument, [selectionChange])).toEqual(['selectionchange'])
   })
 
-  it('leaves alone a clipboard event that a handler stopped, also one on the document', () => {
+  it('leaves alone a clipboard event that a handler stopped, also one on the root', () => {
     const { host, input } = setup()
     const stop = (event: Event) => event.stopPropagation()
     // As React's listeners, these are there before the input mounts.
@@ -88,7 +125,7 @@ describe('useMentionsDocumentEvents', () => {
       target.addEventListener('paste', stop, { signal: controller.signal })
       const { unmount } = render(<Harness input={input} />)
 
-      expect(fireAll(input)).toEqual(TYPES.filter((type) => type !== 'paste'))
+      expect(fire(input, clipboard())).toEqual(['copy', 'cut'])
       unmount()
       controller.abort()
     }
@@ -97,9 +134,9 @@ describe('useMentionsDocumentEvents', () => {
   it('hears nothing until the input is mounted', () => {
     const { input } = setup()
     const { rerender } = render(<Harness input={null} />)
-    expect(fireAll(input)).toEqual([])
+    expect(fire(input, clipboard())).toEqual([])
 
     rerender(<Harness input={input} />)
-    expect(fireAll(input)).toEqual(TYPES)
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
   })
 })
