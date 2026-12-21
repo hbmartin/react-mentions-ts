@@ -40,7 +40,7 @@ function sendClipboard(
   return { handled: event.defaultPrevented, markup, text: data.getData('text/plain') }
 }
 
-async function setup(value: string, mode: Mode = 'open') {
+async function setup(value: string, mode: Mode = 'open', wrap = (editor: ReactNode) => editor) {
   const host = document.createElement('div')
   document.body.append(host)
   onTestFinished(() => host.remove())
@@ -50,24 +50,26 @@ async function setup(value: string, mode: Mode = 'open') {
   const edits: string[] = []
   const targets: Array<EventTarget | null> = []
   await renderBrowser(
-    createPortal(
-      <MentionsInput
-        ref={ref}
-        defaultValue={value}
-        onMentionsChange={(change) => {
-          edits.push(change.value)
-          targets.push(change.nativeEvent?.target ?? null)
-        }}
-      >
-        <Mention
-          trigger="@"
-          data={async (query: string) => {
-            queries.push(query)
-            return [{ id: 7, display: 'Ada' }]
+    wrap(
+      createPortal(
+        <MentionsInput
+          ref={ref}
+          defaultValue={value}
+          onMentionsChange={(change) => {
+            edits.push(change.value)
+            targets.push(change.nativeEvent?.target ?? null)
           }}
-        />
-      </MentionsInput>,
-      root
+        >
+          <Mention
+            trigger="@"
+            data={async (query: string) => {
+              queries.push(query)
+              return [{ id: 7, display: 'Ada' }]
+            }}
+          />
+        </MentionsInput>,
+        root
+      )
     )
   )
   const input = root.querySelector('textarea')!
@@ -137,7 +139,7 @@ describe('MentionsInput in a shadow root', () => {
       }
     )
 
-    it('runs a handler outside the root afterwards, which cannot stop the paste', async () => {
+    it('runs a native listener outside the root that the paste bubbles to afterwards, which cannot stop it', async () => {
       const { host, input, edits, select, clipboard } = await setup('abc', mode)
       const seen: boolean[] = []
       host.addEventListener('paste', (event) => {
@@ -148,6 +150,28 @@ describe('MentionsInput in a shadow root', () => {
       await clipboard('paste', { 'text/plain': 'x' })
       expect([edits, seen, input.value]).toEqual([['abcx'], [true], 'abcx'])
     })
+
+    it.each(['a React handler on an ancestor', 'a capture listener'] as const)(
+      'runs %s outside the root first, which can stop the paste',
+      async (handler) => {
+        const seen: boolean[] = []
+        const intercept = (event: Event | React.SyntheticEvent) => {
+          seen.push(event.defaultPrevented)
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        // `setup` portals the editor into the root, so React listens inside it.
+        const { host, input, edits, select, clipboard } = await setup('abc', mode, (editor) =>
+          handler === 'a capture listener' ? editor : <div onPaste={intercept}>{editor}</div>
+        )
+        if (handler === 'a capture listener') {
+          host.addEventListener('paste', intercept, true)
+        }
+        await select(3)
+        expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+        expect([edits, seen, input.value]).toEqual([[], [false], 'abc'])
+      }
+    )
 
     it('handles each dispatch of an event on its own', async () => {
       const first = await setup('a', mode)
@@ -168,6 +192,22 @@ describe('MentionsInput in a shadow root', () => {
       second.input.dispatchEvent(paste)
       await paint()
       expect([first.edits, second.edits]).toEqual([[], ['bx']])
+    })
+
+    it('copies while an ancestor moves the editor into the root, and afterwards', async () => {
+      const { host, select, clipboard } = await setup('@[Ada](7)!', 'none')
+      const target = document.createElement('div')
+      document.body.append(target)
+      onTestFinished(() => target.remove())
+      const root = target.attachShadow({ mode })
+      // The event goes on along the way it started on.
+      document.body.addEventListener('copy', () => root.append(host), { capture: true, once: true })
+      const ada = { handled: true, markup: '@[Ada](7)', text: 'Ada' }
+
+      await select(0, 3)
+      expect(await clipboard('copy')).toEqual(ada)
+      await select(0, 3)
+      expect(await clipboard('copy')).toEqual(ada)
     })
   })
 
@@ -190,6 +230,16 @@ describe('MentionsInput in a shadow root', () => {
 
 // The text alone cannot tell which part a replacement replaced: `Adatail` to `Axatail` also
 // reads as `x` over `d`. Only the selection at `beforeinput` says that `Ax` replaced `Ad`.
+const replacement = { inputType: 'insertReplacementText', bubbles: true, composed: true }
+async function replaceAd(input: HTMLTextAreaElement, between = () => {}) {
+  input.setSelectionRange(0, 2)
+  input.dispatchEvent(new InputEvent('beforeinput', { ...replacement, cancelable: true }))
+  between()
+  input.setRangeText('Ax', 0, 2, 'end')
+  input.dispatchEvent(new InputEvent('input', replacement))
+  await paint()
+}
+
 // An ancestor can stop beforeinput and still let the browser edit.
 describe.each(['none', 'inside the root', 'outside the root'] as const)('stopped %s', (stop) => {
   it.each(['none', 'open', 'closed'] as const)(
@@ -199,16 +249,35 @@ describe.each(['none', 'inside the root', 'outside the root'] as const)('stopped
       const ancestor = stop === 'inside the root' ? input.parentNode : stop === 'none' ? null : host
       ancestor?.addEventListener('beforeinput', (event) => event.stopPropagation(), true)
       await select(7)
-      input.setSelectionRange(0, 2)
-      const replacement = { inputType: 'insertReplacementText', bubbles: true, composed: true }
-      input.dispatchEvent(new InputEvent('beforeinput', { ...replacement, cancelable: true }))
-      input.setRangeText('Ax', 0, 2, 'end')
-      input.dispatchEvent(new InputEvent('input', replacement))
-      await paint()
+      await replaceAd(input)
       expect(edits).toEqual(['Axtail'])
     }
   )
 })
+
+// The browser sends `beforeinput` only to the focused field, but an app can send one to another.
+// A closed root hides which of its fields that was, so it is not tried.
+it.each([
+  ['none', 'next to it'],
+  ['open', 'in its root'],
+  ['open', 'outside its root'],
+  ['closed', 'outside its root'],
+] as const)(
+  'stores all of a replacement while another field gets a beforeinput (shadow root: %s, field %s)',
+  async (mode, where) => {
+    const { host, input, edits, select } = await setup('@[Ada](7)tail', mode)
+    const other = document.createElement('textarea')
+    ;(where === 'outside its root' ? document.body : (host.shadowRoot ?? host)).append(other)
+    onTestFinished(() => other.remove())
+    // Canceled, it would keep the editor from trusting its own.
+    other.addEventListener('beforeinput', (event) => event.preventDefault())
+    await select(7)
+    await replaceAd(input, () =>
+      other.dispatchEvent(new InputEvent('beforeinput', { ...replacement, cancelable: true }))
+    )
+    expect(edits).toEqual(['Axtail'])
+  }
+)
 
 /** Renders with a React root on the given node, which is where React then listens. */
 function renderOn(container: Element | Document | DocumentFragment, ui: ReactNode) {
