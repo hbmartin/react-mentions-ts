@@ -85,8 +85,8 @@ export function StateProbe({ state }: Readonly<{ state: ProbeState }>) {
 const findCombobox = (document: Document): HTMLInputElement | HTMLTextAreaElement | null =>
   document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[role="combobox"]')
 
-const textAndCaret = (input: HTMLInputElement | HTMLTextAreaElement): string =>
-  JSON.stringify([input.value, input.selectionStart])
+const textAndSelection = (input: HTMLInputElement | HTMLTextAreaElement): string =>
+  JSON.stringify([input.value, input.selectionStart, input.selectionEnd])
 
 /**
  * Records the last key on a hidden element's attributes, through native listeners:
@@ -94,8 +94,9 @@ const textAndCaret = (input: HTMLInputElement | HTMLTextAreaElement): string =>
  * MentionsInput behaves (6.0.0's PBT-018 Enter variant), so the probe must not
  * cause one. smoke.spec.ts reads `data-last-key` to check Bombadil's key codes.
  *
- * `data-dismissed-at` is the text and caret Escape dismissed the list at: README keyboard
+ * `data-dismissed-at` is the text and selection Escape dismissed the list at: README keyboard
  * support, Escape closes the list, and it stays closed until the text or the caret changes.
+ * Extending the selection changes it too, also when its start stays.
  * With an inline hint showing, Escape moves to the next hint instead, so it dismisses nothing.
  */
 export const recordInputEvents = (document: Document): (() => void) => {
@@ -113,12 +114,12 @@ export const recordInputEvents = (document: Document): (() => void) => {
       target === input &&
       document.querySelector('[data-slot="inline-suggestion"]') === null
     ) {
-      output.dataset.dismissedAt = textAndCaret(input)
+      output.dataset.dismissedAt = textAndSelection(input)
     }
   }
   const forget = () => {
     const input = findCombobox(document)
-    if (input === null || output.dataset.dismissedAt !== textAndCaret(input)) {
+    if (input === null || output.dataset.dismissedAt !== textAndSelection(input)) {
       delete output.dataset.dismissedAt
     }
   }

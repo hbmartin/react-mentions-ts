@@ -6826,26 +6826,26 @@ describe('MentionsInput', () => {
 
       act(() => {
         instance.handlePaste({
-          target: foreignTarget,
+          composedPath: () => [foreignTarget],
           clipboardData: { getData: vi.fn() },
           preventDefault,
         })
         instance.handleCopy({
-          target: foreignTarget,
+          composedPath: () => [foreignTarget],
           clipboardData: { setData },
           preventDefault,
         })
         instance.handleCut({
-          target: foreignTarget,
+          composedPath: () => [foreignTarget],
           clipboardData: { setData },
           preventDefault,
         })
         instance.handlePaste({
-          target: textarea,
+          composedPath: () => [textarea],
           preventDefault,
         })
         instance.handleCopy({
-          target: textarea,
+          composedPath: () => [textarea],
           preventDefault,
         })
         instance.saveSelectionToClipboard({

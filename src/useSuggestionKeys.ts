@@ -85,11 +85,6 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
         pass()
         return
       }
-      // The key is spent, so a select event still owed for this caret must not reopen the
-      // list: the next Tab would pick the same row again instead of moving focus.
-      if (picked === 'rejected') {
-        editing.dismiss()
-      }
     } else {
       pass()
       return

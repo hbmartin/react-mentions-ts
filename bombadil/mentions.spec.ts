@@ -29,6 +29,7 @@ export {
   noUncaughtExceptions,
   noUnhandledPromiseRejections,
 } from '@antithesishq/bombadil/browser/defaults/properties'
+export { fixtureMounts } from './mount.ts'
 
 // ---------------------------------------------------------------------------
 // Observations
@@ -54,7 +55,8 @@ const view = extract((state) => {
     inline: probe.inline,
     // Escape closed the list at this text and caret (StateProbe's `recordInputEvents`).
     dismissed:
-      readEvents(document).dismissedAt === JSON.stringify([input.value, input.selectionStart]),
+      readEvents(document).dismissedAt ===
+      JSON.stringify([input.value, input.selectionStart, input.selectionEnd]),
     value: input.value,
     start: input.selectionStart ?? 0,
     end: input.selectionEnd ?? 0,
@@ -189,25 +191,6 @@ const typedQuery = (current: View): { trigger: Trigger; query: string } | null =
   found.sort((left, right) => right.at - left.at)
   return found[0] ?? null
 }
-
-// ---------------------------------------------------------------------------
-// The harness
-
-const harness = extract((state) => ({
-  wanted: new URLSearchParams(state.window.location.search).get('fixture') ?? 'default',
-  mounted: readProbe(state.document)?.fixture ?? null,
-  input: findInput(state.document) !== null,
-}))
-
-/**
- * The page is the fixture the runner asked for, with its input and probe. Every other
- * property passes on a page without them, so without this one a page that failed to mount,
- * or some other page, would pass as clean.
- */
-export const fixtureMounts = always(() => {
-  const { wanted, mounted, input } = harness.current
-  return mounted === wanted && input
-})
 
 // ---------------------------------------------------------------------------
 // What the input shows

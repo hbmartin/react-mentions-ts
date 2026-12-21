@@ -25,6 +25,7 @@ import {
 } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
+import { isFocused, startedAt } from './utils/shadowRoot'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
@@ -114,8 +115,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         requestHighlighterScrollSync,
       } = argsRef.current
       if (result.type === 'rejected') {
+        // A select event still owed for this caret must not reopen the list: the next Tab would
+        // pick the same row again. Dismiss before the report, as its handler can edit the text,
+        // and the list that opens is not this one.
         if (result.reason !== 'stale') {
-          clearSuggestions()
+          dismiss()
         }
         if (reported(result.reason)) {
           ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
@@ -149,7 +153,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           // An onFocus handler's edit or caret, rendered already or not, stands.
           const next = frame(true, true)
           if (
-            input.ownerDocument.activeElement === input &&
+            isFocused(input) &&
             next?.view === before.view &&
             next.selection.start === start &&
             next.selection.end === end
@@ -174,19 +178,21 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       }
       dismissedRef.current =
         cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
-      const patch = {
-        selectionStart: range.start,
-        selectionEnd: range.end,
-      }
-      if (queries === 'close' || queries === 'suspend' || range.start !== range.end) {
-        clearSuggestions(patch)
+      // A field that lost focus, as an onPaste or onMentionsChange handler can make it, keeps no
+      // selection and stays closed. An input event can reach a field that never had focus.
+      const unfocusedInput = cause.type === 'input' && !isFocused(input)
+      const active = () => unfocusedInput || isFocused(input)
+      if (!active()) {
+        clearSuggestions({ selectionStart: null, selectionEnd: null })
+      } else if (queries !== 'refresh' || range.start !== range.end) {
+        clearSuggestions({ selectionStart: range.start, selectionEnd: range.end })
       } else {
-        setState(patch)
+        setState({ selectionStart: range.start, selectionEnd: range.end })
       }
       // An owner can issue another command synchronously. Deliver each change
       // once, but only let the last proposal observe the resulting caret.
       props.onMentionsChange?.(eventFor(before.view.doc, result, nativeEvent))
-      if (queries === 'refresh' && range.start === range.end && isCurrent()) {
+      if (queries === 'refresh' && range.start === range.end && isCurrent() && active()) {
         updateMentionsQueries(view, range.end, 'edit')
       }
       requestHighlighterScrollSync()
@@ -215,7 +221,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   )
   const clipboard = useEventCallback(
     (event: ClipboardEvent, action: 'cut' | 'copy' | 'paste'): void => {
-      if (event.target !== argsRef.current.inputElementRef.current || !event.clipboardData) {
+      if (!startedAt(event, argsRef.current.inputElementRef.current) || !event.clipboardData) {
         return
       }
       const before = frame(action === 'copy')
@@ -246,7 +252,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const captured = useRef<{ input: InputElement; before: Frame<Extra>; event: Event } | null>(null)
   const capture = useEventCallback((event: Event) => {
     const input = argsRef.current.inputElementRef.current
-    if (input && event.target === input) {
+    if (input && startedAt(event, input)) {
       const before = frame()
       const snapshot = before && before.view.text === input.value ? { input, before, event } : null
       captured.current = snapshot
@@ -316,11 +322,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         return
       }
 
-      if (reason === 'selectionchange') {
-        const ownerDocument = input.ownerDocument
-        if (ownerDocument.activeElement !== input) {
-          return
-        }
+      if (reason === 'selectionchange' && !isFocused(input)) {
+        return
       }
 
       const selectionStart = input.selectionStart ?? null

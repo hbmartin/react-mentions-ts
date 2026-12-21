@@ -105,7 +105,8 @@ export const getTrustedClipboardMarkup = <Extra extends Record<string, unknown>>
   plainText: string,
   config: ReadonlyArray<MentionChildConfig<Extra>>
 ): string | null => {
-  if (markup.length === 0) {
+  // A copy always has text. Without it, the check below would only find a caret.
+  if (markup.length === 0 || plainText.length === 0) {
     return null
   }
 

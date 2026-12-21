@@ -1,0 +1,112 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { checkoutOf, readTrace, runFailure } from './bombadilTraces'
+
+const state = (index: number, ...violated: string[]) =>
+  [
+    `#${index}        +0.000s  Reload  (5.4 KB payload)`,
+    '       url: "http://127.0.0.1:3033/bombadil.html?fixture=default"',
+    ...violated.map((name) => `       violated: "${name}"`),
+  ].join('\n')
+
+const read = (stdout: string, stderr = '', status = 0) =>
+  readTrace({ status, signal: null, stdout: `browser trace\n${stdout}\n`, stderr })
+
+const END = 'end                the time limit was reached'
+const errored = (message: string) => `end                the run errored: ${message}`
+const trace = (stdout: string) => ({ file: 'default.bin', ...read(stdout) })
+
+describe('readTrace', () => {
+  it('names the violated properties once each', () => {
+    expect(read(`${state(0, 'b')}\n${state(1, 'a', 'b')}\n${END}`)).toEqual({
+      violated: ['a', 'b'],
+      runError: null,
+      incomplete: null,
+    })
+  })
+
+  it('reads the error that ended a run', () => {
+    expect(read(`${state(0)}\n${errored('no actions available')}`).runError).toBe(
+      'no actions available'
+    )
+  })
+
+  // As the reader shows a fuzz run that reached its own time limit.
+  it('accepts a whole trace without an end line', () => {
+    expect(read(state(0)).incomplete).toBeNull()
+  })
+
+  it.each([
+    ['the reader fails', state(0), 'Error: failed to read it\n\nCaused by:', 1, /exited with 1/],
+    ['the trace was cut off', state(0), 'WARN trace was not finished (no end record)', 0, /cut/],
+    ['there is no state', END, '', 0, /no state/],
+  ])('finds a trace incomplete when %s', (_, stdout, stderr, status, reason) => {
+    expect(read(stdout, stderr, status).incomplete).toMatch(reason)
+  })
+
+  // The platforms Bombadil ships a binary for. Its reader exits 0 here, and only warns.
+  it.runIf(
+    ['linux-x64', 'linux-arm64', 'darwin-arm64'].includes(`${process.platform}-${process.arch}`)
+  )('finds a real trace incomplete when it stops after its header', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'bombadil-trace-'))
+    try {
+      const file = path.join(directory, 'cut.bin')
+      writeFileSync(file, Buffer.from('424d42445452430001000200f94600c5', 'hex'))
+      const reader = path.resolve('node_modules/@antithesishq/bombadil/bin/bombadil.js')
+      const result = spawnSync(process.execPath, [reader, 'trace', file], {
+        env: { ...process.env, RUST_LOG: 'warn' },
+        encoding: 'utf8',
+      })
+      expect(result.status).toBe(0)
+      expect(readTrace(result).incomplete).toMatch(/cut off/)
+    } finally {
+      rmSync(directory, { recursive: true })
+    }
+  })
+})
+
+describe('runFailure', () => {
+  const clean = trace(`${state(0)}\n${END}`)
+  const violating = trace(`${state(0, 'fixtureMounts')}\n${END}`)
+  const blank = trace(`${state(0, 'fixtureMounts')}\n${errored('no actions available')}`)
+  const broken = trace(`${state(0)}\n${errored('the browser closed')}`)
+
+  it('trusts a clean run, a violation, and a page that offers nothing to do', () => {
+    expect(runFailure(0, [clean])).toBeNull()
+    expect(runFailure(2, [clean, violating])).toBeNull()
+    expect(runFailure(1, [blank])).toBeNull()
+  })
+
+  it('reports the failed runs of a campaign that also has a violation', () => {
+    expect(runFailure(2, [violating, broken, broken])).toBe(
+      '2 of 3 run(s) failed: the browser closed'
+    )
+  })
+
+  it.each([
+    ['a signal', null, [clean]],
+    ['no trace', 0, []],
+    ['an incomplete trace', 0, [clean, trace(END)]],
+    ['a violation that no trace names', 2, [clean]],
+    ['a failed run', 1, [clean]],
+    ['nothing to do, and no violation', 1, [trace(errored('no actions available'))]],
+    ['another exit code', 3, [clean]],
+  ])('fails on %s', (_, status, traces) => {
+    expect(runFailure(status, traces)).not.toBeNull()
+  })
+})
+
+describe('checkoutOf', () => {
+  const page = (content: string) =>
+    `<head><meta name="bombadil-checkout" content="${content}"></head>`
+
+  it('reads the checkout a harness page names', () => {
+    expect(checkoutOf(page(encodeURIComponent('/a b/é')))).toBe('/a b/é')
+  })
+
+  it.each([page('%zz'), '<head></head>'])('reads none from %s', (html) => {
+    expect(checkoutOf(html)).toBeNull()
+  })
+})

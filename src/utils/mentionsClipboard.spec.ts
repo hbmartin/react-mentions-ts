@@ -1,4 +1,5 @@
-import { parse } from '../engine/document'
+import { parse, project } from '../engine/document'
+import { copy, selection } from '../engine/edits'
 import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
 import type { MentionChildConfig } from '../types'
 import createMarkupSerializer from './createMarkupSerializer'
@@ -6,6 +7,7 @@ import {
   buildMentionsClipboardHtml,
   clipboardHtml,
   extractMentionsMarkupFromHtml,
+  getTrustedClipboardMarkup,
   MENTIONS_MARKUP_HTML_ATTRIBUTE,
 } from './mentionsClipboard'
 
@@ -83,5 +85,45 @@ describe('extractMentionsMarkupFromHtml', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('getTrustedClipboardMarkup', () => {
+  // A line break at a mention's edge can fold into, or hide beside, one outside it. Every text
+  // of up to three of these pieces, in both controls, with every selection.
+  it('trusts the markup of every copy and cut, however line breaks fold around it', () => {
+    const displays = ['', '\n', '\r', 'a', '\na', '\ra', 'a\r', 'a\n', '\n\ra', '\r\na', '\na\r']
+    const pieces = ['\r', '\n', 'x', ...displays.map((display) => `@[${display}](0)`)]
+    const grow = (values: string[]) =>
+      values.flatMap((value) => pieces.map((piece) => `${value}${piece}`))
+    const pairs = grow(pieces)
+    const refused: unknown[] = []
+    let checked = 0
+    for (const value of [...pieces, ...pairs, ...grow(pairs)]) {
+      const doc = parse(value, config)
+      for (const singleLine of [false, true]) {
+        const view = project(doc, singleLine)
+        for (let start = 0; start < view.text.length; start += 1) {
+          for (let end = start + 1; end <= view.text.length; end += 1) {
+            for (const cut of [false, true]) {
+              const fragment = copy({ view, selection: selection(start, end) }, cut)
+              checked += 1
+              if (
+                fragment === null ||
+                getTrustedClipboardMarkup(fragment, fragment.text, config) !== fragment.markup
+              ) {
+                refused.push({ value, singleLine, start, end, cut })
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(50_000)
+    expect(refused).toEqual([])
+  })
+
+  it('trusts no markup without the copied text', () => {
+    expect(getTrustedClipboardMarkup({ markup: '@[Ada](7)', offset: 1 }, '', config)).toBeNull()
   })
 })
