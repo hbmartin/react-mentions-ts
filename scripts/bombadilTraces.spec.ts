@@ -93,6 +93,20 @@ describe('runFailure', () => {
     expect(runFailure(1, [blank])).toBeNull()
   })
 
+  it('does not excuse a page with nothing to do beside only expected violations', () => {
+    const known = trace(`${state(0, 'known')}\n${errored('no actions available')}`)
+    const smoke = trace(`${state(0, ...SMOKE_EVIDENCE.keys())}\n${errored('no actions available')}`)
+    const expected = new Set(['known', ...SMOKE_EVIDENCE.keys()])
+    for (const status of [1, 2]) {
+      for (const stopped of [known, smoke]) {
+        expect(runFailure(status, [stopped], expected)).toMatch(
+          /no actions available|exited with 1/
+        )
+      }
+      expect(runFailure(status, [blank], expected)).toBeNull()
+    }
+  })
+
   it('reports the failed runs of a campaign that also has a violation', () => {
     expect(runFailure(2, [violating, broken, broken])).toBe(
       '2 of 3 run(s) failed: the browser closed'

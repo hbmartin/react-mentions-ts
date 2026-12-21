@@ -94,11 +94,13 @@ export const smokeFailure = (violated: readonly string[]): string | null => {
  * Why a run's result can't be trusted, or null. Bombadil exits 0 when every property held,
  * 2 when one was violated, and 1 when the run itself failed. A violation is only reported
  * through its trace, so a violation without a trace that names it is a failed run, never a
- * clean one. A campaign with a violation exits 2 even when some of its runs failed.
+ * clean one. A campaign with a violation exits 2 even when some of its runs failed. `expected`
+ * names the violations that do not fail a run by themselves.
  */
 export const runFailure = (
   status: number | null,
-  traces: ReadonlyArray<TraceReport & { readonly file: string }>
+  traces: ReadonlyArray<TraceReport & { readonly file: string }>,
+  expected: ReadonlySet<string> = new Set()
 ): string | null => {
   if (status === null) {
     return 'Bombadil was stopped by a signal'
@@ -110,9 +112,10 @@ export const runFailure = (
   if (incomplete !== undefined) {
     return `cannot trust ${incomplete.file}: ${incomplete.incomplete}`
   }
-  // A page that cannot render offers nothing to do, and Bombadil stops with what it saw.
+  // A page that cannot render offers nothing to do, and Bombadil stops with what it saw. That
+  // is excused only beside a violation that fails the run anyway.
   const stopped = ({ runError, violated }: TraceReport) =>
-    runError === 'no actions available' && violated.length > 0
+    runError === 'no actions available' && violated.some((name) => !expected.has(name))
   const failed = traces.filter((trace) => trace.runError !== null && !stopped(trace))
   if (failed.length > 0) {
     return `${failed.length} of ${traces.length} run(s) failed: ${failed[0].runError}`
