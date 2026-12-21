@@ -9,7 +9,7 @@
 //   pnpm test:bombadil --fuzz               a fuzzing campaign per fixture instead of one run
 //
 // Environment:
-//   BOMBADIL_TIME            time per fixture (default 2m)
+//   BOMBADIL_TIME            time per fixture (default 2m); --smoke always takes 30 seconds
 //   BOMBADIL_RUN_TIME        with --fuzz, time per run (default 30s)
 //   PBT_INCLUDE_KNOWN_BUGS=1 opens the page with &strict=1: properties check
 //                            known bugs too (see the spec)
@@ -64,7 +64,9 @@ const load = async (file) => {
   }
 }
 const { FIXTURES } = await load('demo/src/bombadil/fixtures.ts')
-const { checkoutOf, readTrace, runFailure } = await load('scripts/bombadilTraces.ts')
+const { campaignFailure, checkoutOf, readTrace, runFailure } = await load(
+  'scripts/bombadilTraces.ts'
+)
 
 /** Playwright's Chrome (full or headless shell), else the system's. */
 const findChrome = () => {
@@ -219,7 +221,14 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
   const strict = process.env.PBT_INCLUDE_KNOWN_BUGS === '1'
   const url = `${ORIGIN}/bombadil.html?fixture=${fixture.id}${strict ? '&strict=1' : ''}`
   const output = path.join(outputDirectory, `${fixture.id}.bin`)
-  const time = mode === 'control' ? '20s' : (process.env.BOMBADIL_TIME ?? '2m')
+  const time =
+    mode === 'control'
+      ? '20s'
+      : mode === 'smoke'
+        ? // Longer than the 20 seconds in which the spec must see its interactions: a run that
+          // ends before a deadline passes without them.
+          '30s'
+        : (process.env.BOMBADIL_TIME ?? '2m')
   const args = [
     'browser',
     ...(mode === 'fuzz'
@@ -261,11 +270,17 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
     violated: [...new Set(traces.flatMap((trace) => trace.violated))].toSorted((left, right) =>
       left.localeCompare(right)
     ),
-    failure: runFailure(result.status, traces),
+    failure:
+      (mode === 'fuzz' ? campaignFailure(result.stdout) : null) ??
+      runFailure(result.status, traces),
   }
 }
 
 const main = async () => {
+  if (options.smoke && options.fuzz) {
+    // A campaign leaves some actions out of each run, and the smoke spec needs them all.
+    throw new Error('--smoke is a single run, so it does not go with --fuzz.')
+  }
   const platform = `${process.platform}-${process.arch}`
   if (!PLATFORMS.has(platform)) {
     throw new Error(
@@ -311,7 +326,7 @@ const main = async () => {
       }
       console.log('Refused, as it should be')
     }
-    const mode = options.fuzz ? 'fuzz' : 'test'
+    const mode = options.smoke ? 'smoke' : options.fuzz ? 'fuzz' : 'test'
     for (const fixture of selected) {
       results.push(runFixture(fixture, { spec, chrome, outputDirectory, mode }))
     }
