@@ -10,6 +10,36 @@ interface UseMentionsDocumentEventsArgs {
 
 const CLIPBOARD = ['copy', 'cut', 'paste']
 
+// Read without turning the node into a string, which a form's field named `toString` would
+// break, and also for a shadow root from another window.
+const isShadowRoot = (node: unknown): node is ShadowRoot =>
+  Object.prototype.toString.call(node) === '[object ShadowRoot]'
+
+/**
+ * The root that the input was in when the event started, read at the input from the way that the
+ * event takes: the first shadow root that it leaves for its host, past any that it entered through
+ * a slot, or else the document or the top of a detached tree. Of the nodes on the way, only the
+ * slot is asked for its place, as a form's fields can stand in for the form's own properties. A
+ * node that a capture listener moves into or out of a slot's fallback content reads as the other.
+ */
+const startRoot = (input: Node, event: Event): Node => {
+  let depth = 0
+  let last = input
+  for (const node of event.composedPath() as Node[]) {
+    if (isShadowRoot(node) && !depth--) {
+      return node
+    }
+    if ((node as Element).localName === 'slot' && !node.contains(last)) {
+      depth++
+    }
+    // The window, after the document, is not a node.
+    if (node.nodeType) {
+      last = node
+    }
+  }
+  return last
+}
+
 /**
  * Handles the input's clipboard events at the root it was in when the event started, its
  * document or its shadow root, after the app's handlers below that root: React listens on its
@@ -25,77 +55,20 @@ export const useMentionsDocumentEvents = ({
 }: UseMentionsDocumentEventsArgs): void => {
   // An input that moves to another document, such as an iframe's, stays the same element.
   const ownerDocument = input?.ownerDocument
-  // The root that handles each clipboard event still on its way. This outlives the effect, which
-  // starts again when a handler moves the input to another document and renders.
-  const routesRef = useRef(new Map<Event, Node>())
+  const followRef = useRef<() => void>(undefined)
 
+  // This does not start again when the input moves to another document, as a handler can move it
+  // there and render while an event is on its way.
   useLayoutEffect(() => {
-    if (!input || !ownerDocument) {
+    if (!input) {
       return undefined
     }
 
-    type Method = 'addEventListener' | 'removeEventListener'
-    // Read without turning the node into a string, which a form's field named `toString` would
-    // break, and also for a shadow root from another window.
-    const isShadowRoot = (node: unknown): node is ShadowRoot =>
-      Object.prototype.toString.call(node) === '[object ShadowRoot]'
-    // For a root that did not listen yet, where the input was when the event started, read from
-    // the way the event takes: the first shadow root that the event leaves for its host, past any
-    // that it entered through a slot, or else the document or the top of a detached tree. A node
-    // that a capture listener moves into or out of a slot's fallback content on the way reads as
-    // the other.
-    const startRoot = (path: EventTarget[]): Node => {
-      let depth = 0
-      let last: Node = input
-      for (const node of path as Node[]) {
-        if (isShadowRoot(node) && !depth--) {
-          return node
-        }
-        if ((node as Element).localName === 'slot' && last.parentNode !== node) {
-          depth++
-        }
-        // The window, after the document, is not a node.
-        if (node.nodeType) {
-          last = node
-        }
-      }
-      return last
-    }
-    // Each event is handled at one root, chosen once per dispatch: the root that the input was in
-    // when it started. That root is the last on the way to see the input as the target, so the
-    // app's handlers below it run first. A move on the way changes no node's target, which the
-    // browser sets when the event starts: going in, the first listening node to see the input as
-    // the target is that root, unless that node is an element with more of the way outside it.
-    // Then it is the host of a shadow root that the event only passes through, by its slot, or a
-    // container that is now inside another root, and the root did not listen yet.
-    const routes = routesRef.current
-    // Also of an event that an ancestor stopped: an app can stop each one before the input.
-    const forgetEnded = (): void => {
-      for (const event of routes.keys()) {
-        if (!event.eventPhase) {
-          routes.delete(event)
-        }
-      }
-    }
-    const choose = (event: Event): void => {
-      forgetEnded()
-      const node = event.currentTarget as Node
-      const path = event.composedPath()
-      // Going in, each node is nearer to the input than the one before. A choice of this node, of
-      // a nearer one or of one that is not on the way is from an earlier dispatch of the event.
-      // The input, the nearest of all, stands for no choice.
-      if (path.indexOf(routes.get(event) as Node) <= path.indexOf(node)) {
-        routes.set(event, event.target === input ? node : input)
-      }
-      // Before the event gets back to the root that it started in.
-      if (node === input) {
-        const root = routes.get(event) as Node
-        if (root.nodeType === 1 && root !== path.at(-1)) {
-          routes.set(event, startRoot(path))
-        }
-        follow()
-      }
-    }
+    // Each event is handled at one root, chosen at the input, before the event gets back out to
+    // it: the root that the input was in when it started, wherever a handler moves it on the way.
+    // That is the last root to see the input as the target, so the app's handlers below it run
+    // first.
+    const routes = new Map<Event, Node>()
     const handleClipboard = (event: Event): void => {
       if (
         event.target === input &&
@@ -108,35 +81,57 @@ export const useMentionsDocumentEvents = ({
         onClipboard(event as ClipboardEvent)
       }
     }
-    const listenOn = (node: Node, method: Method): void => {
+    let listening = new Set<Node>()
+    const listenOnly = (roots: Set<Node>): void => {
       for (const type of CLIPBOARD) {
-        node[method](type, choose, true)
-        node[method](type, handleClipboard)
+        for (const root of listening) {
+          if (!roots.has(root)) {
+            root.removeEventListener(type, handleClipboard)
+          }
+        }
+        for (const root of roots) {
+          if (!listening.has(root)) {
+            root.addEventListener(type, handleClipboard)
+          }
+        }
       }
+      listening = roots
     }
     // The document and the input's root listen, and so does the root of each event that is still
-    // on its way, as one that a handler sent can be dispatched inside another. The host of each
-    // shadow root listens too, to tell whether an event started in that root. A node is added
-    // when it is first needed, and dropped at the next event once nothing needs it.
-    let listening = new Set<Node>()
+    // on its way, as one that a handler sent can be dispatched inside another.
     const follow = (): void => {
-      forgetEnded()
-      const needed = new Set<Node>([input, input.getRootNode(), ownerDocument, ...routes.values()])
-      for (const node of needed) {
-        if (isShadowRoot(node)) {
-          needed.add(node.host)
-        }
-        if (!listening.has(node)) {
-          listenOn(node, 'addEventListener')
-        }
-      }
-      for (const node of listening) {
-        if (!needed.has(node)) {
-          listenOn(node, 'removeEventListener')
-        }
-      }
-      listening = needed
+      listenOnly(new Set([input.ownerDocument, input.getRootNode(), ...routes.values()]))
     }
+    const route = (event: Event): void => {
+      routes.set(event, startRoot(input, event))
+      follow()
+      // Once the event is over, also when a handler stopped it, and unless the input is gone.
+      setTimeout(() => {
+        routes.delete(event)
+        followRef.current?.()
+      })
+    }
+
+    for (const type of CLIPBOARD) {
+      input.addEventListener(type, route, true)
+    }
+    followRef.current = follow
+    follow()
+    return () => {
+      for (const type of CLIPBOARD) {
+        input.removeEventListener(type, route, true)
+      }
+      followRef.current = undefined
+      listenOnly(new Set())
+    }
+  }, [input, onClipboard])
+
+  useLayoutEffect(() => {
+    if (!input || !ownerDocument) {
+      return undefined
+    }
+
+    type Method = 'addEventListener' | 'removeEventListener'
     // What the document sees of the input: the input, or the host of the outermost closed shadow
     // root around it. An open root hides nothing.
     const seenFrom = (node: Node = input, shown = node): Node => {
@@ -173,12 +168,10 @@ export const useMentionsDocumentEvents = ({
     }
 
     listen('addEventListener')
-    follow()
+    // The clipboard's listeners move to this document too.
+    followRef.current?.()
     return () => {
       listen('removeEventListener')
-      for (const node of listening) {
-        listenOn(node, 'removeEventListener')
-      }
     }
-  }, [input, ownerDocument, onBeforeInput, onClipboard, onSelectionChange])
+  }, [input, ownerDocument, onBeforeInput, onSelectionChange])
 }
