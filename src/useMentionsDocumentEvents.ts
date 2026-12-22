@@ -44,30 +44,17 @@ export const useMentionsDocumentEvents = ({
     // on its way when an ancestor moved the input still goes there. Only the root the input was
     // in when the event started sees the input as its target.
     const roots = new Set<Node>()
-    const listenOnRoots = (method: Method): void => {
-      for (const root of roots) {
-        for (const type of CLIPBOARD) {
-          root[method](type, handleClipboard)
-        }
-      }
-    }
-    // An input that moved to another root takes a listener along before its next event gets
-    // there. Adding a listener that is already there does nothing.
-    const followRoot = (): void => {
-      roots.add(input.getRootNode())
-      listenOnRoots('addEventListener')
-    }
     // Where the event started, as far as the document can tell: at the input, or at the host of a
     // shadow root around it, which is all that a closed root shows. Undefined for anywhere else.
     const origin = (event: Event): Node | undefined => {
       const [first] = event.composedPath()
-      let node: Node | undefined = input
+      let node: Partial<Node> | undefined = input
       while (node && node !== first) {
-        const root = node.getRootNode() as Partial<ShadowRoot>
-        // 11 is a document fragment, which a shadow root is.
-        node = root.nodeType === 11 ? root.host : undefined
+        // A shadow root has a host and a document does not. The top of a detached tree can be a
+        // link, whose `host` is a string with no root of its own.
+        node = (node.getRootNode?.() as Partial<ShadowRoot> | undefined)?.host
       }
-      return node
+      return node as Node | undefined
     }
     // Before an ancestor can stop it. The input's own listener takes the event that does not
     // reach the document, such as one that stays in a shadow root. A closed root hides which of
@@ -94,14 +81,21 @@ export const useMentionsDocumentEvents = ({
       ownerDocument[method]('selectionchange', handleSelectionChange)
       for (const type of CLIPBOARD) {
         input[method](type, followRoot, true)
+        for (const root of roots) {
+          root[method](type, handleClipboard)
+        }
       }
+    }
+    // An input that moved to another root takes a listener along before its next event gets
+    // there. Adding a listener that is already there does nothing.
+    const followRoot = (): void => {
+      roots.add(input.getRootNode())
+      listen('addEventListener')
     }
 
     followRoot()
-    listen('addEventListener')
     return () => {
       listen('removeEventListener')
-      listenOnRoots('removeEventListener')
     }
   }, [input, ownerDocument, onBeforeInput, onClipboard, onSelectionChange])
 }
