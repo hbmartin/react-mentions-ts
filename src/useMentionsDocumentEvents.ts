@@ -13,7 +13,8 @@ const CLIPBOARD = ['copy', 'cut', 'paste']
 /**
  * Handles the input's clipboard events at its root, its document or its shadow root, after the
  * app's handlers below that root: React listens on its root container or a portal's container,
- * or on the root itself, added before this. A handler outside a shadow root runs afterwards.
+ * or on the root itself, added before this. A native listener above a shadow root that the event
+ * bubbles to runs afterwards.
  */
 export const useMentionsDocumentEvents = ({
   input,
@@ -39,32 +40,37 @@ export const useMentionsDocumentEvents = ({
       }
     }
     type Method = 'addEventListener' | 'removeEventListener'
-    let root: Node | undefined
-    const listenOnRoot = (method: Method): void => {
-      for (const type of CLIPBOARD) {
-        root?.[method](type, handleClipboard)
+    // Each root the input has been in keeps its listener until unmount, since an event that was
+    // on its way when an ancestor moved the input still goes there. Only the root the input was
+    // in when the event started sees the input as its target.
+    const roots = new Set<Node>()
+    // Where the event started, as far as the document can tell: at the input, or at the host of a
+    // shadow root around it, which is all that a closed root shows. Undefined for anywhere else.
+    const origin = (event: Event): Node | undefined => {
+      const [first] = event.composedPath()
+      let node: Partial<Node> | undefined = input
+      while (node && node !== first) {
+        // A shadow root has a host and a document does not. The top of a detached tree can be a
+        // link, whose `host` is a string with no root of its own.
+        node = (node.getRootNode?.() as Partial<ShadowRoot> | undefined)?.host
       }
-    }
-    // An input that moved to another root takes the listener along before its event gets there.
-    const followRoot = (): void => {
-      if (root !== input.getRootNode()) {
-        listenOnRoot('removeEventListener')
-        root = input.getRootNode()
-        listenOnRoot('addEventListener')
-      }
+      return node as Node | undefined
     }
     // Before an ancestor can stop it. The input's own listener takes the event that does not
-    // reach the document, such as one that stays in a shadow root.
+    // reach the document, such as one that stays in a shadow root. A closed root hides which of
+    // its fields an event came from, so its host counts while the input has focus: only the
+    // focused field gets the browser's `beforeinput`.
     const captureEarly = (event: Event): void => {
-      if (event.target === input || isFocused(input)) {
+      const from = origin(event)
+      if (from && (from === input || isFocused(input))) {
         onBeforeInput(event)
       }
     }
     // Inside a shadow root, Chromium sends `selectionchange` to the document only, and Firefox
     // and WebKit send it to the input, from which it does not leave the root. Outside of one,
-    // theirs reaches both.
+    // theirs reaches both, and the input's own listener already had it.
     const handleSelectionChange = (event: Event): void => {
-      if (event.target !== input) {
+      if (!origin(event)) {
         onSelectionChange()
       }
     }
@@ -75,14 +81,21 @@ export const useMentionsDocumentEvents = ({
       ownerDocument[method]('selectionchange', handleSelectionChange)
       for (const type of CLIPBOARD) {
         input[method](type, followRoot, true)
+        for (const root of roots) {
+          root[method](type, handleClipboard)
+        }
       }
+    }
+    // An input that moved to another root takes a listener along before its next event gets
+    // there. Adding a listener that is already there does nothing.
+    const followRoot = (): void => {
+      roots.add(input.getRootNode())
+      listen('addEventListener')
     }
 
     followRoot()
-    listen('addEventListener')
     return () => {
       listen('removeEventListener')
-      listenOnRoot('removeEventListener')
     }
   }, [input, ownerDocument, onBeforeInput, onClipboard, onSelectionChange])
 }

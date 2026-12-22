@@ -74,6 +74,18 @@ describe('useMentionsDocumentEvents', () => {
       expect(fire(other, [event])).toEqual([])
     })
 
+    it('hears of a clipboard event that an ancestor moves the input on, and of the next', () => {
+      const { host, input } = setup(mode)
+      const { root: next } = setup('closed')
+      render(<Harness input={input} />)
+      // The event goes on along the way it started on.
+      host.addEventListener('copy', () => next.append(input), { capture: true, once: true })
+
+      expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+      expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+      expect(fire(input, clipboard(false))).toEqual(CLIPBOARD)
+    })
+
     it('hears once of each selection change, wherever the browser sends it', () => {
       const { input } = setup(mode)
       render(<Harness input={input} />)
@@ -81,6 +93,9 @@ describe('useMentionsDocumentEvents', () => {
 
       expect(fire(input, [selectionChange()])).toEqual(['selectionchange'])
       expect(fire(document, [selectionChange()])).toEqual(['selectionchange'])
+      // A synthetic one can also leave a shadow root, and be sent again.
+      const composed = new Event('selectionchange', { bubbles: true, composed: true })
+      expect(fire(input, [composed, composed])).toEqual(['selectionchange', 'selectionchange'])
     })
 
     it('hears of beforeinput that an ancestor stops on its way to the focused input', () => {
@@ -91,6 +106,21 @@ describe('useMentionsDocumentEvents', () => {
 
       const event = new Event('beforeinput', { bubbles: true, cancelable: true, composed: true })
       expect(fire(input, [event])).toEqual(['beforeinput'])
+    })
+
+    it('hears of no beforeinput that another field gets while the input has focus', () => {
+      const { input, root } = setup(mode)
+      const beside = document.createElement('textarea')
+      root.append(beside)
+      const { input: outside } = setup()
+      render(<Harness input={input} />)
+      input.focus()
+      const beforeInput = () =>
+        new Event('beforeinput', { bubbles: true, cancelable: true, composed: true })
+
+      expect(fire(outside, [beforeInput()])).toEqual([])
+      // A closed root hides which of its fields an event came from.
+      expect(fire(beside, [beforeInput()])).toEqual(mode === 'closed' ? ['beforeinput'] : [])
     })
   })
 
