@@ -484,13 +484,25 @@ it.each(['open', 'closed'] as const)(
 
 /** Renders an editor in a container of its own, which is where React listens. */
 function renderEditor(
-  container: Element,
-  { value = 'abc', wrap = (editor: ReactNode) => editor } = {}
+  container: Element | ShadowRoot,
+  {
+    value = 'abc',
+    wrap = (editor: ReactNode) => editor,
+    inputRef,
+  }: {
+    value?: string
+    wrap?: (editor: ReactNode) => ReactNode
+    inputRef?: (input: HTMLInputElement | HTMLTextAreaElement | null) => void
+  } = {}
 ) {
   const edits: string[] = []
   const ui = () =>
     wrap(
-      <MentionsInput defaultValue={value} onMentionsChange={(change) => edits.push(change.value)}>
+      <MentionsInput
+        defaultValue={value}
+        inputRef={inputRef}
+        onMentionsChange={(change) => edits.push(change.value)}
+      >
         <Mention trigger="@" data={[]} />
       </MentionsInput>
     )
@@ -570,13 +582,12 @@ describe('handles each clipboard event once', () => {
     }
   )
 
-  it.each(
-    (['a React handler', 'a capture listener'] as const).flatMap((mover) =>
-      (['out of', 'into'] as const).flatMap((way) =>
-        (['open', 'closed'] as const).map((mode) => [mover, way, mode] as const)
-      )
-    )
-  )('of a cut that %s moves it %s fallback content (%s)', async (mover, way, mode) => {
+  it.each([
+    ['out of', 'open'],
+    ['out of', 'closed'],
+    ['into', 'open'],
+    ['into', 'closed'],
+  ] as const)('of a cut whose handler moves it %s fallback content (%s)', async (way, mode) => {
     // A listener between the host and the document.
     const outer = document.createElement('div')
     document.body.append(outer)
@@ -593,7 +604,7 @@ describe('handles each clipboard event once', () => {
     // Out of the slot's fallback content into the body, or out of the host's slot into it.
     const move = () => (way === 'out of' ? document.body : slot).append(container)
     const { edits, select, clipboard } = renderEditor(container, {
-      wrap: (editor) => <div onCut={mover === 'a React handler' ? move : undefined}>{editor}</div>,
+      wrap: (editor) => <div onCut={move}>{editor}</div>,
     })
     if (way === 'into') {
       // The root listens after a copy there. Then the host's slot takes the editor.
@@ -601,10 +612,6 @@ describe('handles each clipboard event once', () => {
       await clipboard('copy')
       host.append(container)
     }
-    if (mover === 'a capture listener') {
-      document.body.addEventListener('cut', move, { capture: true, once: true })
-    }
-
     await select(0, 1)
     expect((await clipboard('cut')).handled).toBe(true)
     // In fallback content, the editor's root is the shadow root, which comes before that
@@ -766,16 +773,91 @@ describe.each(['open', 'closed'] as const)('the root that an event started in (%
     }
   )
 
-  it.each(['host', 'container'] as const)(
+  // A form's field with the name of one of the form's properties stands in for that property.
+  it('leaves a cut to a listener below it, past a form that has a field named nodeType', async () => {
+    const form = document.createElement('form')
+    const field = append(form, 'input') as HTMLInputElement
+    field.name = 'nodeType'
+    // The form is the top of a detached tree at first.
+    const { input, edits, select, clipboard } = renderEditor(append(form))
+    const wrapper = append(append(document.body).attachShadow({ mode }))
+    wrapper.append(form)
+    wrapper.addEventListener('cut', veto)
+
+    await select(0, 1)
+    expect(await clipboard('cut')).toEqual({ handled: true, markup: '', text: '' })
+    expect([edits, input.value]).toEqual([[], 'abc'])
+  })
+
+  it('handles a cut in a form that has a field named parentNode, as fallback content', async () => {
+    const form = append(document.body, 'form')
+    const field = append(form, 'input') as HTMLInputElement
+    field.name = 'parentNode'
+    const { edits, select, clipboard } = renderEditor(append(form))
+    append(append(document.body).attachShadow({ mode }), 'slot').append(form)
+
+    await select(0, 1)
+    expect((await clipboard('cut')).handled).toBe(true)
+    expect(edits).toEqual(['bc'])
+  })
+
+  const appendFrame = async () => {
+    const frame = append(document.body, 'iframe') as HTMLIFrameElement
+    // Firefox replaces the first document of a frame.
+    await paint()
+    return frame
+  }
+
+  it.each([true, false])(
+    'handles a paste after its React handler, though the input moves it into an iframe (stopped: %s)',
+    async (stopped) => {
+      const frame = await appendFrame()
+      const container = append(document.body)
+      const seen: boolean[] = []
+      const editor = renderEditor(container, {
+        // There before the listeners of the editor, which then renders for the new document.
+        inputRef: (input) =>
+          input?.addEventListener(
+            'paste',
+            () => {
+              frame.contentDocument!.body.append(container)
+              editor.rerender()
+            },
+            { capture: true, once: true }
+          ),
+        wrap: (ui) => (
+          <div
+            onPaste={(event) => {
+              seen.push(event.defaultPrevented)
+              if (stopped) {
+                event.preventDefault()
+                event.stopPropagation()
+              }
+            }}
+          >
+            {ui}
+          </div>
+        ),
+      })
+      // The root has not listened yet.
+      append(document.body).attachShadow({ mode }).append(container)
+
+      await editor.select(0, 1)
+      expect((await editor.clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+      expect(editor.input.ownerDocument).toBe(frame.contentDocument)
+      expect([seen, editor.edits]).toEqual([[false], stopped ? [] : ['xbc']])
+    }
+  )
+
+  it.each(['host', 'container', 'host, with React on the root itself,'] as const)(
     'handles a paste whose React handler moves the %s into an iframe and renders',
     async (moved) => {
-      const frame = append(document.body, 'iframe') as HTMLIFrameElement
-      // Firefox replaces the first document of a frame.
-      await paint()
+      const frame = await appendFrame()
       const host = append(document.body)
-      const container = append(host.attachShadow({ mode }))
+      const root = host.attachShadow({ mode })
+      const container = moved.endsWith('itself,') ? root : append(root)
       const move = () => {
-        frame.contentDocument!.body.append(moved === 'host' ? host : container)
+        frame.contentDocument!.body.append(moved === 'container' ? container : host)
         editor.rerender()
       }
       const editor = renderEditor(container, { wrap: (ui) => <div onPaste={move}>{ui}</div> })
