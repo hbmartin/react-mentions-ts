@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { isFocused } from './utils/shadowRoot'
 
 interface UseMentionsDocumentEventsArgs {
@@ -7,6 +7,8 @@ interface UseMentionsDocumentEventsArgs {
   onClipboard: (event: ClipboardEvent) => void
   onSelectionChange: () => void
 }
+
+type Method = 'addEventListener' | 'removeEventListener'
 
 const CLIPBOARD = ['copy', 'cut', 'paste']
 
@@ -22,22 +24,115 @@ const isShadowRoot = (node: unknown): node is ShadowRoot =>
  * slot is asked for its place, as a form's fields can stand in for the form's own properties. A
  * node that a capture listener moves into or out of a slot's fallback content reads as the other.
  */
-const startRoot = (input: Node, event: Event): Node => {
+const startRoot = (event: Event): Node => {
   let depth = 0
-  let last = input
-  for (const node of event.composedPath() as Node[]) {
+  let last = event.currentTarget as Node
+  for (const node of event.composedPath() as Array<Node & { window?: unknown }>) {
+    // The window, after the document, is not a node, and a page's names show up as properties of
+    // it, but none of them can stand in for this one.
+    if (node.window === node) {
+      break
+    }
     if (isShadowRoot(node) && !depth--) {
       return node
     }
     if ((node as Element).localName === 'slot' && !node.contains(last)) {
       depth++
     }
-    // The window, after the document, is not a node.
-    if (node.nodeType) {
-      last = node
-    }
+    last = node
   }
   return last
+}
+
+/**
+ * Sends each clipboard event of the input to one root, chosen at the input, before the event gets
+ * back out to it: the root that the input was in when the event started, wherever a handler moves
+ * it on the way. That is the last root to see the input as the target, so the app's handlers below
+ * it run first.
+ *
+ * This outlives the effect that starts it, which can start again while an event is on its way, as
+ * when a handler hides and shows the editor in an `<Activity>`: a listener that is removed and
+ * added again misses the event that its node is handling.
+ */
+const createClipboardRouter = () => {
+  // None while the editor is hidden or gone.
+  let input: HTMLElement | null = null
+  let onClipboard: (event: ClipboardEvent) => void
+  // The root of each event that can still be on its way. There can be more than one, as a handler
+  // can send an event while it handles another.
+  const routes = new Map<Event, Node>()
+  let listening = new Set<Node>()
+
+  const handleClipboard = (event: Event): void => {
+    if (
+      event.target === input &&
+      routes.get(event) === event.currentTarget &&
+      // `cancelBubble` says whether a handler stopped the event. One on the root itself, as
+      // when React renders all of it, does not keep the event from this listener.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- only setting it is replaced, by stopPropagation(); nothing else reads that flag.
+      !event.cancelBubble
+    ) {
+      onClipboard(event as ClipboardEvent)
+    }
+  }
+  /** Listens on the input's document, its root and the root of each event, and on nothing else. */
+  const follow = (): void => {
+    const roots = new Set(routes.values())
+    if (input) {
+      roots.add(input.ownerDocument).add(input.getRootNode())
+    }
+    for (const type of CLIPBOARD) {
+      for (const root of listening) {
+        if (!roots.has(root)) {
+          root.removeEventListener(type, handleClipboard)
+        }
+      }
+      for (const root of roots) {
+        // Adding it again keeps its place.
+        root.addEventListener(type, handleClipboard)
+      }
+    }
+    listening = roots
+  }
+  const route = (event: Event): void => {
+    if (routes.size === 0) {
+      // By the next task all of these events are over, also those that a handler stopped.
+      setTimeout(() => {
+        routes.clear()
+        follow()
+      })
+    }
+    const root = startRoot(event)
+    routes.set(event, root)
+    if (!listening.has(root)) {
+      follow()
+    }
+  }
+  // An earlier listener on the input can start the effect again before `route` has run.
+  const routeMissed = (event: Event): void => {
+    if (!routes.has(event)) {
+      route(event)
+    }
+  }
+
+  const start = (element: HTMLElement, handler: typeof onClipboard) => {
+    const listen = (method: Method): void => {
+      for (const type of CLIPBOARD) {
+        element[method](type, route, true)
+        element[method](type, routeMissed)
+      }
+    }
+    input = element
+    onClipboard = handler
+    listen('addEventListener')
+    follow()
+    return () => {
+      input = null
+      listen('removeEventListener')
+      follow()
+    }
+  }
+  return { follow, start }
 }
 
 /**
@@ -55,83 +150,20 @@ export const useMentionsDocumentEvents = ({
 }: UseMentionsDocumentEventsArgs): void => {
   // An input that moves to another document, such as an iframe's, stays the same element.
   const ownerDocument = input?.ownerDocument
-  const followRef = useRef<() => void>(undefined)
+  const [clipboard] = useState(createClipboardRouter)
 
   // This does not start again when the input moves to another document, as a handler can move it
   // there and render while an event is on its way.
-  useLayoutEffect(() => {
-    if (!input) {
-      return undefined
-    }
-
-    // Each event is handled at one root, chosen at the input, before the event gets back out to
-    // it: the root that the input was in when it started, wherever a handler moves it on the way.
-    // That is the last root to see the input as the target, so the app's handlers below it run
-    // first.
-    const routes = new Map<Event, Node>()
-    const handleClipboard = (event: Event): void => {
-      if (
-        event.target === input &&
-        routes.get(event) === event.currentTarget &&
-        // `cancelBubble` says whether a handler stopped the event. One on the root itself, as
-        // when React renders all of it, does not keep the event from this listener.
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- only setting it is replaced, by stopPropagation(); nothing else reads that flag.
-        !event.cancelBubble
-      ) {
-        onClipboard(event as ClipboardEvent)
-      }
-    }
-    let listening = new Set<Node>()
-    const listenOnly = (roots: Set<Node>): void => {
-      for (const type of CLIPBOARD) {
-        for (const root of listening) {
-          if (!roots.has(root)) {
-            root.removeEventListener(type, handleClipboard)
-          }
-        }
-        for (const root of roots) {
-          if (!listening.has(root)) {
-            root.addEventListener(type, handleClipboard)
-          }
-        }
-      }
-      listening = roots
-    }
-    // The document and the input's root listen, and so does the root of each event that is still
-    // on its way, as one that a handler sent can be dispatched inside another.
-    const follow = (): void => {
-      listenOnly(new Set([input.ownerDocument, input.getRootNode(), ...routes.values()]))
-    }
-    const route = (event: Event): void => {
-      routes.set(event, startRoot(input, event))
-      follow()
-      // Once the event is over, also when a handler stopped it, and unless the input is gone.
-      setTimeout(() => {
-        routes.delete(event)
-        followRef.current?.()
-      })
-    }
-
-    for (const type of CLIPBOARD) {
-      input.addEventListener(type, route, true)
-    }
-    followRef.current = follow
-    follow()
-    return () => {
-      for (const type of CLIPBOARD) {
-        input.removeEventListener(type, route, true)
-      }
-      followRef.current = undefined
-      listenOnly(new Set())
-    }
-  }, [input, onClipboard])
+  useLayoutEffect(
+    () => (input ? clipboard.start(input, onClipboard) : undefined),
+    [clipboard, input, onClipboard]
+  )
 
   useLayoutEffect(() => {
     if (!input || !ownerDocument) {
       return undefined
     }
 
-    type Method = 'addEventListener' | 'removeEventListener'
     // What the document sees of the input: the input, or the host of the outermost closed shadow
     // root around it. An open root hides nothing.
     const seenFrom = (node: Node = input, shown = node): Node => {
@@ -169,9 +201,9 @@ export const useMentionsDocumentEvents = ({
 
     listen('addEventListener')
     // The clipboard's listeners move to this document too.
-    followRef.current?.()
+    clipboard.follow()
     return () => {
       listen('removeEventListener')
     }
-  }, [input, ownerDocument, onBeforeInput, onSelectionChange])
+  }, [clipboard, input, ownerDocument, onBeforeInput, onSelectionChange])
 }

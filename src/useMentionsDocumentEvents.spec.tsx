@@ -1,6 +1,7 @@
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { act, render } from '@testing-library/react'
+import { Activity } from 'react'
 import { flushSync } from 'react-dom'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
@@ -40,16 +41,25 @@ const clipboard = (composed = true) =>
 /** Lets the task after an event run, which drops the listeners that only the event needed. */
 const nextTask = () => new Promise((resolve) => setTimeout(resolve))
 
-/** Counts the clipboard listeners added to and removed from the target from now on. */
+/** Counts the clipboard listeners that the target gets from now on and still has. */
 const countListeners = (target: EventTarget) => {
-  const spies = [vi.spyOn(target, 'addEventListener'), vi.spyOn(target, 'removeEventListener')]
+  const add = target.addEventListener.bind(target)
+  const remove = target.removeEventListener.bind(target)
+  const live = new Map(CLIPBOARD.map((type) => [type, new Set<unknown>()]))
+  target.addEventListener = (type: string, ...rest: [EventListener]) => {
+    live.get(type)?.add(rest[0])
+    add(type, ...rest)
+  }
+  target.removeEventListener = (type: string, ...rest: [EventListener]) => {
+    live.get(type)?.delete(rest[0])
+    remove(type, ...rest)
+  }
   onTestFinished(() => {
-    for (const spy of spies) {
-      spy.mockRestore()
-    }
+    // The target's own, over those that it inherits.
+    Reflect.deleteProperty(target, 'addEventListener')
+    Reflect.deleteProperty(target, 'removeEventListener')
   })
-  return () =>
-    spies.map((spy) => spy.mock.calls.filter(([type]) => CLIPBOARD.includes(type)).length)
+  return () => [...live.values()].reduce((sum, { size }) => sum + size, 0)
 }
 
 const setup = (mode: ShadowRootMode | 'none' = 'none') => {
@@ -61,6 +71,9 @@ const setup = (mode: ShadowRootMode | 'none' = 'none') => {
   root.append(input)
   return { host, input, root }
 }
+
+// Before the editor unmounts, which leaves an event's listeners to that task.
+afterEach(nextTask)
 
 describe('useMentionsDocumentEvents', () => {
   describe.each(['none', 'open', 'closed'] as const)('with shadow root: %s', (mode) => {
@@ -143,6 +156,50 @@ describe('useMentionsDocumentEvents', () => {
       ])
     })
 
+    // As when a handler hides and shows the editor, which React does by its effects.
+    it.each([
+      ['the input', 'in capture'],
+      ['the input', 'in bubble'],
+      ['the root', 'in capture'],
+      ['the root', 'in bubble'],
+    ] as const)(
+      'hears once of a paste when a listener on %s, %s, hides and shows the editor',
+      async (at, phase) => {
+        const { input, root } = setup(mode)
+        const editor = (visible: boolean) => (
+          <Activity mode={visible ? 'visible' : 'hidden'}>
+            <Harness input={input} />
+          </Activity>
+        )
+        let shown = [false, true]
+        // There before the listeners of the editor.
+        ;(at === 'the input' ? input : root).addEventListener(
+          'paste',
+          () => {
+            for (const visible of shown) {
+              flushSync(() => rerender(editor(visible)))
+            }
+          },
+          phase === 'in capture'
+        )
+        const listeners = countListeners(document)
+        const { rerender } = render(editor(true))
+        const paste = () => {
+          heard.length = 0
+          input.dispatchEvent(new Event('paste', { bubbles: true, composed: true }))
+          return [...heard]
+        }
+
+        expect(paste()).toEqual(['paste'])
+        expect(paste()).toEqual(['paste'])
+        // A hidden editor hears nothing, and listens on nothing once the paste is over.
+        shown = [false]
+        expect(paste()).toEqual([])
+        await nextTask()
+        expect(listeners()).toBe(0)
+      }
+    )
+
     it('hears once of a selection change that a capture listener moves the input on', () => {
       const { input } = setup(mode)
       const { root: closed } = setup('closed')
@@ -216,6 +273,19 @@ describe('useMentionsDocumentEvents', () => {
     })
   })
 
+  it('hears of a clipboard event that its own listener moves it out of a slot on', () => {
+    const { input, root } = setup('open')
+    const slot = document.createElement('slot')
+    root.append(slot)
+    // Fallback content: the event does not enter this root through the slot.
+    slot.append(input)
+    input.addEventListener('paste', () => document.body.append(input), { once: true })
+    onTestFinished(() => input.remove())
+    render(<Harness input={input} />)
+
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+  })
+
   it.each(['open', 'closed'] as const)('follows an input into another root (%s)', (mode) => {
     const { input } = setup()
     const { root } = setup(mode)
@@ -235,8 +305,8 @@ describe('useMentionsDocumentEvents', () => {
     // Appending to another document adopts the same element.
     document.implementation.createHTMLDocument().body.append(input)
     rerender(<Harness input={input} />)
-    // One for each of the clipboard events, and none of them is left on the old document.
-    expect(listeners()).toEqual([3, 3])
+    // None of them is left on the old document.
+    expect(listeners()).toBe(0)
 
     const selectionChange = new Event('selectionchange')
     expect(fire(input, clipboard())).toEqual(CLIPBOARD)
@@ -261,11 +331,12 @@ describe('useMentionsDocumentEvents', () => {
       input.dispatchEvent(new Event('paste', { bubbles: true, composed: true }))
 
       expect(heard).toEqual(stopped ? [] : ['paste'])
-      expect(listeners()).toEqual([3, 0])
+      // One for each of the clipboard events.
+      expect(listeners()).toBe(3)
       await nextTask()
-      expect(listeners()).toEqual([3, 3])
+      expect(listeners()).toBe(0)
       unmount()
-      expect(listeners()).toEqual([3, 3])
+      expect(listeners()).toBe(0)
     }
   )
 
@@ -276,7 +347,24 @@ describe('useMentionsDocumentEvents', () => {
     expect(fire(input, clipboard())).toEqual(CLIPBOARD)
     unmount()
     await nextTask()
-    expect(listeners()).toEqual([3, 3])
+    expect(listeners()).toBe(0)
+  })
+
+  it('looks for the listeners it needs once after all the clipboard events of a task', async () => {
+    const { input } = setup()
+    render(<Harness input={input} />)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const reads = vi.spyOn(input, 'getRootNode')
+    onTestFinished(() => timers.mockRestore())
+    heard.length = 0
+    for (let sent = 0; sent < 100; sent++) {
+      input.dispatchEvent(new Event('copy', { bubbles: true, composed: true }))
+    }
+
+    expect(heard).toHaveLength(100)
+    expect([timers.mock.calls.length, reads.mock.calls.length]).toEqual([1, 0])
+    await nextTask()
+    expect(reads).toHaveBeenCalledTimes(1)
   })
 
   it('neither reads the way of a clipboard event in another field nor keeps the event', async () => {
@@ -341,37 +429,30 @@ describe('useMentionsDocumentEvents', () => {
     ['a container', 'the same event'],
     ['a shadow root', 'a new event'],
     ['a shadow root', 'the same event'],
-  ] as const)(
-    'listens on %s once, and only while it needs it, as it gets %s',
-    async (kind, sent) => {
-      const input = document.createElement('textarea')
-      const containers = [1, 2, 3].map(() => document.createElement('div'))
-      const roots = containers.map((container) =>
-        kind === 'a container' ? container : container.attachShadow({ mode: 'closed' })
-      )
-      const hosts = kind === 'a container' ? [] : containers.map((host) => countListeners(host))
-      const listeners = roots.map((root) => countListeners(root))
-      roots[0].append(input)
-      const { unmount } = render(<Harness input={input} />)
-      const event = new Event('copy', { bubbles: true })
-      for (const root of [...roots, roots[2]]) {
-        root.append(input)
-        const next = sent === 'the same event' ? event : new Event('copy', { bubbles: true })
-        expect(fire(input, [next])).toEqual(['copy'])
-        await nextTask()
-      }
-
+  ] as const)('listens on %s only while it needs it, as it gets %s', async (kind, sent) => {
+    const input = document.createElement('textarea')
+    const containers = [1, 2, 3].map(() => document.createElement('div'))
+    const roots = containers.map((container) =>
+      kind === 'a container' ? container : container.attachShadow({ mode: 'closed' })
+    )
+    const hosts = kind === 'a container' ? [] : containers.map((host) => countListeners(host))
+    const listeners = roots.map((root) => countListeners(root))
+    roots[0].append(input)
+    const { unmount } = render(<Harness input={input} />)
+    const event = new Event('copy', { bubbles: true })
+    for (const root of [...roots, roots[2]]) {
+      root.append(input)
+      const next = sent === 'the same event' ? event : new Event('copy', { bubbles: true })
+      expect(fire(input, [next])).toEqual(['copy'])
+      expect(hosts.map((count) => count())).toEqual(hosts.map(() => 0))
+      await nextTask()
       // One for each of the clipboard events.
-      expect(listeners.map((count) => count())).toEqual([
-        [3, 3],
-        [3, 3],
-        [3, 0],
-      ])
-      unmount()
-      expect(listeners[2]()).toEqual([3, 3])
-      expect(hosts.flatMap((count) => count())).toEqual(hosts.flatMap(() => [0, 0]))
+      expect(listeners.map((count) => count())).toEqual(roots.map((at) => (at === root ? 3 : 0)))
     }
-  )
+
+    unmount()
+    expect(listeners.map((count) => count())).toEqual([0, 0, 0])
+  })
 
   it('hears each clipboard event once after its detached container is appended', () => {
     const container = document.createElement('div')
