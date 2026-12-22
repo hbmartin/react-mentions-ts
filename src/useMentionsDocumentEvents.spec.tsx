@@ -229,6 +229,37 @@ describe('useMentionsDocumentEvents', () => {
     }
   )
 
+  it('listens on each root once, and only while it needs it', () => {
+    const input = document.createElement('textarea')
+    const containers = [1, 2, 3].map(() => document.createElement('div'))
+    const spies = containers.map(
+      (container) =>
+        [
+          vi.spyOn(container, 'addEventListener'),
+          vi.spyOn(container, 'removeEventListener'),
+        ] as const
+    )
+    const calls = () =>
+      spies.map((pair) =>
+        pair.map((spy) => spy.mock.calls.filter(([type]) => CLIPBOARD.includes(type)).length)
+      )
+    containers[0].append(input)
+    const { unmount } = render(<Harness input={input} />)
+    for (const container of [...containers, containers[2]]) {
+      container.append(input)
+      expect(fire(input, [new Event('copy', { bubbles: true })])).toEqual(['copy'])
+    }
+
+    // Each of the clipboard events, in capture and as it bubbles.
+    expect(calls()).toEqual([
+      [6, 6],
+      [6, 6],
+      [6, 0],
+    ])
+    unmount()
+    expect(calls()[2]).toEqual([6, 6])
+  })
+
   it('hears each clipboard event once after its detached container is appended', () => {
     const container = document.createElement('div')
     const input = document.createElement('textarea')
