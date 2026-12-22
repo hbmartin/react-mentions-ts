@@ -39,7 +39,10 @@ To handle a copy, cut or paste yourself, call both `event.preventDefault()` and 
 
 ## Does `MentionsInput` work inside a shadow root?
 
-Yes, in an open or a closed one, also when it's portalled into one. One case isn't covered: a capture listener that moves the editor out of a closed shadow root while a `beforeinput` is on its way, when a listener on the way then stops that event. `MentionsInput` then can't tell what a replacement that doesn't name the text it replaces, such as a spelling correction, replaced, and can lose part of it. Move the editor before or after the event instead.
+Yes, in an open or a closed one, also when it's portalled into one. Two cases aren't covered, both with a capture listener that moves the editor while an event is on its way. Move the editor before or after the event instead.
+
+- The listener moves the editor out of a closed shadow root during a `beforeinput`, and a listener on the way then stops that event. `MentionsInput` then can't tell what a replacement that doesn't name the text it replaces, such as a spelling correction, replaced, and can lose part of it.
+- The listener moves the editor into or out of a slot's fallback content during a copy, cut or paste, and that event is the first one since the editor moved into its current shadow root. Moved out, `MentionsInput` can miss the event. Moved in, it can handle the event before a handler that would have stopped it.
 
 ## `onBlur` isn't firing with the expected signature
 

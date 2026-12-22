@@ -74,6 +74,24 @@ describe('useMentionsDocumentEvents', () => {
       expect(fire(other, [event])).toEqual([])
     })
 
+    it.each([true, false])(
+      'hears of an event that an ancestor stopped, sent again from another root (composed: %s)',
+      (composed) => {
+        const { input, root } = setup(mode)
+        const { root: next } = setup('closed')
+        render(<Harness input={input} />)
+        root.addEventListener('paste', (event) => event.stopPropagation(), {
+          capture: true,
+          once: true,
+        })
+        const event = new Event('paste', { bubbles: true, composed })
+
+        expect(fire(input, [event])).toEqual([])
+        next.append(input)
+        expect(fire(input, [event])).toEqual(['paste'])
+      }
+    )
+
     it('hears of a clipboard event that an ancestor moves the input on, and of the next', () => {
       const { host, input } = setup(mode)
       const { root: next } = setup('closed')
@@ -192,14 +210,37 @@ describe('useMentionsDocumentEvents', () => {
 
   it('follows an input into another document at the next render', () => {
     const { input } = setup()
+    const spies = [
+      vi.spyOn(document, 'addEventListener'),
+      vi.spyOn(document, 'removeEventListener'),
+    ] as const
     const { rerender } = render(<Harness input={input} />)
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
     // Appending to another document adopts the same element.
     document.implementation.createHTMLDocument().body.append(input)
     rerender(<Harness input={input} />)
+    // Each of the clipboard events, in capture and as it bubbles, is off the old document again.
+    expect(
+      spies.map((spy) => spy.mock.calls.filter(([type]) => CLIPBOARD.includes(type)).length)
+    ).toEqual([6, 6])
 
     const selectionChange = new Event('selectionchange')
     expect(fire(input, clipboard())).toEqual(CLIPBOARD)
     expect(fire(input.ownerDocument, [selectionChange])).toEqual(['selectionchange'])
+  })
+
+  it('leaves an event to a handler at the top of a detached tree, also as the input moves', () => {
+    const top = document.createElement('div')
+    const slot = document.createElement('slot')
+    top.attachShadow({ mode: 'open' }).append(slot)
+    const input = document.createElement('textarea')
+    top.append(input)
+    top.addEventListener('cut', (event) => event.stopPropagation())
+    // Into the slot's fallback content, which is in the shadow root, below that handler.
+    top.addEventListener('cut', () => slot.append(input), { capture: true, once: true })
+    render(<Harness input={input} />)
+
+    expect(fire(input, [new Event('cut', { bubbles: true, composed: true })])).toEqual([])
   })
 
   it.each(['an element', 'a fragment'] as const)(
@@ -229,9 +270,17 @@ describe('useMentionsDocumentEvents', () => {
     }
   )
 
-  it('listens on each root once, and only while it needs it', () => {
+  it.each([
+    ['a container', 'a new event'],
+    ['a container', 'the same event'],
+    ['the host of a shadow root', 'a new event'],
+    ['the host of a shadow root', 'the same event'],
+  ] as const)('listens on %s once, and only while it needs it, as it gets %s', (kind, sent) => {
     const input = document.createElement('textarea')
     const containers = [1, 2, 3].map(() => document.createElement('div'))
+    const roots = containers.map((container) =>
+      kind === 'a container' ? container : container.attachShadow({ mode: 'closed' })
+    )
     const spies = containers.map(
       (container) =>
         [
@@ -243,11 +292,13 @@ describe('useMentionsDocumentEvents', () => {
       spies.map((pair) =>
         pair.map((spy) => spy.mock.calls.filter(([type]) => CLIPBOARD.includes(type)).length)
       )
-    containers[0].append(input)
+    roots[0].append(input)
     const { unmount } = render(<Harness input={input} />)
-    for (const container of [...containers, containers[2]]) {
-      container.append(input)
-      expect(fire(input, [new Event('copy', { bubbles: true })])).toEqual(['copy'])
+    const event = new Event('copy', { bubbles: true })
+    for (const root of [...roots, roots[2]]) {
+      root.append(input)
+      const next = sent === 'the same event' ? event : new Event('copy', { bubbles: true })
+      expect(fire(input, [next])).toEqual(['copy'])
     }
 
     // Each of the clipboard events, in capture and as it bubbles.

@@ -18,7 +18,7 @@ async function paint(count = 4) {
 }
 
 // Real clipboard events are composed: they leave the shadow root. A synthetic one need not.
-function sendClipboard(
+function createClipboard(
   input: HTMLTextAreaElement,
   type: 'copy' | 'cut' | 'paste',
   content: Record<string, string> = {},
@@ -35,7 +35,12 @@ function sendClipboard(
   // Firefox gives the event a data transfer of its own, so fill and read that one.
   const data = event.clipboardData!
   for (const [flavor, value] of Object.entries(content)) data.setData(flavor, value)
-  input.dispatchEvent(event)
+  return { event, data }
+}
+
+function sendClipboard(...args: Parameters<typeof createClipboard>) {
+  const { event, data } = createClipboard(...args)
+  args[0].dispatchEvent(event)
   const markup = data.getData('text/react-mentions')
   return { handled: event.defaultPrevented, markup, text: data.getData('text/plain') }
 }
@@ -193,14 +198,7 @@ describe('MentionsInput in a shadow root', () => {
     it('handles each dispatch of an event on its own', async () => {
       const first = await setup('a', mode)
       const second = await setup('b', mode)
-      const view = first.input.ownerDocument.defaultView!
-      const paste = new view.ClipboardEvent('paste', {
-        clipboardData: new view.DataTransfer(),
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      })
-      paste.clipboardData!.setData('text/plain', 'x')
+      const { event: paste } = createClipboard(first.input, 'paste', { 'text/plain': 'x' })
       await first.select(1)
       // The app stops the first dispatch.
       first.input.addEventListener('paste', (event) => event.stopPropagation(), { once: true })
@@ -365,8 +363,10 @@ it('stores all of a replacement while its open host gets a beforeinput', async (
 /** Renders with a React root on the given node, which is where React then listens. */
 function renderOn(container: Element | Document | DocumentFragment, ui: ReactNode) {
   const root = createRoot(container)
-  flushSync(() => root.render(ui))
+  const render = (next: ReactNode) => flushSync(() => root.render(next))
+  render(ui)
   onTestFinished(() => flushSync(() => root.unmount()))
+  return render
 }
 
 const PLACES = {
@@ -488,14 +488,13 @@ function renderEditor(
   { value = 'abc', wrap = (editor: ReactNode) => editor } = {}
 ) {
   const edits: string[] = []
-  renderOn(
-    container,
+  const ui = () =>
     wrap(
       <MentionsInput defaultValue={value} onMentionsChange={(change) => edits.push(change.value)}>
         <Mention trigger="@" data={[]} />
       </MentionsInput>
     )
-  )
+  const render = renderOn(container, ui())
   const input = container.querySelector('textarea')!
   const select = async (start: number, end = start) => {
     input.focus()
@@ -507,7 +506,7 @@ function renderEditor(
     await paint()
     return result
   }
-  return { input, edits, select, clipboard }
+  return { input, edits, select, clipboard, rerender: () => render(ui()) }
 }
 
 // A root that the editor was in can stay on the way of its events, and see the input as their
@@ -701,4 +700,90 @@ describe('handles each clipboard event once', () => {
     expect(await clipboard('cut')).toEqual({ handled: true, markup: '', text: '' })
     expect([seen, edits, input.value]).toEqual([[false], [], 'abc'])
   })
+})
+
+describe.each(['open', 'closed'] as const)('the root that an event started in (%s)', (mode) => {
+  const append = (parent: ParentNode, tag = 'div') => {
+    const element = document.createElement(tag)
+    parent.append(element)
+    onTestFinished(() => element.remove())
+    return element
+  }
+  const veto = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  it('leaves a cut to a listener below it, also past a nested root that the editor was in', async () => {
+    const wrapper = append(append(document.body).attachShadow({ mode }))
+    const host = append(wrapper)
+    const container = append(append(host.attachShadow({ mode }), 'slot'))
+    const { input, edits, select, clipboard } = renderEditor(container)
+    // From the slot's fallback content into the slot. The outer root has not listened yet, and
+    // the nested one has.
+    host.append(container)
+    wrapper.addEventListener('cut', veto)
+
+    await select(0, 1)
+    expect(await clipboard('cut')).toEqual({ handled: true, markup: '', text: '' })
+    expect([edits, input.value]).toEqual([[], 'abc'])
+  })
+
+  it('leaves a cut to a listener below it, after a capture listener detaches the container', async () => {
+    // The container was the top of a detached tree, and is that again once it is removed.
+    const container = document.createElement('div')
+    const { input, edits, select, clipboard } = renderEditor(container)
+    const root = append(document.body).attachShadow({ mode })
+    const wrapper = append(root)
+    wrapper.append(container)
+    root.addEventListener('cut', () => container.remove(), { capture: true, once: true })
+    wrapper.addEventListener('cut', veto)
+
+    await select(0, 1)
+    expect(await clipboard('cut')).toEqual({ handled: true, markup: '', text: '' })
+    expect([edits, input.value]).toEqual([[], 'abc'])
+  })
+
+  it.each([true, false])(
+    'is read again when a paste that an ancestor stopped is sent again after a move (composed: %s)',
+    async (composed) => {
+      const container = append(append(document.body).attachShadow({ mode }))
+      const { input, edits, select } = renderEditor(container)
+      container.addEventListener('paste', (event) => event.stopPropagation(), {
+        capture: true,
+        once: true,
+      })
+      await select(0, 1)
+      const { event } = createClipboard(input, 'paste', { 'text/plain': 'x' }, composed)
+      input.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+
+      append(document.body).attachShadow({ mode }).append(container)
+      input.setSelectionRange(0, 1)
+      input.dispatchEvent(event)
+      await paint()
+      expect([event.defaultPrevented, edits]).toEqual([true, ['xbc']])
+    }
+  )
+
+  it.each(['host', 'container'] as const)(
+    'handles a paste whose React handler moves the %s into an iframe and renders',
+    async (moved) => {
+      const frame = append(document.body, 'iframe') as HTMLIFrameElement
+      // Firefox replaces the first document of a frame.
+      await paint()
+      const host = append(document.body)
+      const container = append(host.attachShadow({ mode }))
+      const move = () => {
+        frame.contentDocument!.body.append(moved === 'host' ? host : container)
+        editor.rerender()
+      }
+      const editor = renderEditor(container, { wrap: (ui) => <div onPaste={move}>{ui}</div> })
+
+      await editor.select(0, 1)
+      expect((await editor.clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+      expect(editor.input.ownerDocument).toBe(frame.contentDocument)
+      expect(editor.edits).toEqual(['xbc'])
+    }
+  )
 })
