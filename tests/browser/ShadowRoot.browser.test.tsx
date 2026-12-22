@@ -296,6 +296,31 @@ it.each([
   }
 )
 
+// A form's field named `toString` stands in for the form's own method of that name.
+it.each(['light DOM', 'a shadow root that it just moved into'] as const)(
+  'pastes in a form that has a field named toString, in %s',
+  async (where) => {
+    const form = document.createElement('form')
+    const field = document.createElement('input')
+    field.name = 'toString'
+    const container = document.createElement('div')
+    form.append(field, container)
+    document.body.append(form)
+    onTestFinished(() => form.remove())
+    const { input, edits, select, clipboard } = renderEditor(container, { value: '@[Ada](7)!' })
+    if (where !== 'light DOM') {
+      const host = document.createElement('div')
+      document.body.append(host)
+      onTestFinished(() => host.remove())
+      host.attachShadow({ mode: 'open' }).append(form)
+    }
+
+    await select(0, 3)
+    expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+    expect([edits, input.value]).toEqual([['x!'], 'x!'])
+  }
+)
+
 // A capture listener can move the editor before the event gets to it, while an ancestor on the
 // way the event started on stops it there.
 it.each(['light DOM', 'an open shadow root'] as const)(
@@ -545,6 +570,48 @@ describe('handles each clipboard event once', () => {
       expect([copies, edits]).toEqual([[{ handled: true, markup: 'a', text: 'a' }], ['xbc']])
     }
   )
+
+  it.each(
+    (['a React handler', 'a capture listener'] as const).flatMap((mover) =>
+      (['out of', 'into'] as const).flatMap((way) =>
+        (['open', 'closed'] as const).map((mode) => [mover, way, mode] as const)
+      )
+    )
+  )('of a cut that %s moves it %s fallback content (%s)', async (mover, way, mode) => {
+    // A listener between the host and the document.
+    const outer = document.createElement('div')
+    document.body.append(outer)
+    onTestFinished(() => outer.remove())
+    const seen: boolean[] = []
+    outer.addEventListener('cut', (event) => seen.push(event.defaultPrevented))
+    const host = document.createElement('div')
+    outer.append(host)
+    const slot = document.createElement('slot')
+    host.attachShadow({ mode }).append(slot)
+    const container = document.createElement('div')
+    slot.append(container)
+    onTestFinished(() => container.remove())
+    // Out of the slot's fallback content into the body, or out of the host's slot into it.
+    const move = () => (way === 'out of' ? document.body : slot).append(container)
+    const { edits, select, clipboard } = renderEditor(container, {
+      wrap: (editor) => <div onCut={mover === 'a React handler' ? move : undefined}>{editor}</div>,
+    })
+    if (way === 'into') {
+      // The root listens after a copy there. Then the host's slot takes the editor.
+      await select(0, 1)
+      await clipboard('copy')
+      host.append(container)
+    }
+    if (mover === 'a capture listener') {
+      document.body.addEventListener('cut', move, { capture: true, once: true })
+    }
+
+    await select(0, 1)
+    expect((await clipboard('cut')).handled).toBe(true)
+    // In fallback content, the editor's root is the shadow root, which comes before that
+    // listener. In the host's slot, it is the document, which comes after.
+    expect([edits, seen]).toEqual([['bc'], [way === 'out of']])
+  })
 
   it.each([
     ['open', 'its host'],
