@@ -296,6 +296,36 @@ it.each([
   }
 )
 
+// A capture listener can move the editor before the event gets to it, while an ancestor on the
+// way the event started on stops it there.
+it.each(['light DOM', 'an open shadow root'] as const)(
+  'stores all of a replacement that a capture listener moves from %s into a closed root on its way',
+  async (from) => {
+    const host = document.createElement('div')
+    const target = document.createElement('div')
+    document.body.append(host, target)
+    onTestFinished(() => {
+      host.remove()
+      target.remove()
+    })
+    const container = document.createElement('div')
+    ;(from === 'light DOM' ? host : host.attachShadow({ mode: 'open' })).append(container)
+    const closed = target.attachShadow({ mode: 'closed' })
+    const { input, edits, select } = renderEditor(container, { value: '@[Ada](7)tail' })
+    await select(7)
+    window.addEventListener('beforeinput', () => closed.append(container), {
+      capture: true,
+      once: true,
+    })
+    host.addEventListener('beforeinput', (event) => event.stopPropagation(), {
+      capture: true,
+      once: true,
+    })
+    await replaceAd(input)
+    expect(edits).toEqual(['Axtail'])
+  }
+)
+
 // An open root shows where an event started, so one sent to its host is not the input's.
 it('stores all of a replacement while its open host gets a beforeinput', async () => {
   const { host, input, edits, select } = await setup('@[Ada](7)tail', 'open')
@@ -428,12 +458,15 @@ it.each(['open', 'closed'] as const)(
 )
 
 /** Renders an editor in a container of its own, which is where React listens. */
-function renderEditor(container: Element, wrap = (editor: ReactNode) => editor) {
+function renderEditor(
+  container: Element,
+  { value = 'abc', wrap = (editor: ReactNode) => editor } = {}
+) {
   const edits: string[] = []
   renderOn(
     container,
     wrap(
-      <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+      <MentionsInput defaultValue={value} onMentionsChange={(change) => edits.push(change.value)}>
         <Mention trigger="@" data={[]} />
       </MentionsInput>
     )
@@ -453,8 +486,97 @@ function renderEditor(container: Element, wrap = (editor: ReactNode) => editor) 
 }
 
 // A root that the editor was in can stay on the way of its events, and see the input as their
-// target. Only the root it is in now handles them.
+// target. Only the root it was in when the event started handles it.
 describe('handles each clipboard event once', () => {
+  it.each(['open', 'closed'] as const)(
+    'of a cut that an ancestor moves it into a shadow root on, after it left that root (%s)',
+    async (mode) => {
+      const host = document.createElement('div')
+      const container = document.createElement('div')
+      document.body.append(host, container)
+      onTestFinished(() => {
+        host.remove()
+        container.remove()
+      })
+      const root = host.attachShadow({ mode })
+      const { edits, select, clipboard } = renderEditor(container, { value: '@[Ada](7)!' })
+      root.append(container)
+      await select(0, 3)
+      await clipboard('copy')
+
+      document.body.append(container)
+      // The event goes on along the way it started on, to the document.
+      document.body.addEventListener('cut', () => root.append(container), {
+        capture: true,
+        once: true,
+      })
+      await select(0, 3)
+      expect(await clipboard('cut')).toEqual({ handled: true, markup: '@[Ada](7)', text: 'Ada' })
+      expect(edits).toEqual(['!'])
+    }
+  )
+
+  it.each(['open', 'closed'] as const)(
+    'of a paste whose React handler moves it into a shadow root and copies (%s)',
+    async (mode) => {
+      const host = document.createElement('div')
+      const container = document.createElement('div')
+      document.body.append(host, container)
+      onTestFinished(() => {
+        host.remove()
+        container.remove()
+      })
+      const root = host.attachShadow({ mode })
+      const copies: Array<ReturnType<typeof sendClipboard>> = []
+      const { input, edits, select, clipboard } = renderEditor(container, {
+        wrap: (editor) => (
+          <div
+            onPaste={() => {
+              root.append(container)
+              copies.push(sendClipboard(input, 'copy'))
+            }}
+          >
+            {editor}
+          </div>
+        ),
+      })
+      await select(0, 1)
+      expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+      expect([copies, edits]).toEqual([[{ handled: true, markup: 'a', text: 'a' }], ['xbc']])
+    }
+  )
+
+  it.each([
+    ['open', 'its host'],
+    ['closed', 'its host'],
+    ['open', 'the body'],
+    ['closed', 'the body'],
+  ] as const)(
+    'of a cut that an ancestor moves it out of a shadow root (%s) into %s on, and of the next',
+    async (mode, into) => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      onTestFinished(() => host.remove())
+      const root = host.attachShadow({ mode })
+      const container = document.createElement('div')
+      root.append(document.createElement('slot'), container)
+      onTestFinished(() => container.remove())
+      const { edits, select, clipboard } = renderEditor(container)
+      // The event goes on to the root it started in, where the input is still its target.
+      const next = into === 'its host' ? host : document.body
+      document.body.addEventListener('cut', () => next.append(container), {
+        capture: true,
+        once: true,
+      })
+
+      await select(0, 1)
+      expect((await clipboard('cut')).handled).toBe(true)
+      await select(0, 1)
+      await clipboard('cut')
+      expect(edits).toEqual(['bc', 'c'])
+    }
+  )
+
   it('after the container it was rendered in while detached is appended', async () => {
     const container = document.createElement('div')
     const { edits, select, clipboard } = renderEditor(container)
@@ -498,9 +620,9 @@ describe('handles each clipboard event once', () => {
       event.preventDefault()
       event.stopPropagation()
     }
-    const { input, edits, select, clipboard } = renderEditor(mount, (editor) => (
-      <div onCut={intercept}>{editor}</div>
-    ))
+    const { input, edits, select, clipboard } = renderEditor(mount, {
+      wrap: (editor) => <div onCut={intercept}>{editor}</div>,
+    })
     const wrapper = mount.firstElementChild!
     wrapper.remove()
     // Detached, the input has no focus, but it has a selection.

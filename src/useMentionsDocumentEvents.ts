@@ -11,10 +11,11 @@ interface UseMentionsDocumentEventsArgs {
 const CLIPBOARD = ['copy', 'cut', 'paste']
 
 /**
- * Handles the input's clipboard events at its root, its document or its shadow root, after the
- * app's handlers below that root: React listens on its root container or a portal's container,
- * or on the root itself, added before this. A native listener above a shadow root that the event
- * bubbles to runs afterwards, and so does another React root's.
+ * Handles the input's clipboard events at the root it was in when the event started, its
+ * document or its shadow root, after the app's handlers below that root: React listens on its
+ * root container or a portal's container, or on the root itself, added before this. A native
+ * listener above a shadow root that the event bubbles to runs afterwards, and so does another
+ * React root's.
  */
 export const useMentionsDocumentEvents = ({
   input,
@@ -30,42 +31,61 @@ export const useMentionsDocumentEvents = ({
       return undefined
     }
 
-    // At its root, an event's target is the input itself, also in a closed shadow root.
+    type Method = 'addEventListener' | 'removeEventListener'
+    // Also for a shadow root from another window, and not for an app's own fragment with a `host`.
+    const isShadowRoot = (node: unknown): node is ShadowRoot =>
+      String(node) === '[object ShadowRoot]'
+    // The root that the input was in when the event started, read from the way the event takes,
+    // since an ancestor can move the input before the event gets there: the first shadow root that
+    // the event leaves for its host, past any that it entered through a slot, or else the document
+    // or the top of a detached tree. The root sees the input as the event's target, and no root
+    // after it does. A node moved on the way whose old parent was a slot, holding it as fallback
+    // content, would read as slotted.
+    const startRoot = (event: Event): Node => {
+      let depth = 0
+      let last: Node = input
+      for (const node of event.composedPath() as Node[]) {
+        if (isShadowRoot(node) && !depth--) {
+          return node
+        }
+        if ((node as Element).localName === 'slot' && last.parentNode !== node) {
+          depth++
+        }
+        // The window, after the document, is not a node.
+        if (node.nodeType) {
+          last = node
+        }
+      }
+      return last
+    }
+    // Every root the input has been in listens until unmount, as an event can still be on its way
+    // to one. Only the root that the input was in when the event started handles it, after the
+    // app's handlers below it: an older root on the way, such as a container that was appended
+    // later, also sees the input as the target.
+    const roots = new Set<Node>([input.getRootNode()])
     const handleClipboard = (event: Event): void => {
       // `cancelBubble` says whether a handler stopped the event. One on the root itself, as
       // when React renders all of it, does not keep the event from this listener.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- only setting it is replaced, by stopPropagation(); nothing else reads that flag.
-      if (event.target === input && !event.cancelBubble) {
+      if (
+        event.target === input &&
+        startRoot(event) === event.currentTarget &&
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- only setting it is replaced, by stopPropagation(); nothing else reads that flag.
+        !event.cancelBubble
+      ) {
         onClipboard(event as ClipboardEvent)
       }
     }
-    type Method = 'addEventListener' | 'removeEventListener'
-    // One root at a time hears of the input's clipboard events. An old root can still be on an
-    // event's way and see the input as its target, and would handle it again: a container that
-    // is appended later, or a shadow root whose host's slot the input went into.
-    let root: Node | undefined
-    // An input that moved to another root takes the listener along before its event gets there.
-    // An event that an ancestor moved it on does not go to the new root but ends at the old one,
-    // and the listener moves at the next. Moved into a root that the event does go to, such as
-    // out of a shadow root into its host's, the input is not the target there: that one event is
-    // not handled.
-    const followRoot = (event?: Event): void => {
-      const current = input.getRootNode()
-      if (root !== current && (!event || event.composedPath().includes(current))) {
-        for (const type of CLIPBOARD) {
-          root?.removeEventListener(type, handleClipboard)
-          current.addEventListener(type, handleClipboard)
-        }
-        root = current
-      }
+    // Before the event gets to the root that it started in. Adding a listener that is already
+    // there does nothing.
+    const followRoot = (event: Event): void => {
+      roots.add(startRoot(event))
+      listen('addEventListener')
     }
-    // Where an event that started at the input starts, as the document sees it: at the input, or
-    // at the host of the outermost closed shadow root around it. An open root hides nothing. Only
-    // a shadow root's `host` is followed, not an app's own on another root, such as a container.
+    // What the document sees of the input: the input, or the host of the outermost closed shadow
+    // root around it. An open root hides nothing.
     const seenFrom = (node: Node = input, seen = node): Node => {
-      const shadow = node.getRootNode() as Partial<ShadowRoot>
-      // Of the roots, only a shadow root is a fragment, node type 11, with a host.
-      return shadow.nodeType === 11 && shadow.host
+      const shadow = node.getRootNode()
+      return isShadowRoot(shadow)
         ? seenFrom(shadow.host, shadow.mode === 'closed' ? shadow.host : seen)
         : seen
     }
@@ -76,8 +96,8 @@ export const useMentionsDocumentEvents = ({
     // is not kept: one that a capture listener moves out of a closed root on the way is not heard
     // here, and an ancestor can then stop it.
     const captureEarly = (event: Event): void => {
-      const seen = seenFrom()
-      if (event.composedPath()[0] === seen && (seen === input || isFocused(input))) {
+      const [first] = event.composedPath()
+      if (first === input || (first === seenFrom() && isFocused(input))) {
         onBeforeInput(event)
       }
     }
@@ -85,7 +105,7 @@ export const useMentionsDocumentEvents = ({
     // and WebKit send it to the input, from which it does not leave the root. Outside of one,
     // theirs reaches both, and the input's own listener already had it.
     const handleSelectionChange = (event: Event): void => {
-      if (event.composedPath()[0] !== seenFrom()) {
+      if (event.target === ownerDocument) {
         onSelectionChange()
       }
     }
@@ -96,11 +116,12 @@ export const useMentionsDocumentEvents = ({
       ownerDocument[method]('selectionchange', handleSelectionChange)
       for (const type of CLIPBOARD) {
         input[method](type, followRoot, true)
-        root?.[method](type, handleClipboard)
+        for (const root of roots) {
+          root[method](type, handleClipboard)
+        }
       }
     }
 
-    followRoot()
     listen('addEventListener')
     return () => {
       listen('removeEventListener')

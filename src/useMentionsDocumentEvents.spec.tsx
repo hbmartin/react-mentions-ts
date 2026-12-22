@@ -86,6 +86,57 @@ describe('useMentionsDocumentEvents', () => {
       expect(fire(input, clipboard(false))).toEqual(CLIPBOARD)
     })
 
+    it('hears of a clipboard event that a handler moves the input on before it sends another', () => {
+      const { input } = setup(mode)
+      const { root: next } = setup('closed')
+      render(<Harness input={input} />)
+      // As a React handler does, before the paste gets to any root.
+      input.addEventListener(
+        'paste',
+        () => {
+          next.append(input)
+          input.dispatchEvent(new Event('copy', { bubbles: true, composed: true }))
+        },
+        { once: true }
+      )
+
+      // The paste goes on to the root the input was in when it started.
+      expect(fire(input, [new Event('paste', { bubbles: true, composed: true })])).toEqual([
+        'copy',
+        'paste',
+      ])
+    })
+
+    it('hears once of a selection change that a capture listener moves the input on', () => {
+      const { input } = setup(mode)
+      const { root: closed } = setup('closed')
+      render(<Harness input={input} />)
+      globalThis.addEventListener('selectionchange', () => closed.append(input), {
+        capture: true,
+        once: true,
+      })
+
+      const event = new Event('selectionchange', { bubbles: true, composed: true })
+      expect(fire(input, [event])).toEqual(['selectionchange'])
+    })
+
+    it('hears of beforeinput that a capture listener moves the input into a closed root on', () => {
+      const { host, input } = setup(mode)
+      const { root: closed } = setup('closed')
+      render(<Harness input={input} />)
+      input.focus()
+      // An ancestor on the way the event started on stops it before it gets to the input.
+      host.addEventListener('beforeinput', (event) => event.stopPropagation(), true)
+      globalThis.addEventListener('beforeinput', () => closed.append(input), {
+        capture: true,
+        once: true,
+      })
+
+      const event = new Event('beforeinput', { bubbles: true, cancelable: true, composed: true })
+      // Where the input was is not kept, so one that leaves a closed root is not heard.
+      expect(fire(input, [event])).toEqual(mode === 'closed' ? [] : ['beforeinput'])
+    })
+
     it('hears once of each selection change, wherever the browser sends it', () => {
       const { input } = setup(mode)
       render(<Harness input={input} />)
@@ -93,6 +144,9 @@ describe('useMentionsDocumentEvents', () => {
 
       expect(fire(input, [selectionChange()])).toEqual(['selectionchange'])
       expect(fire(document, [selectionChange()])).toEqual(['selectionchange'])
+      // Another field's says nothing of the input's selection.
+      const { input: outside } = setup()
+      expect(fire(outside, [selectionChange()])).toEqual([])
       // A synthetic one can also leave a shadow root, and be sent again.
       const composed = new Event('selectionchange', { bubbles: true, composed: true })
       expect(fire(input, [composed, composed])).toEqual(['selectionchange', 'selectionchange'])
@@ -148,19 +202,32 @@ describe('useMentionsDocumentEvents', () => {
     expect(fire(input.ownerDocument, [selectionChange])).toEqual(['selectionchange'])
   })
 
-  it('follows no host of a root that is not a shadow root', () => {
-    const container = document.createElement('div')
-    const input = document.createElement('textarea')
-    container.append(input)
-    // An app's own, which leads back to the container.
-    let reads = 0
-    Object.defineProperty(container, 'host', { get: () => (++reads < 10 ? container : undefined) })
-    render(<Harness input={input} />)
+  it.each(['an element', 'a fragment'] as const)(
+    'follows no host of %s at the top of a detached tree',
+    (top) => {
+      const container =
+        top === 'an element' ? document.createElement('div') : document.createDocumentFragment()
+      const input = document.createElement('textarea')
+      container.append(input)
+      // An app's own: the element's leads back to it, and the fragment's is text.
+      let reads = 0
+      Object.defineProperty(container, 'host', {
+        get: () => (++reads < 10 && top === 'an element' ? container : 'app'),
+      })
+      const errors: unknown[] = []
+      const onError = (event: ErrorEvent) => {
+        errors.push(event.error)
+        event.preventDefault()
+      }
+      globalThis.addEventListener('error', onError)
+      onTestFinished(() => globalThis.removeEventListener('error', onError))
+      render(<Harness input={input} />)
 
-    const events = [new Event('selectionchange'), new Event('beforeinput', { bubbles: true })]
-    expect(fire(document, events)).toEqual(['selectionchange'])
-    expect(reads).toBe(0)
-  })
+      const events = [new Event('selectionchange'), new Event('beforeinput', { bubbles: true })]
+      expect(fire(document, events)).toEqual(['selectionchange'])
+      expect([reads, errors]).toEqual([0, []])
+    }
+  )
 
   it('hears each clipboard event once after its detached container is appended', () => {
     const container = document.createElement('div')
