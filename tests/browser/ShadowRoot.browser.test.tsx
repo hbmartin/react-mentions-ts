@@ -716,12 +716,12 @@ const append = (parent: ParentNode, tag = 'div') => {
   return element
 }
 
-describe.each(['open', 'closed'] as const)('the root that an event started in (%s)', (mode) => {
-  const veto = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-  }
+const veto = (event: Event) => {
+  event.preventDefault()
+  event.stopPropagation()
+}
 
+describe.each(['open', 'closed'] as const)('the root that an event started in (%s)', (mode) => {
   it('leaves a cut to a listener below it, also past a nested root that the editor was in', async () => {
     const wrapper = append(append(document.body).attachShadow({ mode }))
     const host = append(wrapper)
@@ -907,6 +907,31 @@ it("handles a paste in a page whose script has a global named localName that say
   expect(edits).toEqual(['xbc'])
 })
 
+it('leaves a paste to an element that has a property named window, which is the element', async () => {
+  const element = append(document.body)
+  Object.assign(element, { window: element })
+  element.addEventListener('paste', veto)
+  const { input, edits, select, clipboard } = renderEditor(append(element))
+
+  await select(0, 1)
+  await clipboard('paste', { 'text/plain': 'x' })
+  expect([edits, input.value]).toEqual([[], 'abc'])
+})
+
+// The form then stands in for the document's own method.
+it('handles pastes in a root it moves to after the page gets a form named addEventListener', async () => {
+  const container = append(document.body)
+  const { edits, select, clipboard } = renderEditor(container)
+  append(document.body, 'form').setAttribute('name', 'addEventListener')
+  append(document.body).attachShadow({ mode: 'open' }).append(container)
+
+  for (const text of ['x', 'y']) {
+    await select(0, 1)
+    expect((await clipboard('paste', { 'text/plain': text })).handled).toBe(true)
+  }
+  expect(edits).toEqual(['xbc', 'ybc'])
+})
+
 // React takes the editor's effects down as it hides the editor, and runs them again as it shows it.
 describe('a paste that a handler hides and shows the editor on', () => {
   const setupActivity = () => {
@@ -986,4 +1011,63 @@ describe('a paste that a handler hides and shows the editor on', () => {
       expect([edits, container.parentNode]).toEqual([['xbc'], next])
     }
   )
+
+  /** Renders the editor with a listener on its input that runs before the editor's own. */
+  const renderWithListener = (container: Element, listener: () => void) => {
+    const { Panel, toggle } = setupActivity()
+    let input: Element | null = null
+    const editor = renderEditor(container, {
+      inputRef: (element) => {
+        if (element && !input) {
+          input = element
+          element.addEventListener('paste', listener, true)
+        }
+      },
+      wrap: (ui) => <Panel>{ui}</Panel>,
+    })
+    return { ...editor, toggle }
+  }
+
+  it('is left to the app when the input then moves from the light DOM into the slot', async () => {
+    const host = append(document.body)
+    const slot = append(host.attachShadow({ mode: 'open' }), 'slot')
+    const container = append(host)
+    const { input, edits, toggle, select, clipboard } = renderWithListener(container, () =>
+      toggle()
+    )
+    // From the light DOM into the slot's fallback content, past which the paste does not go.
+    input.addEventListener('paste', () => slot.append(container))
+    host.addEventListener('paste', veto)
+
+    await select(0, 1)
+    await clipboard('paste', { 'text/plain': 'x' })
+    expect([container.parentNode, edits, input.value]).toEqual([slot, [], 'abc'])
+  })
+
+  it('is left to the app when the app sends it again after a move out of a slot', async () => {
+    const host = append(document.body)
+    const slot = append(host.attachShadow({ mode: 'open' }), 'slot')
+    const container = append(slot)
+    let again = false
+    const { input, edits, toggle, select } = renderWithListener(container, () => {
+      if (again) {
+        toggle()
+      }
+    })
+    slot.addEventListener('paste', (event) => event.stopPropagation(), { once: true })
+    host.addEventListener('paste', veto)
+
+    await select(0, 1)
+    const { event } = createClipboard(input, 'paste', { 'text/plain': 'x' })
+    input.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+
+    // Before the task after the first time.
+    host.append(container)
+    input.setSelectionRange(0, 1)
+    again = true
+    input.dispatchEvent(event)
+    await paint()
+    expect([event.defaultPrevented, edits, input.value]).toEqual([true, [], 'abc'])
+  })
 })
