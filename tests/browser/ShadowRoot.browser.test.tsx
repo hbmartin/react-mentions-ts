@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { Activity, createRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -709,13 +709,14 @@ describe('handles each clipboard event once', () => {
   })
 })
 
+const append = (parent: ParentNode, tag = 'div') => {
+  const element = document.createElement(tag)
+  parent.append(element)
+  onTestFinished(() => element.remove())
+  return element
+}
+
 describe.each(['open', 'closed'] as const)('the root that an event started in (%s)', (mode) => {
-  const append = (parent: ParentNode, tag = 'div') => {
-    const element = document.createElement(tag)
-    parent.append(element)
-    onTestFinished(() => element.remove())
-    return element
-  }
   const veto = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -866,6 +867,123 @@ describe.each(['open', 'closed'] as const)('the root that an event started in (%
       expect((await editor.clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
       expect(editor.input.ownerDocument).toBe(frame.contentDocument)
       expect(editor.edits).toEqual(['xbc'])
+    }
+  )
+})
+
+// The window shows an element's id, or a form's name, as a property of its own.
+it.each([
+  ['a div with the id', 'div', 'id'],
+  ['a form with the id', 'form', 'id'],
+  ['a form with the name', 'form', 'name'],
+] as const)(
+  'handles a paste at the document, before the window, next to %s nodeType',
+  async (_, tag, attribute) => {
+    append(document.body, tag).setAttribute(attribute, 'nodeType')
+    const seen: boolean[] = []
+    const stop = (event: Event) => {
+      seen.push(event.defaultPrevented)
+      event.stopPropagation()
+    }
+    window.addEventListener('paste', stop)
+    onTestFinished(() => window.removeEventListener('paste', stop))
+    const { edits, select, clipboard } = renderEditor(append(document.body))
+
+    await select(0, 1)
+    expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+    expect([seen, edits]).toEqual([[true], ['xbc']])
+  }
+)
+
+it("handles a paste in a page whose script has a global named localName that says 'slot'", async () => {
+  Object.assign(window, { localName: 'slot' })
+  onTestFinished(() => {
+    Reflect.deleteProperty(window, 'localName')
+  })
+  const { edits, select, clipboard } = renderEditor(append(document.body))
+
+  await select(0, 1)
+  expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+  expect(edits).toEqual(['xbc'])
+})
+
+// React takes the editor's effects down as it hides the editor, and runs them again as it shows it.
+describe('a paste that a handler hides and shows the editor on', () => {
+  const setupActivity = () => {
+    let setVisible: (visible: boolean) => void
+    const Panel = ({ children }: { children: ReactNode }) => {
+      const [visible, set] = useState(true)
+      setVisible = set
+      return <Activity mode={visible ? 'visible' : 'hidden'}>{children}</Activity>
+    }
+    const toggle = () => {
+      flushSync(() => setVisible(false))
+      flushSync(() => setVisible(true))
+    }
+    return { Panel, toggle }
+  }
+
+  it.each(Object.keys(PLACES) as Array<keyof typeof PLACES>)(
+    'is handled after a React handler, in %s',
+    async (place) => {
+      const { Panel, toggle } = setupActivity()
+      const edits: string[] = []
+      const scope = await PLACES[place](
+        append(document.body),
+        <div onPaste={toggle}>
+          <Panel>
+            <MentionsInput
+              defaultValue="abc"
+              onMentionsChange={(change) => edits.push(change.value)}
+            >
+              <Mention trigger="@" data={[]} />
+            </MentionsInput>
+          </Panel>
+        </div>
+      )
+      await paint()
+      const input = scope.querySelector('textarea')!
+      input.focus()
+      input.setSelectionRange(0, 1)
+      await paint()
+
+      expect(sendClipboard(input, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+      await paint()
+      expect([edits, input.value]).toEqual([['xbc'], 'xbc'])
+    }
+  )
+
+  it.each([
+    ['none', true],
+    ['none', false],
+    ['open', true],
+    ['open', false],
+    ['closed', true],
+    ['closed', false],
+  ] as const)(
+    'is handled after a listener on the input that also moves it (root: %s, capture: %s)',
+    async (mode, capture) => {
+      const { Panel, toggle } = setupActivity()
+      const host = append(document.body)
+      const container = append(mode === 'none' ? host : host.attachShadow({ mode }))
+      const next = append(document.body).attachShadow({ mode: 'closed' })
+      const listener = () => {
+        next.append(container)
+        toggle()
+      }
+      const { edits, select, clipboard } = renderEditor(container, {
+        // There before the listeners of the editor, and once, though the ref is set again.
+        inputRef: (input) => {
+          if (input && container.parentNode !== next) {
+            input.addEventListener('paste', listener, { capture, once: true })
+          }
+        },
+        wrap: (ui) => <Panel>{ui}</Panel>,
+      })
+
+      await select(0, 1)
+      expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+      expect([edits, container.parentNode]).toEqual([['xbc'], next])
     }
   )
 })
