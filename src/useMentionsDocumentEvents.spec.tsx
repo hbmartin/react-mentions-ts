@@ -350,6 +350,27 @@ describe('useMentionsDocumentEvents', () => {
     expect(listeners()).toBe(0)
   })
 
+  it('adds its listeners once to each of the roots that a burst of events starts in', () => {
+    const { input } = setup()
+    render(<Harness input={input} />)
+    const roots = Array.from({ length: 50 }, () => document.createElement('div'))
+    const spies = [document, ...roots].map((root) => vi.spyOn(root, 'addEventListener'))
+    onTestFinished(() => {
+      for (const spy of spies) {
+        spy.mockRestore()
+      }
+    })
+    heard.length = 0
+    for (const root of roots) {
+      root.append(input)
+      input.dispatchEvent(new Event('copy', { bubbles: true }))
+    }
+
+    expect(heard).toHaveLength(50)
+    // One for each of the clipboard events, and none on the document, which has them.
+    expect(spies.map(({ mock }) => mock.calls.length)).toEqual([0, ...roots.map(() => 3)])
+  })
+
   it('looks for the listeners it needs once after all the clipboard events of a task', async () => {
     const { input } = setup()
     render(<Harness input={input} />)

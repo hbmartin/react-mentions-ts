@@ -12,10 +12,10 @@ type Method = 'addEventListener' | 'removeEventListener'
 
 const CLIPBOARD = ['copy', 'cut', 'paste']
 
-// Read without turning the node into a string, which a form's field named `toString` would
-// break, and also for a shadow root from another window.
-const isShadowRoot = (node: unknown): node is ShadowRoot =>
-  Object.prototype.toString.call(node) === '[object ShadowRoot]'
+// What the browser made the node, also in another window, whatever the page names or adds: a form's
+// field named `toString` stands in for the form's own, and an app can give a node a new property.
+const kindOf = (node: unknown): string => Object.prototype.toString.call(node)
+const isShadowRoot = (node: unknown): node is ShadowRoot => kindOf(node) === '[object ShadowRoot]'
 
 /**
  * The root that the input was in when the event started, read at the input from the way that the
@@ -27,10 +27,9 @@ const isShadowRoot = (node: unknown): node is ShadowRoot =>
 const startRoot = (event: Event): Node => {
   let depth = 0
   let last = event.currentTarget as Node
-  for (const node of event.composedPath() as Array<Node & { window?: unknown }>) {
-    // The window, after the document, is not a node, and a page's names show up as properties of
-    // it, but none of them can stand in for this one.
-    if (node.window === node) {
+  for (const node of event.composedPath() as Node[]) {
+    // The window, after the document, is not a node, and an element's id is a property of it.
+    if (kindOf(node) === '[object Window]') {
       break
     }
     if (isShadowRoot(node) && !depth--) {
@@ -61,7 +60,7 @@ const createClipboardRouter = () => {
   // The root of each event that can still be on its way. There can be more than one, as a handler
   // can send an event while it handles another.
   const routes = new Map<Event, Node>()
-  let listening = new Set<Node>()
+  const listening = new Set<Node>()
 
   const handleClipboard = (event: Event): void => {
     if (
@@ -75,24 +74,31 @@ const createClipboardRouter = () => {
       onClipboard(event as ClipboardEvent)
     }
   }
+  const listenOn = (root: Node): void => {
+    if (!listening.has(root)) {
+      listening.add(root)
+      for (const type of CLIPBOARD) {
+        root.addEventListener(type, handleClipboard)
+      }
+    }
+  }
   /** Listens on the input's document, its root and the root of each event, and on nothing else. */
   const follow = (): void => {
     const roots = new Set(routes.values())
     if (input) {
       roots.add(input.ownerDocument).add(input.getRootNode())
     }
-    for (const type of CLIPBOARD) {
-      for (const root of listening) {
-        if (!roots.has(root)) {
+    for (const root of roots) {
+      listenOn(root)
+    }
+    for (const root of listening) {
+      if (!roots.has(root)) {
+        listening.delete(root)
+        for (const type of CLIPBOARD) {
           root.removeEventListener(type, handleClipboard)
         }
       }
-      for (const root of roots) {
-        // Adding it again keeps its place.
-        root.addEventListener(type, handleClipboard)
-      }
     }
-    listening = roots
   }
   const route = (event: Event): void => {
     if (routes.size === 0) {
@@ -104,31 +110,20 @@ const createClipboardRouter = () => {
     }
     const root = startRoot(event)
     routes.set(event, root)
-    if (!listening.has(root)) {
-      follow()
-    }
-  }
-  // An earlier listener on the input can start the effect again before `route` has run.
-  const routeMissed = (event: Event): void => {
-    if (!routes.has(event)) {
-      route(event)
-    }
+    listenOn(root)
   }
 
   const start = (element: HTMLElement, handler: typeof onClipboard) => {
-    const listen = (method: Method): void => {
-      for (const type of CLIPBOARD) {
-        element[method](type, route, true)
-        element[method](type, routeMissed)
-      }
-    }
     input = element
     onClipboard = handler
-    listen('addEventListener')
+    // The cleanup leaves these on the element, which takes them along when it goes. Without them,
+    // an event that starts the effect again in an earlier listener on the element has no route.
+    for (const type of CLIPBOARD) {
+      element.addEventListener(type, route, true)
+    }
     follow()
     return () => {
       input = null
-      listen('removeEventListener')
       follow()
     }
   }
