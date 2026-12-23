@@ -1,4 +1,4 @@
-import { Activity, forwardRef, Suspense } from 'react'
+import { Activity, forwardRef, Suspense, useLayoutEffect, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { flushSync } from 'react-dom'
 import { Mention, MentionsInput } from '../src'
@@ -191,6 +191,85 @@ it('preserves clipboard routing when an Activity editor is revealed after hiding
   })
   expect(paste.defaultPrevented).toBe(true)
   expect(edits).toEqual(['xbc'])
+})
+
+it('keeps clipboard routing when a layout effect re-hides an Activity editor on reveal', async () => {
+  const edits: string[] = []
+  let setVisible: (visible: boolean) => void
+  let rehideOnReveal = false
+  function Editor() {
+    const [visible, set] = useState(true)
+    setVisible = set
+    useLayoutEffect(() => {
+      if (visible && rehideOnReveal) {
+        rehideOnReveal = false
+        set(false)
+      }
+    }, [visible])
+    return (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+          <Mention data={people} />
+        </MentionsInput>
+      </Activity>
+    )
+  }
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  onTestFinished(() => host.remove())
+  const container = host.attachShadow({ mode: 'open' }) as unknown as HTMLElement
+  render(<Editor />, { container })
+  const input = container.querySelector('textarea')!
+
+  // Hide and settle so the offscreen ref detach commits `mounted = null`.
+  act(() => setVisible(false))
+  // Reveal while a parent layout effect immediately re-hides before `mounted` catches up.
+  rehideOnReveal = true
+  act(() => setVisible(true))
+  await new Promise((resolve) => setTimeout(resolve))
+
+  const next = document.createElement('div')
+  document.body.append(next)
+  onTestFinished(() => next.remove())
+  const shadow = next.attachShadow({ mode: 'closed' })
+
+  input.addEventListener(
+    'paste',
+    () => {
+      shadow.append(input)
+      flushSync(() => setVisible(true))
+      input.setSelectionRange(0, 1)
+    },
+    { once: true }
+  )
+
+  const paste = Object.assign(
+    new Event('paste', { bubbles: true, cancelable: true, composed: true }),
+    { clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'x' : '') } }
+  )
+  act(() => {
+    input.dispatchEvent(paste)
+  })
+  expect(paste.defaultPrevented).toBe(true)
+  expect(edits).toEqual(['xbc'])
+})
+
+it('does not schedule a timer when revealing a settled Activity editor', () => {
+  const ui = (visible: boolean) => (
+    <Activity mode={visible ? 'visible' : 'hidden'}>
+      <MentionsInput defaultValue="abc">
+        <Mention data={people} />
+      </MentionsInput>
+    </Activity>
+  )
+  const { rerender } = render(ui(true))
+  rerender(ui(false))
+
+  const timers = vi.spyOn(globalThis, 'setTimeout')
+  onTestFinished(() => timers.mockRestore())
+  rerender(ui(true))
+  expect(timers).not.toHaveBeenCalled()
 })
 
 const never = new Promise<void>(() => {})

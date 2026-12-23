@@ -1,9 +1,11 @@
 import React, { useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react'
+import type { RefObject } from 'react'
 import { listen } from './utils/listen'
 import { isFocused } from './utils/shadowRoot'
 
 interface UseMentionsDocumentEventsArgs {
   input: HTMLElement | null
+  inputRef?: RefObject<HTMLElement | null>
   onBeforeInput: (event: Event) => void
   onClipboard: (event: ClipboardEvent) => void
   onSelectionChange: () => void
@@ -111,6 +113,13 @@ const createClipboardRouter = () => {
     }
   }
 
+  const cancelTimer = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
   /** Leaves the input, its pending routes and timer, and (unless `follow` runs next) its roots. */
   const release = (leaveRoots = true): void => {
     for (const stop of stops) {
@@ -118,11 +127,9 @@ const createClipboardRouter = () => {
     }
     stops = []
     input = null
+    retired = false
     routes.clear()
-    if (timer !== null) {
-      clearTimeout(timer)
-      timer = null
-    }
+    cancelTimer()
     if (leaveRoots) {
       follow()
     }
@@ -133,8 +140,9 @@ const createClipboardRouter = () => {
       timer = null
       if (retired) {
         release(false)
+      } else {
+        routes.clear()
       }
-      routes.clear()
       follow()
     })
   }
@@ -152,12 +160,17 @@ const createClipboardRouter = () => {
     }
   }
 
-  const start = (element: HTMLElement | null, handler: typeof onClipboard) => {
+  const start = (
+    element: HTMLElement | null,
+    handler: typeof onClipboard,
+    retained?: HTMLElement | null
+  ) => {
     if (!element) {
       // The editor lost its input. It leaves it once the events on their way are over: a handler
-      // can give it back before that, as when an `inputComponent` hides and shows its field, and
-      // React loses it for a moment as it shows an `<Activity>`.
-      if (input) {
+      // can give it back before that, as when an `inputComponent` hides and shows its field.
+      // During the first commit of an `<Activity>` reveal, the ref has already reattached to the
+      // same input before state catches up, so do not schedule retirement.
+      if (input && retained !== input) {
         retired = true
         tidyLater()
       }
@@ -169,6 +182,9 @@ const createClipboardRouter = () => {
       stops = [listen(element, CLIPBOARD, route, true), listen(element, CLIPBOARD, routeMissed)]
     }
     retired = false
+    if (routes.size === 0) {
+      cancelTimer()
+    }
     onClipboard = handler
     follow()
     // The input keeps its listeners. Without them, an event that starts the effect again in an
@@ -190,6 +206,7 @@ const createClipboardRouter = () => {
  */
 export const useMentionsDocumentEvents = ({
   input,
+  inputRef,
   onBeforeInput,
   onClipboard,
   onSelectionChange,
@@ -213,7 +230,10 @@ export const useMentionsDocumentEvents = ({
 
   // This does not start again when the input moves to another document, as a handler can move it
   // there and render while an event is on its way.
-  useLayoutEffect(() => clipboard.start(input, onClipboard), [clipboard, input, onClipboard])
+  useLayoutEffect(
+    () => clipboard.start(input, onClipboard, inputRef?.current),
+    [clipboard, input, inputRef, onClipboard]
+  )
 
   useLayoutEffect(() => {
     if (!input || !ownerDocument) {
