@@ -11,11 +11,13 @@ import { propertyTimeout, scaledRuns } from '../fcConfig'
 // inside it. The app can also send an event again, before or after the task that cleans up.
 //
 // The contract: each event is handled once, at the root that the input was in when it was sent,
-// unless a listener below that root stopped it or left the editor hidden.
+// unless a listener on or below that root stopped it or left the editor hidden.
 //
 // The editor can start out hidden, and then gets to know its input only once a listener shows it.
-// Shown by one that is past the input, it has no record of where the event started. It still hears
-// the event if nothing else happens on the way, and never at another root, or twice.
+// Shown by one that is past the input, it has no record of where the event started: it still hears
+// the event unless the input moved out of that root before the showing listener ran, the showing
+// listener was already on that root, or a rerender on that root itself replaced its listener; and
+// it never hears it at another root, or twice.
 //
 // The model takes the root from the tree before it sends the event, while the hook reads it from
 // the event's path. No listener here moves the input before the hook's own has run: the FAQ
@@ -124,22 +126,24 @@ test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRu
     let current:
       | { plan?: Plan; parent: Node | null; stopped: boolean; recorded: boolean }
       | undefined
-    const timesHeard = (event: Event) => heard.filter(([other]) => other === event).length
     const send = (event: Event, next?: Plan) => {
       const outer = current
       const root = input.getRootNode()
       const sent = { plan: next, parent: input.parentNode, stopped: false, recorded: false }
-      const before = timesHeard(event)
       current = sent
       input.dispatchEvent(event)
       current = outer
-      // A listener on the root itself is too late to show the editor.
-      const onlyShown =
-        next?.capture === 'nothing' &&
-        (next.bubble === 'show'
-          ? next.parent === 'nothing'
-          : next.bubble === 'nothing' && next.parent === 'show' && sent.parent !== root)
-      if (!sent.stopped && visible && (sent.recorded || onlyShown || timesHeard(event) > before)) {
+      // Without a recorded route, the editor listens on the starting root before its bubble phase
+      // only if shown at the input's bubble (and not reset on the root itself), or shown at a
+      // parent below the root while the input still belongs to that root or its document.
+      const reachesRoot =
+        sent.recorded ||
+        (next?.bubble === 'show'
+          ? sent.parent !== root || (next.parent !== 'show' && next.parent !== 'restart')
+          : next?.parent === 'show' &&
+            sent.parent !== root &&
+            (input.ownerDocument === root || input.getRootNode() === root))
+      if (!sent.stopped && visible && reachesRoot) {
         expected.push([event, root])
       }
     }

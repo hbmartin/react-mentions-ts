@@ -1,9 +1,11 @@
-import { useInsertionEffect, useLayoutEffect, useState } from 'react'
+import React, { useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react'
+import type { RefObject } from 'react'
 import { listen } from './utils/listen'
 import { isFocused } from './utils/shadowRoot'
 
 interface UseMentionsDocumentEventsArgs {
   input: HTMLElement | null
+  inputRef?: RefObject<HTMLElement | null>
   onBeforeInput: (event: Event) => void
   onClipboard: (event: ClipboardEvent) => void
   onSelectionChange: () => void
@@ -11,7 +13,7 @@ interface UseMentionsDocumentEventsArgs {
 
 const CLIPBOARD = ['copy', 'cut', 'paste']
 
-// The browser's own answer, also for a node of another window: a form's field or a page's form
+// The browser's own answers, also for a node of another window: a form's field or a page's form
 // named `nodeType` stands in for the property, and an app can give a node any property or tag.
 const typeOf = (node: Node): unknown => Reflect.get(Node.prototype, 'nodeType', node)
 
@@ -33,7 +35,11 @@ const startRoot = (event: Event): Node => {
     if (type === 9 || (type === 11 && !depth--)) {
       return node
     }
-    if ((node as Element).localName === 'slot' && !node.contains(last)) {
+    if (
+      type === 1 &&
+      Reflect.get(Element.prototype, 'localName', node) === 'slot' &&
+      !Node.prototype.contains.call(node, last)
+    ) {
       depth++
     }
     last = node
@@ -63,9 +69,12 @@ const createClipboardRouter = () => {
   const routes = new Map<Event, Node>()
   // Each root that has the listeners, with what stops them.
   const listening = new Map<Node, () => void>()
+  // Task scheduled to drop routes and roots that only in-flight events needed.
+  let timer: ReturnType<typeof setTimeout> | null = null
 
   const handleClipboard = (event: Event): void => {
     if (
+      onClipboard &&
       event.target === input &&
       // There is no route for an event that a handler past the input first shows the editor on.
       (routes.get(event) ?? startRoot(event)) === event.currentTarget &&
@@ -74,7 +83,7 @@ const createClipboardRouter = () => {
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- only setting it is replaced, by stopPropagation(); nothing else reads that flag.
       !event.cancelBubble
     ) {
-      onClipboard?.(event as ClipboardEvent)
+      onClipboard(event as ClipboardEvent)
     }
   }
   const listenOn = (root: Node): void => {
@@ -102,9 +111,10 @@ const createClipboardRouter = () => {
     }
   }
   const route = (event: Event): void => {
-    if (routes.size === 0) {
+    if (timer === null) {
       // By the next task all of these events are over, also those that a handler stopped.
-      setTimeout(() => {
+      timer = setTimeout(() => {
+        timer = null
         routes.clear()
         follow()
       })
@@ -121,18 +131,25 @@ const createClipboardRouter = () => {
     }
   }
 
-  /** Leaves the input, for good or for another one. Then `follow` leaves its roots. */
-  const release = (): void => {
+  /** Leaves the input, its pending routes and timer, and (unless swapping inputs) its roots. */
+  const release = (leaveRoots = true): void => {
     for (const stop of stops) {
       stop()
     }
     stops = []
     input = null
     routes.clear()
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    if (leaveRoots) {
+      follow()
+    }
   }
   const start = (element: HTMLElement, handler: typeof onClipboard) => {
     if (element !== input) {
-      release()
+      release(false)
       input = element
       stops = [listen(element, CLIPBOARD, route, true), listen(element, CLIPBOARD, routeMissed)]
     }
@@ -157,6 +174,7 @@ const createClipboardRouter = () => {
  */
 export const useMentionsDocumentEvents = ({
   input,
+  inputRef,
   onBeforeInput,
   onClipboard,
   onSelectionChange,
@@ -165,16 +183,28 @@ export const useMentionsDocumentEvents = ({
   const ownerDocument = input?.ownerDocument
   const [clipboard] = useState(createClipboardRouter)
 
-  // React runs the cleanup when the editor unmounts, and not when an `<Activity>` hides it, unlike
-  // that of a layout effect.
+  // React 19.2+ runs insertion cleanups when a hidden `<Activity>` or `<Suspense>` unmounts, and
+  // not when `<Activity>` hides it. React 19.0/19.1 has no `<Activity>` and skips insertion
+  // cleanups on suspended unmounts, where passive cleanups still run.
   useInsertionEffect(() => clipboard.release, [clipboard])
+  useEffect(() => {
+    const activity: unknown = Reflect.get(React, 'Activity')
+    return activity === undefined ? clipboard.release : undefined
+  }, [clipboard])
 
   // This does not start again when the input moves to another document, as a handler can move it
   // there and render while an event is on its way.
-  useLayoutEffect(
-    () => (input ? clipboard.start(input, onClipboard) : undefined),
-    [clipboard, input, onClipboard]
-  )
+  useLayoutEffect(() => {
+    if (input) {
+      return clipboard.start(input, onClipboard)
+    }
+    // Release a retired input when it clears to null, except during the first commit of an
+    // `<Activity>` reveal where the ref has already reattached before state catches up.
+    if (!inputRef?.current) {
+      clipboard.release()
+    }
+    return undefined
+  }, [clipboard, input, inputRef, onClipboard])
 
   useLayoutEffect(() => {
     if (!input || !ownerDocument) {
