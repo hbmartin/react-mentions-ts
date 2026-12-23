@@ -1,7 +1,8 @@
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { act, render } from '@testing-library/react'
-import { Activity } from 'react'
+import React, { Activity } from 'react'
+import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
@@ -15,9 +16,16 @@ const hearSelection = () => {
   heard.push('selectionchange')
 }
 
-const Harness = ({ input }: { input: HTMLElement | null }) => {
+const Harness = ({
+  input,
+  inputRef,
+}: {
+  input: HTMLElement | null
+  inputRef?: RefObject<HTMLElement | null>
+}) => {
   useMentionsDocumentEvents({
     input,
+    inputRef,
     onBeforeInput: hear,
     onClipboard: hear,
     onSelectionChange: hearSelection,
@@ -54,7 +62,8 @@ const watchListeners = () => {
     ) {
       if (CLIPBOARD.includes(type)) {
         ids.set(listener, ids.get(listener) ?? ids.size)
-        const key = `${type} ${ids.get(listener)}`
+        const capture = Boolean(typeof options === 'boolean' ? options : options?.capture)
+        const key = `${type} ${ids.get(listener)} ${capture}`
         const keys = live.get(this) ?? new Set()
         live.set(this, keys)
         if (method === 'addEventListener') {
@@ -418,37 +427,131 @@ describe('useMentionsDocumentEvents', () => {
     expect(listeners.count(document, input)).toEqual([0, 0])
   })
 
-  it.each(['gets another input', 'unmounts', 'is hidden and then unmounts'] as const)(
-    'does nothing about the clipboard events of an input after the editor %s',
-    (left) => {
-      const { input } = setup()
-      const { input: other } = setup()
-      const editor = (element: HTMLElement, visible = true) => (
+  it.each([
+    'gets another input',
+    'clears its input',
+    'unmounts',
+    'is hidden and then unmounts',
+  ] as const)('does nothing about the clipboard events of an input after the editor %s', (left) => {
+    const { input } = setup()
+    const { input: other } = setup()
+    const editor = (element: HTMLElement | null, visible = true) => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <Harness input={element} />
+      </Activity>
+    )
+    const listeners = watchListeners()
+    const { rerender, unmount } = render(editor(input))
+    if (left === 'gets another input') {
+      rerender(editor(other))
+    } else if (left === 'clears its input') {
+      rerender(editor(null))
+    } else {
+      if (left === 'is hidden and then unmounts') {
+        rerender(editor(input, false))
+      }
+      unmount()
+    }
+    expect(listeners.count(input)).toEqual([0])
+
+    const { root } = setup('open')
+    root.append(input)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    onTestFinished(() => timers.mockRestore())
+    listeners.added.length = 0
+    expect(fire(input, clipboard())).toEqual([])
+    expect([listeners.added.length, timers.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it.each(['while hidden', 'when hidden during the event'] as const)(
+    'drops root listeners and cancels its cleanup timer when a hidden editor unmounts right after an event (%s)',
+    async (when) => {
+      const { input, root } = setup('closed')
+      const editor = (visible: boolean) => (
         <Activity mode={visible ? 'visible' : 'hidden'}>
-          <Harness input={element} />
+          <Harness input={input} />
         </Activity>
       )
-      const listeners = watchListeners()
-      const { rerender, unmount } = render(editor(input))
-      if (left === 'gets another input') {
-        rerender(editor(other))
-      } else {
-        if (left === 'is hidden and then unmounts') {
-          rerender(editor(input, false))
-        }
-        unmount()
+      let hide = () => {}
+      if (when === 'when hidden during the event') {
+        input.addEventListener('paste', () => hide(), { once: true })
       }
-      expect(listeners.count(input)).toEqual([0])
+      const listeners = watchListeners()
+      const clears = vi.spyOn(globalThis, 'clearTimeout')
+      onTestFinished(() => clears.mockRestore())
+      const { rerender, unmount } = render(editor(true))
+      hide = () => flushSync(() => rerender(editor(false)))
+      let delivered: string[]
+      if (when === 'while hidden') {
+        rerender(editor(false))
+        delivered = fire(input, clipboard())
+      } else {
+        heard.length = 0
+        input.dispatchEvent(new Event('paste', { bubbles: true, composed: true }))
+        delivered = [...heard]
+      }
+      expect([delivered, listeners.count(document, root, input)]).toEqual([[], [0, 3, 6]])
 
-      const { root } = setup('open')
-      root.append(input)
-      const timers = vi.spyOn(globalThis, 'setTimeout')
-      onTestFinished(() => timers.mockRestore())
-      listeners.added.length = 0
-      expect(fire(input, clipboard())).toEqual([])
-      expect([listeners.added.length, timers.mock.calls.length]).toEqual([0, 0])
+      unmount()
+      expect(listeners.count(document, root, input)).toEqual([0, 0, 0])
+      expect(clears).toHaveBeenCalledTimes(1)
+      await nextTask()
+      expect(listeners.count(document, root, input)).toEqual([0, 0, 0])
     }
   )
+
+  it('keeps an input attached during a transient null render when inputRef already points to it', () => {
+    const { input } = setup()
+    const inputRef: RefObject<HTMLElement | null> = { current: input }
+    const listeners = watchListeners()
+    const { rerender } = render(<Harness input={input} inputRef={inputRef} />)
+    expect(listeners.count(input)).toEqual([6])
+
+    rerender(<Harness input={null} inputRef={inputRef} />)
+    expect(listeners.count(input)).toEqual([6])
+
+    rerender(<Harness input={input} inputRef={inputRef} />)
+    inputRef.current = null
+    rerender(<Harness input={null} inputRef={inputRef} />)
+    expect(listeners.count(input)).toEqual([0])
+  })
+
+  it('registers passive unmount cleanup when React.Activity is unavailable', () => {
+    const { input } = setup()
+    const descriptor = Object.getOwnPropertyDescriptor(React, 'Activity')
+    Object.defineProperty(React, 'Activity', {
+      value: undefined,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+    onTestFinished(() => {
+      if (descriptor) {
+        Object.defineProperty(React, 'Activity', descriptor)
+      }
+    })
+    const listeners = watchListeners()
+    const { unmount } = render(<Harness input={input} />)
+    expect(listeners.count(document, input)).toEqual([3, 6])
+
+    unmount()
+    expect(listeners.count(document, input)).toEqual([0, 0])
+  })
+
+  it('ignores own localName and contains properties on slotted hosts and slots', () => {
+    const { root: outerShadow } = setup('open')
+    const innerHost = document.createElement('div')
+    outerShadow.append(innerHost)
+    const input = document.createElement('textarea')
+    innerHost.append(input)
+    const slot = document.createElement('slot')
+    innerHost.attachShadow({ mode: 'open' }).append(slot)
+    Object.defineProperty(innerHost, 'localName', { value: 'slot', configurable: true })
+    Object.defineProperty(slot, 'contains', { value: () => true, configurable: true })
+
+    render(<Harness input={input} />)
+    expect(fire(input, clipboard())).toEqual(CLIPBOARD)
+  })
 
   it('listens once on an input that one editor after another uses', () => {
     const { input } = setup()

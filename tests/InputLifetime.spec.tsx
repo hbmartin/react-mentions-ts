@@ -1,5 +1,6 @@
-import { forwardRef, Suspense } from 'react'
+import { Activity, forwardRef, Suspense } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { flushSync } from 'react-dom'
 import { Mention, MentionsInput } from '../src'
 import type { InputComponentProps } from '../src/types'
 
@@ -59,6 +60,82 @@ it('has nothing to do with a paste in a field that another one replaced', () => 
 
   input.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true, composed: true }))
   for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+})
+
+it('releases a retired field when a custom inputComponent temporarily unmounts it', () => {
+  let showField = true
+  const ConditionalField = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) =>
+    showField ? <textarea {...props} ref={ref} /> : <div data-testid="placeholder" />
+  )
+  const field = () => (
+    <MentionsInput defaultValue="abc" inputComponent={ConditionalField}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const { rerender } = render(field())
+  const input = screen.getByRole('combobox')
+  showField = false
+  rerender(field())
+  expect(screen.getByTestId('placeholder')).toBeInTheDocument()
+
+  const host = document.createElement('div')
+  document.body.append(host)
+  host.attachShadow({ mode: 'open' }).append(input)
+  const spies = [
+    vi.spyOn(EventTarget.prototype, 'addEventListener'),
+    vi.spyOn(globalThis, 'setTimeout'),
+  ]
+  onTestFinished(() => {
+    host.remove()
+    for (const spy of spies) spy.mockRestore()
+  })
+
+  input.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true, composed: true }))
+  for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+})
+
+it('preserves clipboard routing when an Activity editor is revealed after hiding settled', () => {
+  const edits: string[] = []
+  const ui = (visible: boolean) => (
+    <Activity mode={visible ? 'visible' : 'hidden'}>
+      <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+        <Mention data={people} />
+      </MentionsInput>
+    </Activity>
+  )
+  const { rerender } = render(ui(true))
+  const input = screen.getByRole<HTMLTextAreaElement>('combobox')
+  // Hiding inside act() lets the offscreen ref detach commit `mounted = null`.
+  rerender(ui(false))
+
+  const next = document.createElement('div')
+  document.body.append(next)
+  onTestFinished(() => next.remove())
+  const shadow = next.attachShadow({ mode: 'closed' })
+
+  input.addEventListener(
+    'paste',
+    () => {
+      shadow.append(input)
+      flushSync(() => rerender(ui(true)))
+      input.setSelectionRange(0, 1)
+    },
+    { once: true }
+  )
+
+  const paste = Object.assign(
+    new Event('paste', { bubbles: true, cancelable: true, composed: true }),
+    {
+      clipboardData: {
+        getData: (type: string) => (type === 'text/plain' ? 'x' : ''),
+      },
+    }
+  )
+  act(() => {
+    input.dispatchEvent(paste)
+  })
+  expect(paste.defaultPrevented).toBe(true)
+  expect(edits).toEqual(['xbc'])
 })
 
 const never = new Promise<void>(() => {})

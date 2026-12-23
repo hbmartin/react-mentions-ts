@@ -956,6 +956,28 @@ it.each(['Window', 'ShadowRoot', 'HTMLDocument'])(
   }
 )
 
+it('handles a paste inside an outer shadow root when a slotted custom host defines localName as slot', async () => {
+  const name = 'x-fake-slot-host'
+  if (!customElements.get(name)) {
+    customElements.define(
+      name,
+      class extends HTMLElement {
+        get localName() {
+          return 'slot'
+        }
+      }
+    )
+  }
+  const outer = append(document.body).attachShadow({ mode: 'open' })
+  const innerHost = append(outer, name)
+  innerHost.attachShadow({ mode: 'open' }).append(document.createElement('slot'))
+  const { edits, select, clipboard } = renderEditor(append(innerHost))
+
+  await select(0, 1)
+  expect((await clipboard('paste', { 'text/plain': 'x' })).handled).toBe(true)
+  expect(edits).toEqual(['xbc'])
+})
+
 describe('next to a form that stands in for a method of the document', () => {
   const nameForm = (page: Document, name: string) => {
     const form = append(page.body, 'form')
@@ -1033,18 +1055,38 @@ describe('next to a form that stands in for a method of the document', () => {
     expect([edits.at(-1), errors]).toEqual(['@[Ada](7)', []])
   })
 
-  it('resets with a form whose own field is named addEventListener', async () => {
-    const form = append(document.body, 'form') as HTMLFormElement
-    append(form, 'input').setAttribute('name', 'addEventListener')
-    const { input, select, clipboard } = renderEditor(append(form))
+  it.each(['addEventListener', 'removeEventListener'])(
+    'resets and unmounts with a form whose own field is named %s',
+    async (name) => {
+      const form = append(document.body, 'form') as HTMLFormElement
+      const field = append(form, 'input')
+      field.setAttribute('name', name)
+      expect(Reflect.get(form, name)).toBe(field)
+      const container = append(form)
+      const render = renderOn(
+        container,
+        <MentionsInput defaultValue="abc">
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      await paint()
+      const input = container.querySelector('textarea')!
+      input.focus()
+      input.setSelectionRange(0, 1)
+      await paint()
 
-    await select(0, 1)
-    await clipboard('paste', { 'text/plain': 'x' })
-    expect(input.value).toBe('xbc')
-    form.reset()
-    await paint()
-    expect(input.value).toBe('abc')
-  })
+      expect(sendClipboard(input, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+      await paint()
+      expect(input.value).toBe('xbc')
+      form.reset()
+      await paint()
+      expect(input.value).toBe('abc')
+
+      render(null)
+      await paint()
+      expect(container.childNodes).toHaveLength(0)
+    }
+  )
 })
 
 // The editor learns of its input, and starts to listen, only once it is shown.

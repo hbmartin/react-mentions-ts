@@ -39,10 +39,10 @@ To handle a copy, cut or paste yourself, call both `event.preventDefault()` and 
 
 ## Does `MentionsInput` work inside a shadow root?
 
-Yes, in an open or a closed one, also when it's portalled into one. Two cases aren't covered, both with a capture listener that moves the editor while an event is on its way. Move the editor before or after the event instead.
+Yes, in an open or a closed one, also when it's portalled into one. Two cases aren't covered when a listener moves the editor while an event is on its way — move the editor before or after the event instead:
 
-- The listener moves the editor out of a closed shadow root during a `beforeinput`, and a listener on the way then stops that event. `MentionsInput` then can't tell what a replacement that doesn't name the text it replaces, such as a spelling correction, replaced, and can lose part of it.
-- The listener moves the editor into or out of a slot's fallback content during a copy, cut or paste. Moved out, `MentionsInput` can miss the event. Moved in, it can handle the event before a handler that would have stopped it. When a handler of the same event first shows `MentionsInput`, in an `<Activity>`, any listener that moves the editor there has the same effect, not only a capture listener.
+- A capture listener moves the editor out of a closed shadow root during a `beforeinput`, and a listener on the way then stops that event. `MentionsInput` then can't tell what a replacement that doesn't name the text it replaces, such as a spelling correction, replaced, and can lose part of it.
+- A capture listener moves the editor into or out of a slot's fallback content during a copy, cut or paste. Moved out, `MentionsInput` can miss the event. Moved in, it can handle the event before a handler that would have stopped it. When a handler of the same event first shows `MentionsInput` in an `<Activity>`, any listener that moves the editor there — or moves it to another root before a bubble listener shows it — can have the same effect.
 
 ## `onBlur` isn't firing with the expected signature
 
