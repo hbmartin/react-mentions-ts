@@ -33,6 +33,7 @@ import type {
 } from './types'
 import { cn, isNumber } from './utils'
 import { isSingleLineControl } from './utils/controlText'
+import { listen } from './utils/listen'
 import { useEventCallback } from './utils/useEventCallback'
 
 // Positioning, the transparent input background and the textarea's white space are
@@ -171,8 +172,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       return undefined
     }
 
-    form.addEventListener('reset', handleFormReset)
-    return () => form.removeEventListener('reset', handleFormReset)
+    return listen(form, ['reset'], handleFormReset)
   }, [isControlled, handleFormReset, mounted, baseProps.form])
 
   const { currentMentionSelectionMap } = useMentionSelectionChange<Extra>({

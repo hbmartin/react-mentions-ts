@@ -30,6 +30,7 @@ import type {
   MentionsInputProps,
   MentionsInputState,
 } from './types'
+import { listen } from './utils/listen'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 let generatedIdCounter = 0
@@ -603,11 +604,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       return undefined
     }
 
-    ownerDocument.addEventListener('scroll', handleDocumentScroll, true)
-
-    return () => {
-      ownerDocument.removeEventListener('scroll', handleDocumentScroll, true)
-    }
+    return listen(ownerDocument, ['scroll'], handleDocumentScroll, true)
   }, [
     args.props.inputComponent,
     args.props.singleLine,

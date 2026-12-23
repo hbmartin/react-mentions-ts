@@ -34,6 +34,33 @@ it('keeps a live query across callback ref churn and ends it on actual control r
   expect(screen.queryByRole('option')).toBeNull()
 })
 
+it('has nothing to do with a paste in a field that another one replaced', () => {
+  const field = (singleLine: boolean) => (
+    <MentionsInput defaultValue="abc" singleLine={singleLine}>
+      <Mention data={people} />
+    </MentionsInput>
+  )
+  const { rerender } = render(field(false))
+  const input = screen.getByRole('combobox')
+  rerender(field(true))
+  expect(screen.getByRole('combobox')).not.toBe(input)
+  // As when the app keeps the old field for something else.
+  const host = document.createElement('div')
+  document.body.append(host)
+  host.attachShadow({ mode: 'open' }).append(input)
+  const spies = [
+    vi.spyOn(EventTarget.prototype, 'addEventListener'),
+    vi.spyOn(globalThis, 'setTimeout'),
+  ]
+  onTestFinished(() => {
+    host.remove()
+    for (const spy of spies) spy.mockRestore()
+  })
+
+  input.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true, composed: true }))
+  for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+})
+
 const never = new Promise<void>(() => {})
 function Gate({ blocked }: { blocked: boolean }) {
   if (blocked) throw never
