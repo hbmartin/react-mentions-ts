@@ -25,6 +25,7 @@ import {
 } from './utils/mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
+import { listen } from './utils/listen'
 import { isFocused } from './utils/shadowRoot'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
@@ -74,10 +75,11 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 ) => {
   const argsRef = useCommittedRef(args)
 
-  // A press can release outside the list (including a portalled list).
-  const press = useRef<AbortController | null>(null)
+  // What stops listening for the release of a press, which can be outside the list (including a
+  // portalled list).
+  const press = useRef<(() => void) | null>(null)
   const release = useEventCallback(() => {
-    press.current?.abort()
+    press.current?.()
     press.current = null
   })
   // Suppress the native select echo until the text or caret changes.
@@ -394,11 +396,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   const handleSuggestionsMouseDown = useEventCallback((event: ReactMouseEvent): void => {
     release()
-    const doc = event.currentTarget.ownerDocument
-    press.current = new AbortController()
-    for (const name of ['pointercancel', 'pointerup', 'mouseup']) {
-      doc.addEventListener(name, release, { capture: true, signal: press.current.signal })
-    }
+    press.current = listen(
+      event.currentTarget.ownerDocument,
+      ['pointercancel', 'pointerup', 'mouseup'],
+      release,
+      true
+    )
   })
 
   const clearSuggestions = useEventCallback((): void => {

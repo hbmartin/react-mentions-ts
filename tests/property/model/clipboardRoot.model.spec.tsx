@@ -13,6 +13,10 @@ import { propertyTimeout, scaledRuns } from '../fcConfig'
 // The contract: each event is handled once, at the root that the input was in when it was sent,
 // unless a listener below that root stopped it or left the editor hidden.
 //
+// The editor can start out hidden, and then gets to know its input only once a listener shows it.
+// Shown by one that is past the input, it has no record of where the event started. It still hears
+// the event if nothing else happens on the way, and never at another root, or twice.
+//
 // The model takes the root from the tree before it sends the event, while the hook reads it from
 // the event's path. No listener here moves the input before the hook's own has run: the FAQ
 // ("Does `MentionsInput` work inside a shadow root?") says that a capture listener that moves the
@@ -83,9 +87,9 @@ const buildPage = () => {
 
 const isPlace = (next: Action): next is Place => (PLACES as readonly string[]).includes(next)
 
-test.prop([fc.constantFrom(...PLACES), steps], { numRuns: scaledRuns(0.5, 100) })(
+test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRuns(0.5, 100) })(
   'handles each clipboard event once, at the root that it started in',
-  async (start, sequence) => {
+  async (start, startsVisible, sequence) => {
     const { page, parents, move } = buildPage()
     const input = document.createElement('textarea')
     move(input, start)
@@ -108,21 +112,34 @@ test.prop([fc.constantFrom(...PLACES), steps], { numRuns: scaledRuns(0.5, 100) }
       </Activity>
     )
 
-    let visible = true
+    let visible = startsVisible
+    let shownBefore = startsVisible
     const show = (next: boolean) => {
       visible = next
+      shownBefore ||= next
       flushSync(() => view.rerender(ui(next)))
     }
-    // Of the event that is on its way, the innermost one.
-    let current: { plan?: Plan; parent: Node | null; stopped: boolean } | undefined
+    // Of the event that is on its way, the innermost one. It is recorded unless the editor is first
+    // shown after the capture listeners on the input.
+    let current:
+      | { plan?: Plan; parent: Node | null; stopped: boolean; recorded: boolean }
+      | undefined
+    const timesHeard = (event: Event) => heard.filter(([other]) => other === event).length
     const send = (event: Event, next?: Plan) => {
       const outer = current
       const root = input.getRootNode()
-      const sent = { plan: next, parent: input.parentNode, stopped: false }
+      const sent = { plan: next, parent: input.parentNode, stopped: false, recorded: false }
+      const before = timesHeard(event)
       current = sent
       input.dispatchEvent(event)
       current = outer
-      if (!sent.stopped && visible) {
+      // A listener on the root itself is too late to show the editor.
+      const onlyShown =
+        next?.capture === 'nothing' &&
+        (next.bubble === 'show'
+          ? next.parent === 'nothing'
+          : next.bubble === 'nothing' && next.parent === 'show' && sent.parent !== root)
+      if (!sent.stopped && visible && (sent.recorded || onlyShown || timesHeard(event) > before)) {
         expected.push([event, root])
       }
     }
@@ -144,7 +161,12 @@ test.prop([fc.constantFrom(...PLACES), steps], { numRuns: scaledRuns(0.5, 100) }
     }
     // All of them are there before the editor's own.
     input.addEventListener('copy', (event) => act(event, current?.plan?.capture), true)
-    input.addEventListener('copy', (event) => act(event, current?.plan?.bubble))
+    input.addEventListener('copy', (event) => {
+      if (current) {
+        current.recorded = shownBefore
+      }
+      act(event, current?.plan?.bubble)
+    })
     for (const parent of parents) {
       parent.addEventListener('copy', (event) => {
         if (parent === current?.parent) {
@@ -153,7 +175,7 @@ test.prop([fc.constantFrom(...PLACES), steps], { numRuns: scaledRuns(0.5, 100) }
       })
     }
 
-    const view = render(ui(true))
+    const view = render(ui(startsVisible))
     try {
       let event = copy()
       for (const { plan: next, sameEvent, taskAfter } of sequence) {

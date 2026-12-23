@@ -1,9 +1,10 @@
-import { Activity, createRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { Activity, createRef, useImperativeHandle, useState } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { userEvent } from 'vitest/browser'
 import { Mention, MentionsInput, type MentionsInputHandle } from '../../src'
+import type { InputComponentProps } from '../../src/types'
 import { renderBrowser } from './render'
 
 // Inside a shadow root, `document` sees the root's host as its active element, and as the
@@ -930,6 +931,227 @@ it('handles pastes in a root it moves to after the page gets a form named addEve
     expect((await clipboard('paste', { 'text/plain': text })).handled).toBe(true)
   }
   expect(edits).toEqual(['xbc', 'ybc'])
+})
+
+// The browser does not ask an app's class what its elements are.
+it.each(['Window', 'ShadowRoot', 'HTMLDocument'])(
+  'leaves a paste to an ancestor of a custom element that is tagged %s',
+  async (tag) => {
+    const name = `x-tagged-${tag.toLowerCase()}`
+    if (!customElements.get(name)) {
+      customElements.define(
+        name,
+        class extends HTMLElement {
+          readonly [Symbol.toStringTag] = tag
+        }
+      )
+    }
+    const outer = append(document.body)
+    outer.addEventListener('paste', veto)
+    const { input, edits, select, clipboard } = renderEditor(append(append(outer, name)))
+
+    await select(0, 1)
+    await clipboard('paste', { 'text/plain': 'x' })
+    expect([edits, input.value]).toEqual([[], 'abc'])
+  }
+)
+
+describe('next to a form that stands in for a method of the document', () => {
+  const nameForm = (page: Document, name: string) => {
+    const form = append(page.body, 'form')
+    form.setAttribute('name', name)
+    expect(Reflect.get(page, name)).toBe(form)
+  }
+
+  it('handles pastes after the editor moves into the page with the form', async () => {
+    const frame = append(document.body, 'iframe') as HTMLIFrameElement
+    // Firefox replaces the first document of a frame.
+    await paint()
+    const page = frame.contentDocument!
+    // React then has its own listeners on the page, which it needs for the list of suggestions.
+    renderOn(append(page.body), null)
+    const container = append(document.body)
+    const { input, edits, select, clipboard } = renderEditor(container)
+    nameForm(page, 'addEventListener')
+    page.body.append(container)
+
+    for (const text of ['x', 'y']) {
+      await select(0, 1)
+      expect((await clipboard('paste', { 'text/plain': text })).handled).toBe(true)
+    }
+    expect([input.isConnected, edits]).toEqual([true, ['xbc', 'ybc']])
+  })
+
+  it.each(['addEventListener', 'removeEventListener'])(
+    'hides, shows and unmounts the editor (%s)',
+    async (name) => {
+      const container = append(document.body)
+      const ui = (visible: boolean) => (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <MentionsInput defaultValue="abc">
+            <Mention trigger="@" data={[]} />
+          </MentionsInput>
+        </Activity>
+      )
+      const render = renderOn(container, ui(true))
+      await paint()
+      nameForm(document, name)
+
+      render(ui(false))
+      render(ui(true))
+      const input = container.querySelector('textarea')!
+      input.focus()
+      input.setSelectionRange(0, 1)
+      await paint()
+      expect(sendClipboard(input, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+      await paint()
+      expect(input.value).toBe('xbc')
+
+      render(null)
+      await paint()
+      expect(container.childNodes).toHaveLength(0)
+    }
+  )
+
+  it('picks a suggestion with the mouse', async () => {
+    const { input, edits } = await setup('', 'none')
+    input.focus()
+    await userEvent.keyboard('@a')
+    await expect.poll(() => document.querySelector('[role="option"]')).not.toBeNull()
+    nameForm(document, 'addEventListener')
+    const errors: unknown[] = []
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error)
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+    window.addEventListener('error', onError, true)
+    onTestFinished(() => window.removeEventListener('error', onError, true))
+
+    await userEvent.click(document.querySelector('[role="option"]')!)
+    await paint()
+    expect([edits.at(-1), errors]).toEqual(['@[Ada](7)', []])
+  })
+
+  it('resets with a form whose own field is named addEventListener', async () => {
+    const form = append(document.body, 'form') as HTMLFormElement
+    append(form, 'input').setAttribute('name', 'addEventListener')
+    const { input, select, clipboard } = renderEditor(append(form))
+
+    await select(0, 1)
+    await clipboard('paste', { 'text/plain': 'x' })
+    expect(input.value).toBe('xbc')
+    form.reset()
+    await paint()
+    expect(input.value).toBe('abc')
+  })
+})
+
+// The editor learns of its input, and starts to listen, only once it is shown.
+describe('a paste that a handler first shows the editor on', () => {
+  const setupHidden = async (mode: Mode) => {
+    const host = append(document.body)
+    const container = append(mode === 'none' ? host : host.attachShadow({ mode }))
+    const edits: string[] = []
+    const ui = (visible: boolean) => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      </Activity>
+    )
+    const render = renderOn(container, ui(false))
+    // React renders what is hidden later.
+    await expect.poll(() => container.querySelector('textarea')).not.toBeNull()
+    const input = container.querySelector('textarea')!
+    const show = () => {
+      render(ui(true))
+      input.focus()
+      input.setSelectionRange(0, 1)
+    }
+    return { container, edits, input, show }
+  }
+
+  describe.each(['none', 'open', 'closed'] as const)('root: %s', (mode) => {
+    it.each([
+      ['the input', 'in capture'],
+      ['the input', 'in bubble'],
+      ['an ancestor', 'in capture'],
+      ['an ancestor', 'in bubble'],
+    ] as const)('is handled when that is %s, %s', async (at, phase) => {
+      const { container, edits, input, show } = await setupHidden(mode)
+      const target = at === 'the input' ? input : container
+      target.addEventListener('paste', show, { capture: phase === 'in capture', once: true })
+
+      for (const text of ['x', 'y']) {
+        expect(sendClipboard(input, 'paste', { 'text/plain': text }).handled).toBe(true)
+        await paint()
+        input.setSelectionRange(0, 1)
+      }
+      expect(edits).toEqual(['xbc', 'ybc'])
+    })
+
+    it.each(['before', 'after', 'from its next listener'] as const)(
+      'is handled where it started when the input also moves (%s)',
+      async (order) => {
+        const { container, edits, input, show } = await setupHidden(mode)
+        const next = append(document.body).attachShadow({ mode: 'closed' })
+        const move = () => next.append(container)
+        const listeners = {
+          before: [move, show],
+          after: [show, move],
+          'from its next listener': [show],
+        }[order]
+        for (const listener of listeners) {
+          input.addEventListener('paste', listener, { capture: true, once: true })
+        }
+        if (order === 'from its next listener') {
+          input.addEventListener('paste', move, { once: true })
+        }
+
+        expect(sendClipboard(input, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+        await paint()
+        expect([edits, container.parentNode]).toEqual([['xbc'], next])
+      }
+    )
+  })
+
+  it.each(['the input', 'an ancestor'] as const)(
+    'is handled by the editor that %s puts on the same textarea',
+    async (at) => {
+      const textarea = document.createElement('textarea')
+      const Textarea = ({ ref }: InputComponentProps & { ref?: Ref<HTMLTextAreaElement> }) => {
+        useImperativeHandle(ref, () => textarea)
+        return <span ref={(span) => span?.append(textarea)} />
+      }
+      const container = append(document.body)
+      const edits: string[] = []
+      const ui = (key: string) => (
+        <MentionsInput
+          key={key}
+          defaultValue="abc"
+          inputComponent={Textarea}
+          onMentionsChange={(change) => edits.push(`${key}: ${change.value}`)}
+        >
+          <Mention trigger="@" data={[]} />
+        </MentionsInput>
+      )
+      textarea.value = 'abc'
+      const render = renderOn(container, ui('first'))
+      await paint()
+      const replace = () => {
+        render(ui('second'))
+        textarea.focus()
+        textarea.setSelectionRange(0, 1)
+      }
+      const target = at === 'the input' ? textarea : container
+      target.addEventListener('paste', replace, { capture: at === 'the input', once: true })
+
+      expect(sendClipboard(textarea, 'paste', { 'text/plain': 'x' }).handled).toBe(true)
+      await paint()
+      expect(edits).toEqual(['second: xbc'])
+    }
+  )
 })
 
 // React takes the editor's effects down as it hides the editor, and runs them again as it shows it.
