@@ -13,6 +13,9 @@ import { propertyTimeout, scaledRuns } from '../fcConfig'
 // The contract: each event is handled once, at the root that the input was in when it was sent,
 // unless a listener on or below that root stopped it or left the editor hidden.
 //
+// The editor is hidden by an `<Activity>`, or loses its input as when its `inputComponent` hides only
+// the field. It leaves an input that it lost, but not one that is hidden, at the next task.
+//
 // The editor can start out hidden, and then gets to know its input only once a listener shows it.
 // Shown by one that is past the input, it has no record of where the event started: it still hears
 // the event unless the input moved out of that root before the showing listener ran, the showing
@@ -89,9 +92,13 @@ const buildPage = () => {
 
 const isPlace = (next: Action): next is Place => (PLACES as readonly string[]).includes(next)
 
-test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRuns(0.5, 100) })(
+const hiding = fc.constantFrom('hides the editor', 'takes its input')
+
+test.prop([fc.constantFrom(...PLACES), fc.boolean(), hiding, steps], {
+  numRuns: scaledRuns(0.5, 100),
+})(
   'handles each clipboard event once, at the root that it started in',
-  async (start, startsVisible, sequence) => {
+  async (start, startsVisible, hides, sequence) => {
     const { page, parents, move } = buildPage()
     const input = document.createElement('textarea')
     move(input, start)
@@ -99,9 +106,9 @@ test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRu
     const heard: Array<[Event, EventTarget | null]> = []
     const expected: Array<[Event, EventTarget | null]> = []
     // A new handler each time, so that the effect starts again at each render, too.
-    const Editor = () => {
+    const Editor = ({ hasInput }: { hasInput: boolean }) => {
       useMentionsDocumentEvents({
-        input,
+        input: hasInput ? input : null,
         onBeforeInput: noop,
         onClipboard: (event) => heard.push([event, event.currentTarget]),
         onSelectionChange: noop,
@@ -109,8 +116,8 @@ test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRu
       return null
     }
     const ui = (visible: boolean) => (
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <Editor />
+      <Activity mode={visible || hides === 'takes its input' ? 'visible' : 'hidden'}>
+        <Editor hasInput={visible || hides === 'hides the editor'} />
       </Activity>
     )
 
@@ -192,6 +199,7 @@ test.prop([fc.constantFrom(...PLACES), fc.boolean(), steps], { numRuns: scaledRu
         )
         if (taskAfter) {
           await nextTask()
+          shownBefore &&= visible || hides === 'hides the editor'
         }
       }
     } finally {

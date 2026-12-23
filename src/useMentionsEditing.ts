@@ -465,7 +465,6 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   useMentionsDocumentEvents({
     input: args.mounted,
-    inputRef: args.inputElementRef,
     onBeforeInput: capture,
     onClipboard: handleClipboard,
     onSelectionChange: handleDocumentSelectionChange,

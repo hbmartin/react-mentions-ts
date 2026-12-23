@@ -1,11 +1,9 @@
 import React, { useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react'
-import type { RefObject } from 'react'
 import { listen } from './utils/listen'
 import { isFocused } from './utils/shadowRoot'
 
 interface UseMentionsDocumentEventsArgs {
   input: HTMLElement | null
-  inputRef?: RefObject<HTMLElement | null>
   onBeforeInput: (event: Event) => void
   onClipboard: (event: ClipboardEvent) => void
   onSelectionChange: () => void
@@ -69,8 +67,10 @@ const createClipboardRouter = () => {
   const routes = new Map<Event, Node>()
   // Each root that has the listeners, with what stops them.
   const listening = new Map<Node, () => void>()
-  // Task scheduled to drop routes and roots that only in-flight events needed.
+  // The task after the events that are on their way.
   let timer: ReturnType<typeof setTimeout> | null = null
+  // Whether that task also leaves the input: the editor lost it, and has not got it back yet.
+  let retired = false
 
   const handleClipboard = (event: Event): void => {
     if (
@@ -110,28 +110,8 @@ const createClipboardRouter = () => {
       }
     }
   }
-  const route = (event: Event): void => {
-    if (timer === null) {
-      // By the next task all of these events are over, also those that a handler stopped.
-      timer = setTimeout(() => {
-        timer = null
-        routes.clear()
-        follow()
-      })
-    }
-    const root = startRoot(event)
-    routes.set(event, root)
-    listenOn(root)
-  }
-  // Only the event that an earlier listener on the input first shows the editor on: that one is
-  // past `route`, which hears all of the later ones.
-  const routeMissed = (event: Event): void => {
-    if (!routes.has(event)) {
-      route(event)
-    }
-  }
 
-  /** Leaves the input, its pending routes and timer, and (unless swapping inputs) its roots. */
+  /** Leaves the input, its pending routes and timer, and (unless `follow` runs next) its roots. */
   const release = (leaveRoots = true): void => {
     for (const stop of stops) {
       stop()
@@ -147,12 +127,48 @@ const createClipboardRouter = () => {
       follow()
     }
   }
-  const start = (element: HTMLElement, handler: typeof onClipboard) => {
+  const tidyLater = (): void => {
+    // By the next task all of these events are over, also those that a handler stopped.
+    timer ??= setTimeout(() => {
+      timer = null
+      if (retired) {
+        release(false)
+      }
+      routes.clear()
+      follow()
+    })
+  }
+  const route = (event: Event): void => {
+    tidyLater()
+    const root = startRoot(event)
+    routes.set(event, root)
+    listenOn(root)
+  }
+  // Only the event that an earlier listener on the input first shows the editor on: that one is
+  // past `route`, which hears all of the later ones.
+  const routeMissed = (event: Event): void => {
+    if (!routes.has(event)) {
+      route(event)
+    }
+  }
+
+  const start = (element: HTMLElement | null, handler: typeof onClipboard) => {
+    if (!element) {
+      // The editor lost its input. It leaves it once the events on their way are over: a handler
+      // can give it back before that, as when an `inputComponent` hides and shows its field, and
+      // React loses it for a moment as it shows an `<Activity>`.
+      if (input) {
+        retired = true
+        tidyLater()
+      }
+      return undefined
+    }
     if (element !== input) {
       release(false)
       input = element
       stops = [listen(element, CLIPBOARD, route, true), listen(element, CLIPBOARD, routeMissed)]
     }
+    retired = false
     onClipboard = handler
     follow()
     // The input keeps its listeners. Without them, an event that starts the effect again in an
@@ -174,7 +190,6 @@ const createClipboardRouter = () => {
  */
 export const useMentionsDocumentEvents = ({
   input,
-  inputRef,
   onBeforeInput,
   onClipboard,
   onSelectionChange,
@@ -185,26 +200,20 @@ export const useMentionsDocumentEvents = ({
 
   // React 19.2+ runs insertion cleanups when a hidden `<Activity>` or `<Suspense>` unmounts, and
   // not when `<Activity>` hides it. React 19.0/19.1 has no `<Activity>` and skips insertion
-  // cleanups on suspended unmounts, where passive cleanups still run.
+  // cleanups on suspended unmounts, where passive cleanups still run. An experimental build can have
+  // `unstable_Activity` instead, and runs passive cleanups each time that it hides the editor, which
+  // a handler can do and undo while an event is on its way.
   useInsertionEffect(() => clipboard.release, [clipboard])
   useEffect(() => {
-    const activity: unknown = Reflect.get(React, 'Activity')
-    return activity === undefined ? clipboard.release : undefined
+    const hasActivity = ['Activity', 'unstable_Activity'].some((name) =>
+      Boolean(Reflect.get(React, name))
+    )
+    return hasActivity ? undefined : clipboard.release
   }, [clipboard])
 
   // This does not start again when the input moves to another document, as a handler can move it
   // there and render while an event is on its way.
-  useLayoutEffect(() => {
-    if (input) {
-      return clipboard.start(input, onClipboard)
-    }
-    // Release a retired input when it clears to null, except during the first commit of an
-    // `<Activity>` reveal where the ref has already reattached before state catches up.
-    if (!inputRef?.current) {
-      clipboard.release()
-    }
-    return undefined
-  }, [clipboard, input, inputRef, onClipboard])
+  useLayoutEffect(() => clipboard.start(input, onClipboard), [clipboard, input, onClipboard])
 
   useLayoutEffect(() => {
     if (!input || !ownerDocument) {

@@ -62,7 +62,7 @@ it('has nothing to do with a paste in a field that another one replaced', () => 
   for (const spy of spies) expect(spy).not.toHaveBeenCalled()
 })
 
-it('releases a retired field when a custom inputComponent temporarily unmounts it', () => {
+it('releases a retired field when a custom inputComponent temporarily unmounts it', async () => {
   let showField = true
   const ConditionalField = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) =>
     showField ? <textarea {...props} ref={ref} /> : <div data-testid="placeholder" />
@@ -77,6 +77,8 @@ it('releases a retired field when a custom inputComponent temporarily unmounts i
   showField = false
   rerender(field())
   expect(screen.getByTestId('placeholder')).toBeInTheDocument()
+  // The field stays until the next task, as a handler can bring it back before that.
+  await new Promise((resolve) => setTimeout(resolve))
 
   const host = document.createElement('div')
   document.body.append(host)
@@ -93,6 +95,59 @@ it('releases a retired field when a custom inputComponent temporarily unmounts i
   input.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true, composed: true }))
   for (const spy of spies) expect(spy).not.toHaveBeenCalled()
 })
+
+it.each(['stays', 'moves to another root'])(
+  'handles a paste that onPaste hides and shows the field of an inputComponent on (it %s)',
+  (then) => {
+    let visible = true
+    const HidingField = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <textarea {...props} ref={ref} />
+      </Activity>
+    ))
+    const edits: string[] = []
+    const field = () => (
+      <MentionsInput
+        defaultValue="abc"
+        inputComponent={HidingField}
+        onMentionsChange={(change) => edits.push(change.value)}
+        onPaste={toggle}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+    const host = document.createElement('div')
+    document.body.append(host)
+    onTestFinished(() => host.remove())
+    // React then listens on the shadow root itself, as the editor does.
+    const container = host.attachShadow({ mode: 'open' }) as unknown as HTMLElement
+    const { rerender } = render(field(), { container })
+    const input = container.querySelector('textarea')!
+    const show = (next: boolean) => {
+      visible = next
+      flushSync(() => rerender(field()))
+    }
+    function toggle() {
+      show(false)
+      if (then === 'moves to another root') {
+        document.body.append(input)
+        onTestFinished(() => input.remove())
+      }
+      show(true)
+      input.setSelectionRange(0, 1)
+    }
+
+    const paste = Object.assign(
+      new Event('paste', { bubbles: true, cancelable: true, composed: true }),
+      { clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'x' : '') } }
+    )
+    act(() => {
+      input.dispatchEvent(paste)
+    })
+    expect(paste.defaultPrevented).toBe(true)
+    expect(edits).toEqual(['xbc'])
+  }
+)
 
 it('preserves clipboard routing when an Activity editor is revealed after hiding settled', () => {
   const edits: string[] = []

@@ -2,7 +2,6 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { act, render } from '@testing-library/react'
 import React, { Activity } from 'react'
-import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
@@ -16,16 +15,9 @@ const hearSelection = () => {
   heard.push('selectionchange')
 }
 
-const Harness = ({
-  input,
-  inputRef,
-}: {
-  input: HTMLElement | null
-  inputRef?: RefObject<HTMLElement | null>
-}) => {
+const Harness = ({ input }: { input: HTMLElement | null }) => {
   useMentionsDocumentEvents({
     input,
-    inputRef,
     onBeforeInput: hear,
     onClipboard: hear,
     onSelectionChange: hearSelection,
@@ -432,36 +424,40 @@ describe('useMentionsDocumentEvents', () => {
     'clears its input',
     'unmounts',
     'is hidden and then unmounts',
-  ] as const)('does nothing about the clipboard events of an input after the editor %s', (left) => {
-    const { input } = setup()
-    const { input: other } = setup()
-    const editor = (element: HTMLElement | null, visible = true) => (
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <Harness input={element} />
-      </Activity>
-    )
-    const listeners = watchListeners()
-    const { rerender, unmount } = render(editor(input))
-    if (left === 'gets another input') {
-      rerender(editor(other))
-    } else if (left === 'clears its input') {
-      rerender(editor(null))
-    } else {
-      if (left === 'is hidden and then unmounts') {
-        rerender(editor(input, false))
+  ] as const)(
+    'does nothing about the clipboard events of an input after the editor %s',
+    async (left) => {
+      const { input } = setup()
+      const { input: other } = setup()
+      const editor = (element: HTMLElement | null, visible = true) => (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <Harness input={element} />
+        </Activity>
+      )
+      const listeners = watchListeners()
+      const { rerender, unmount } = render(editor(input))
+      if (left === 'gets another input') {
+        rerender(editor(other))
+      } else if (left === 'clears its input') {
+        rerender(editor(null))
+        await nextTask()
+      } else {
+        if (left === 'is hidden and then unmounts') {
+          rerender(editor(input, false))
+        }
+        unmount()
       }
-      unmount()
-    }
-    expect(listeners.count(input)).toEqual([0])
+      expect(listeners.count(input)).toEqual([0])
 
-    const { root } = setup('open')
-    root.append(input)
-    const timers = vi.spyOn(globalThis, 'setTimeout')
-    onTestFinished(() => timers.mockRestore())
-    listeners.added.length = 0
-    expect(fire(input, clipboard())).toEqual([])
-    expect([listeners.added.length, timers.mock.calls.length]).toEqual([0, 0])
-  })
+      const { root } = setup('open')
+      root.append(input)
+      const timers = vi.spyOn(globalThis, 'setTimeout')
+      onTestFinished(() => timers.mockRestore())
+      listeners.added.length = 0
+      expect(fire(input, clipboard())).toEqual([])
+      expect([listeners.added.length, timers.mock.calls.length]).toEqual([0, 0])
+    }
+  )
 
   it.each(['while hidden', 'when hidden during the event'] as const)(
     'drops root listeners and cancels its cleanup timer when a hidden editor unmounts right after an event (%s)',
@@ -500,21 +496,52 @@ describe('useMentionsDocumentEvents', () => {
     }
   )
 
-  it('keeps an input attached during a transient null render when inputRef already points to it', () => {
+  it('leaves an input that it loses at the next task, unless it gets it back before', async () => {
     const { input } = setup()
-    const inputRef: RefObject<HTMLElement | null> = { current: input }
     const listeners = watchListeners()
-    const { rerender } = render(<Harness input={input} inputRef={inputRef} />)
-    expect(listeners.count(input)).toEqual([6])
+    const { rerender } = render(<Harness input={input} />)
+    rerender(<Harness input={null} />)
+    rerender(<Harness input={input} />)
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([3, 6])
 
-    rerender(<Harness input={null} inputRef={inputRef} />)
-    expect(listeners.count(input)).toEqual([6])
-
-    rerender(<Harness input={input} inputRef={inputRef} />)
-    inputRef.current = null
-    rerender(<Harness input={null} inputRef={inputRef} />)
-    expect(listeners.count(input)).toEqual([0])
+    rerender(<Harness input={null} />)
+    expect(listeners.count(document, input)).toEqual([0, 6])
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 0])
   })
+
+  it.each(['Activity', 'unstable_Activity'] as const)(
+    'hears of an event that a listener on its root hides and shows the editor on (React.%s)',
+    (name) => {
+      const { input } = setup()
+      const activity = Object.getOwnPropertyDescriptor(React, 'Activity')!
+      if (name === 'unstable_Activity') {
+        Reflect.deleteProperty(React, 'Activity')
+        Object.defineProperty(React, name, activity)
+        onTestFinished(() => {
+          Reflect.deleteProperty(React, name)
+          Object.defineProperty(React, 'Activity', activity)
+        })
+      }
+      const editor = (visible: boolean) => (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <Harness input={input} />
+        </Activity>
+      )
+      const toggle = () => {
+        flushSync(() => rerender(editor(false)))
+        flushSync(() => rerender(editor(true)))
+      }
+      // As React's listeners on a document that it renders, this is there before the editor's.
+      document.addEventListener('paste', toggle, { once: true })
+      const { rerender } = render(editor(true))
+
+      heard.length = 0
+      input.dispatchEvent(new Event('paste', { bubbles: true, composed: true }))
+      expect(heard).toEqual(['paste'])
+    }
+  )
 
   it('registers passive unmount cleanup when React.Activity is unavailable', () => {
     const { input } = setup()
