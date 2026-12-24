@@ -1,7 +1,7 @@
 import * as documentEngine from '../src/engine/document'
 import { useOwnerBinding } from '../src/useOwnerBinding'
 import React from 'react'
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act, within, cleanup } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import type { Mock, MockInstance } from 'vitest'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
@@ -3983,16 +3983,64 @@ describe('MentionsInput', () => {
     })
   })
 
-  const setupSettledScrollDriftEdit = async (suggestionsDisplay: 'overlay' | 'inline') => {
+  const withScrollDriftPositionSpy = async (
+    suggestionsDisplay: 'overlay' | 'inline',
+    run: (context: {
+      readonly measureSpy: MockInstance
+      readonly measuredScrollTops: Array<number | undefined>
+    }) => Promise<void>
+  ) => {
+    const measuredScrollTops: Array<number | undefined> = []
+    let measureSpy: MockInstance | undefined
+    try {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      if (suggestionsDisplay === 'overlay') {
+        const originalCalculate = mentionsInputLayout.calculateSuggestionsPosition
+        measureSpy = vi
+          .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+          .mockImplementation((args) => {
+            measuredScrollTops.push(args.highlighter?.scrollTop)
+            return originalCalculate(args)
+          })
+      } else {
+        const originalCalculate = mentionsInputLayout.calculateInlineSuggestionPosition
+        measureSpy = vi
+          .spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+          .mockImplementation((args) => {
+            measuredScrollTops.push(args.highlighter?.scrollTop)
+            return originalCalculate(args)
+          })
+      }
+
+      await run({ measureSpy, measuredScrollTops })
+    } finally {
+      cleanup()
+      measureSpy?.mockRestore()
+      vi.useRealTimers()
+    }
+  }
+
+  const setupScrolledOpenSuggestions = async (
+    suggestionsDisplay: 'overlay' | 'inline',
+    options: {
+      readonly defaultValue?: string
+      readonly suggestionsPlacement?: 'above' | 'below' | 'auto'
+      readonly mentionData?: React.ComponentProps<typeof Mention>['data']
+    } = {}
+  ) => {
     const nextFrame = () => {
       act(() => {
         vi.advanceTimersToNextFrame()
       })
     }
 
-    const view = render(
-      <MentionsInput defaultValue="@fb" suggestionsDisplay={suggestionsDisplay}>
-        <Mention trigger="@" data={data} />
+    render(
+      <MentionsInput
+        defaultValue={options.defaultValue ?? '@fb'}
+        suggestionsDisplay={suggestionsDisplay}
+        suggestionsPlacement={options.suggestionsPlacement}
+      >
+        <Mention trigger="@" data={options.mentionData ?? data} />
       </MentionsInput>
     )
     const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
@@ -4015,32 +4063,56 @@ describe('MentionsInput', () => {
     // Drain HighlighterCaret's scheduled frame from the scroll sync before editing.
     nextFrame()
 
+    const overlay = document.querySelector<HTMLElement>('[data-slot="suggestions"]')
+    return { highlighter, nextFrame, overlay, textarea }
+  }
+
+  const setupSettledScrollDriftEdit = async (suggestionsDisplay: 'overlay' | 'inline') => {
+    const context = await setupScrolledOpenSuggestions(suggestionsDisplay, {
+      defaultValue: '@fb',
+      suggestionsPlacement: suggestionsDisplay === 'overlay' ? 'below' : undefined,
+    })
+
     // Deleting after the caret keeps the settled "@f" query unchanged, so no async resolution
     // runs after commit; with frames held back, only the next-frame recheck can measure again.
-    textarea.scrollTop = 0
-    fireEvent.change(textarea, { target: { value: '@f', selectionStart: 2, selectionEnd: 2 } })
-    expect(highlighter.scrollTop).toBe(0)
+    context.textarea.scrollTop = 0
+    fireEvent.change(context.textarea, {
+      target: { value: '@f', selectionStart: 2, selectionEnd: 2 },
+    })
+    expect(context.highlighter.scrollTop).toBe(0)
 
-    return { highlighter, nextFrame, textarea, unmount: view.unmount }
+    return context
+  }
+
+  const createDeferredFollowUpMentionData = () => {
+    let pending: { query: string; resolve: (items: typeof data) => void } | null = null
+    const mentionData = vi.fn((query: string) => {
+      if (query === 'f') {
+        return [data[0]]
+      }
+      return new Promise<typeof data>((resolve) => {
+        pending = { query, resolve }
+      })
+    })
+    const resolvePending = async (expectedQuery: string, overlay: HTMLElement) => {
+      expect(pending?.query).toBe(expectedQuery)
+      const current = pending!
+      pending = null
+      current.resolve([data[0]])
+      await waitFor(() => {
+        expect(overlay).toHaveAttribute('aria-busy', 'false')
+      })
+    }
+    return { mentionData, resolvePending }
   }
 
   it('re-measures open suggestions when scroll drifts after commit', async () => {
-    const measuredScrollTops: Array<number | undefined> = []
-    const originalCalculate = mentionsInputLayout.calculateSuggestionsPosition
-    let positionSpy: MockInstance | undefined
-    try {
-      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-      positionSpy = vi
-        .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
-        .mockImplementation((args) => {
-          measuredScrollTops.push(args.highlighter?.scrollTop)
-          return originalCalculate(args)
-        })
-
-      const { highlighter, nextFrame, textarea, unmount } =
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { highlighter, nextFrame, overlay, textarea } =
         await setupSettledScrollDriftEdit('overlay')
 
-      positionSpy.mockClear()
+      expect(overlay).toHaveStyle({ top: '0px' })
+      measureSpy.mockClear()
       measuredScrollTops.length = 0
       textarea.scrollTop = 23
 
@@ -4049,74 +4121,196 @@ describe('MentionsInput', () => {
         await Promise.resolve()
         await Promise.resolve()
       })
-      expect(positionSpy).not.toHaveBeenCalled()
+      expect(measureSpy).not.toHaveBeenCalled()
 
       nextFrame()
 
       expect(highlighter.scrollTop).toBe(23)
-      expect(positionSpy).toHaveBeenCalledTimes(1)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
       expect(measuredScrollTops).toEqual([23])
-      unmount()
-    } finally {
-      positionSpy?.mockRestore()
-      vi.useRealTimers()
-    }
+      expect(overlay).toHaveStyle({ top: '-23px' })
+
+      // Draining HighlighterCaret's recompute frame must not measure again.
+      nextFrame()
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+    })
   })
 
-  it('re-measures open suggestions when a query result takes the scroll check before the next frame', async () => {
-    const measuredScrollTops: Array<number | undefined> = []
-    const originalCalculate = mentionsInputLayout.calculateSuggestionsPosition
-    let positionSpy: MockInstance | undefined
-    try {
-      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-      positionSpy = vi
-        .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
-        .mockImplementation((args) => {
-          measuredScrollTops.push(args.highlighter?.scrollTop)
-          return originalCalculate(args)
-        })
+  it.each(['before', 'after'] as const)(
+    'keeps the queued scroll check without rAF churn when a below-placement query resolves %s scroll drifts',
+    async (driftTiming) => {
+      await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+        const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+        const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+          'overlay',
+          {
+            defaultValue: '@f',
+            suggestionsPlacement: 'below',
+            mentionData,
+          }
+        )
+        expect(overlay).not.toBeNull()
 
-      const { highlighter, textarea, unmount } = await setupSettledScrollDriftEdit('overlay')
+        // A real edit dips scroll 23 -> 0 while starting a new query that keeps the same overlay mounted.
+        textarea.scrollTop = 0
+        fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+        expect(highlighter.scrollTop).toBe(0)
+        expect(overlay).toHaveAttribute('aria-busy', 'true')
+        expect(overlay).toHaveStyle({ top: '0px' })
 
-      // Typing changes the query. Its result commits before any frame, and that commit runs the
-      // queued scroll check, so it has to measure again itself.
+        measureSpy.mockClear()
+        measuredScrollTops.length = 0
+        const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
+        const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame')
+        const readStylesSpy = vi.spyOn(mentionsInputLayout, 'readInputStyles')
+        try {
+          if (driftTiming === 'before') {
+            textarea.scrollTop = 23
+          }
+
+          await resolvePending('fi', overlay!)
+
+          // Below-placement query resolution leaves placementContent unchanged (empty decision flags),
+          // so it must not cancel/re-queue the pending scroll check or re-read computed styles early.
+          expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
+          expect(cancelSpy).not.toHaveBeenCalled()
+          expect(rafSpy).not.toHaveBeenCalled()
+          expect(readStylesSpy).not.toHaveBeenCalled()
+          expect(measureSpy).not.toHaveBeenCalled()
+
+          if (driftTiming === 'after') {
+            textarea.scrollTop = 23
+          }
+
+          nextFrame()
+
+          expect(highlighter.scrollTop).toBe(23)
+          expect(measureSpy).toHaveBeenCalledTimes(1)
+          expect(measuredScrollTops).toEqual([23])
+          expect(overlay).toHaveStyle({ top: '-23px' })
+
+          // Draining HighlighterCaret's recompute frame must not measure again.
+          nextFrame()
+          expect(measureSpy).toHaveBeenCalledTimes(1)
+        } finally {
+          rafSpy.mockRestore()
+          cancelSpy.mockRestore()
+          readStylesSpy.mockRestore()
+        }
+      })
+    }
+  )
+
+  it('skips re-measuring below-placement suggestions when a query resolves and scroll does not drift', async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'below',
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollTop = 0
       fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
-      positionSpy.mockClear()
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+
+      await resolvePending('fi', overlay!)
+      expect(measureSpy).not.toHaveBeenCalled()
+
+      nextFrame()
+
+      expect(highlighter.scrollTop).toBe(0)
+      expect(measureSpy).not.toHaveBeenCalled()
+      expect(measuredScrollTops).toEqual([])
+    })
+  })
+
+  it('syncs drifted scroll before measuring when an above-placement query takes the scroll check', async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'above',
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+
+      measureSpy.mockClear()
       measuredScrollTops.length = 0
       textarea.scrollTop = 23
 
-      await act(async () => {
-        await Promise.resolve()
-        await Promise.resolve()
-      })
+      await resolvePending('fi', overlay!)
 
       expect(highlighter.scrollTop).toBe(23)
-      expect(positionSpy).toHaveBeenCalledTimes(1)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
       expect(measuredScrollTops).toEqual([23])
-      unmount()
-    } finally {
-      positionSpy?.mockRestore()
-      vi.useRealTimers()
-    }
+
+      // The re-queued recheck frame and HighlighterCaret recompute must not re-measure.
+      nextFrame()
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('re-queues the scroll check when an above-placement query resolves before scroll drifts', async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'above',
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+
+      // Above-placement query resolution consumes the queued scroll check before drift happens,
+      // so the commit must re-queue it for the next frame.
+      await resolvePending('fi', overlay!)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([0])
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+      textarea.scrollTop = 23
+
+      nextFrame()
+
+      expect(highlighter.scrollTop).toBe(23)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([23])
+    })
   })
 
   it('re-measures an inline suggestion when scroll drifts after commit', async () => {
-    const measuredScrollTops: Array<number | undefined> = []
-    const originalCalculate = mentionsInputLayout.calculateInlineSuggestionPosition
-    let inlineSpy: MockInstance | undefined
-    try {
-      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-      inlineSpy = vi
-        .spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
-        .mockImplementation((args) => {
-          measuredScrollTops.push(args.highlighter?.scrollTop)
-          return originalCalculate(args)
-        })
+    await withScrollDriftPositionSpy('inline', async ({ measureSpy, measuredScrollTops }) => {
+      const { highlighter, nextFrame, textarea } = await setupSettledScrollDriftEdit('inline')
 
-      const { highlighter, nextFrame, textarea, unmount } =
-        await setupSettledScrollDriftEdit('inline')
-
-      inlineSpy.mockClear()
+      measureSpy.mockClear()
       measuredScrollTops.length = 0
       textarea.scrollTop = 23
 
@@ -4125,44 +4319,31 @@ describe('MentionsInput', () => {
         await Promise.resolve()
         await Promise.resolve()
       })
-      expect(inlineSpy).not.toHaveBeenCalled()
+      expect(measureSpy).not.toHaveBeenCalled()
 
       nextFrame()
 
       expect(highlighter.scrollTop).toBe(23)
-      expect(inlineSpy).toHaveBeenCalledTimes(1)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
       expect(measuredScrollTops).toEqual([23])
-      unmount()
-    } finally {
-      inlineSpy?.mockRestore()
-      vi.useRealTimers()
-    }
+
+      nextFrame()
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+    })
   })
 
-  it.each([
-    ['overlay', () => vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')],
-    ['inline', () => vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')],
-  ] as const)(
+  it.each(['overlay', 'inline'] as const)(
     'skips re-measuring %s suggestions on the next-frame check when scroll does not drift',
-    async (suggestionsDisplay, createMeasureSpy) => {
-      let measureSpy: MockInstance | undefined
-      try {
-        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-        measureSpy = createMeasureSpy()
-
-        const { highlighter, nextFrame, unmount } =
-          await setupSettledScrollDriftEdit(suggestionsDisplay)
+    async (suggestionsDisplay) => {
+      await withScrollDriftPositionSpy(suggestionsDisplay, async ({ measureSpy }) => {
+        const { highlighter, nextFrame } = await setupSettledScrollDriftEdit(suggestionsDisplay)
 
         measureSpy.mockClear()
         nextFrame()
 
         expect(highlighter.scrollTop).toBe(0)
         expect(measureSpy).not.toHaveBeenCalled()
-        unmount()
-      } finally {
-        measureSpy?.mockRestore()
-        vi.useRealTimers()
-      }
+      })
     }
   )
 
