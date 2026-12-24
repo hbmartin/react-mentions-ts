@@ -325,11 +325,19 @@ const getContentBox = (element: HTMLElement) => {
   const rect = element.getBoundingClientRect()
   const paddingLeft = lengthOf(style, 'paddingLeft')
   const paddingTop = lengthOf(style, 'paddingTop')
+  const borderLeft = lengthOf(style, 'borderLeftWidth')
+  // Browsers differ in whether an input's client width holds its padding (Chrome 159 leaves
+  // it out). An input has no scrollbar, so its borders alone give the width inside them.
+  const isInput = element instanceof HTMLInputElement
+  const innerLeft = isInput ? borderLeft : element.clientLeft
+  const innerWidth = isInput
+    ? element.offsetWidth - borderLeft - lengthOf(style, 'borderRightWidth')
+    : element.clientWidth
 
   return {
-    left: rect.left + element.clientLeft + paddingLeft,
+    left: rect.left + innerLeft + paddingLeft,
     top: rect.top + element.clientTop + paddingTop,
-    width: element.clientWidth - paddingLeft - lengthOf(style, 'paddingRight'),
+    width: innerWidth - paddingLeft - lengthOf(style, 'paddingRight'),
     height: element.clientHeight - paddingTop - lengthOf(style, 'paddingBottom'),
   }
 }

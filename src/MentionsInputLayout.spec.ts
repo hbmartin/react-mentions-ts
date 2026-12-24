@@ -1135,6 +1135,48 @@ describe('MentionsInputLayout', () => {
       }
     })
 
+    it('keeps the padding of an input whose client size leaves it out, as in Chrome 159', () => {
+      const control = document.createElement('div')
+      const input = document.createElement('input')
+      const highlighter = document.createElement('div')
+      // Measured in Chrome 159: 360 wide with 1px borders and 12px of padding on each side.
+      layOut(
+        input,
+        {
+          offsetLeft: 0,
+          offsetTop: 0,
+          offsetWidth: 360,
+          offsetHeight: 29,
+          clientWidth: 334,
+          clientHeight: 27,
+        },
+        control
+      )
+      Object.defineProperty(input, 'clientLeft', { value: 13, configurable: true })
+      layOut(highlighter, {}, control)
+      const getComputedStyleSpy = mockComputedStyle({
+        'padding-left': '12px',
+        'padding-right': '12px',
+        'padding-bottom': '6px',
+        'border-left-width': '1px',
+        'border-right-width': '1px',
+        'border-top-width': '1px',
+        'border-bottom-width': '1px',
+      })
+
+      try {
+        expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
+          expect.arrayContaining([
+            { property: 'padding-left', value: '12px' },
+            { property: 'padding-right', value: '12px' },
+            { property: 'padding-bottom', value: '6px' },
+          ])
+        )
+      } finally {
+        getComputedStyleSpy.mockRestore()
+      }
+    })
+
     it('keeps the iOS textarea shift off the highlighter', () => {
       const control = document.createElement('div')
       const input = document.createElement('textarea')
