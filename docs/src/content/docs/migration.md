@@ -5,6 +5,8 @@ description: Migrate mention definitions, serializers and events while preservin
 
 ## Upgrading to v7
 
+Version 6.1.0 was not published separately, so an upgrade from 6.0.0 brings its changes too. Read [its changelog section](https://github.com/hbmartin/react-mentions-ts/blob/master/CHANGELOG.md#610-not-published-separately-included-in-700) as well, above all for two of them. Some classes are no longer emitted, so CSS that targeted them should target `data-slot` attributes. A placeholder at the end of a markup template now reads a whole word, so a trailing id that is a symbol needs an `idPattern`.
+
 The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
 Start with representative **saved** values and the old child order. From your application, preview the change on a clean branch. Remove `--dry --print` to write it.

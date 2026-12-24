@@ -3,6 +3,8 @@ name: Release
 on:
   release:
     types: [published]
+  # A rehearsal: the same steps, ending in `npm publish --dry-run`.
+  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -15,6 +17,31 @@ jobs:
     steps:
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      # npm never lets a version be reused, so a release that doesn't match package.json stops here.
+      - name: Choose the dist-tag from the version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          case "$VERSION" in
+            *-*) DIST_TAG=next PRERELEASE=true ;;
+            *) DIST_TAG=latest PRERELEASE=false ;;
+          esac
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            if [[ "$RELEASE_TAG" != "$VERSION" ]]; then
+              echo "::error::The release is tagged $RELEASE_TAG, but package.json has version $VERSION."
+              exit 1
+            fi
+            if [[ "$RELEASE_PRERELEASE" != "$PRERELEASE" ]]; then
+              echo "::error::Version $VERSION needs the release's pre-release setting to be $PRERELEASE."
+              exit 1
+            fi
+          fi
+          echo "Version $VERSION goes to the dist-tag $DIST_TAG"
+          echo "dist-tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
       - name: Setup pnpm
         uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
         with:
@@ -27,13 +54,14 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: pnpm-lock.yaml
           registry-url: 'https://registry.npmjs.org'
-      - name: Upgrade npm to latest
+      # Trusted publishing needs a newer npm than Node 22 bundles.
+      - name: Install npm
         run: |
           npm -v
           npm config set prefix ~/.local
           export PATH="$HOME/.local/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          npm install -g npm@latest np
+          npm install -g --ignore-scripts npm@12.2.3
           hash -r
           npm -v
       - name: Enable Corepack
@@ -54,15 +82,22 @@ jobs:
         run: npx attw --pack . --profile node16
       - name: Import the packed package
         run: pnpm verify:packed
-      - name: Publish to NPM
+      # When the trusted-publishing login fails, a dry run still succeeds and only the verbose log
+      # says so, so look for the line npm writes when it works.
+      - name: Rehearse publishing to NPM
+        if: github.event_name != 'release'
+        env:
+          DIST_TAG: ${{ steps.version.outputs.dist-tag }}
         run: |
-          npm -v
-          ls .npmrc || echo "no .npmrc"
-          # Determine tag from release (beta, alpha, etc.)
-          TAG="latest"
-          if [[ "${{ github.event.release.prerelease }}" == "true" ]]; then
-            TAG="next"
+          set -o pipefail
+          LOG="$RUNNER_TEMP/publish.log"
+          npm publish --dry-run --tag "$DIST_TAG" --access public --provenance --loglevel verbose 2>&1 | tee "$LOG"
+          if ! grep -q 'Successfully retrieved and set token' "$LOG"; then
+            echo "::error::npm did not accept this workflow as a trusted publisher. Check the package's settings on npmjs.com."
+            exit 1
           fi
-
-          echo "Publishing with tag: $TAG"
-          npm publish --tag $TAG --access public --provenance
+      - name: Publish to NPM
+        if: github.event_name == 'release'
+        env:
+          DIST_TAG: ${{ steps.version.outputs.dist-tag }}
+        run: npm publish --tag "$DIST_TAG" --access public --provenance

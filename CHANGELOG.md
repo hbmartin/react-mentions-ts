@@ -2,7 +2,9 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 7.0.0 (unreleased)
+## 7.0.0-next.0
+
+A beta of 7.0.0, published under the `next` tag. Before 7.0.0 the package splits in two, a core without styling and this one with its Tailwind classes. `class-variance-authority`, `clsx` and `tailwind-merge` stop being peer dependencies then, and an app that relies on its class beating a conflicting default will pass its own class merger. Coming from 6.0.0, read the 6.1.0 section too.
 
 - Use a shared document and control projection for rendering, selection, clipboard edits and suggestions. Triggers see visible text. Stale requests and rows cannot commit a pick after the owner or provider changes.
 - Replace child markup and display props with `MentionDefinition`. Use explicit kinds and preserve existing storage markers. Saved-text helpers take `definitions`. Writers return the markup, occurrence range and decoded ID.
@@ -18,7 +20,9 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - `event.stopPropagation()` in `onCopy`, `onCut` or `onPaste` keeps `MentionsInput` from handling the event also when React renders the whole document, as in the Next.js App Router. Inside a shadow root, `MentionsInput` handles the event at the root: after capture listeners and the React handlers of the editor's own React tree, which can stop it, and before native listeners outside the root that the event bubbles up to, and another React root's handlers there. There, the `nativeEvent.target` of a cut or paste is the input in `onMentionsChange`, and browsers differ in what it is once the event is over.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
-## 6.1.0
+## 6.1.0 (not published separately; included in 7.0.0)
+
+These notes describe the v6 API. Where 7.0.0 above differs, it applies: `onAdd`, `onRemove`, `trigger.type`, `serializerId` and a serializer's `id` are gone, `insert` returns an object rather than a string, triggers no longer read line breaks the input hides, and a pick that doesn't read back is passed to `reportError`.
 
 ### Added
 

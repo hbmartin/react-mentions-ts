@@ -9,6 +9,7 @@ import type {
   SuggestionsPosition,
 } from './types'
 import { getInputStructuralStyle } from './structuralStyles'
+import { isSingleLineControl } from './utils/controlText'
 
 export interface MeasurementKey {
   readonly frame: BoundFrame
@@ -626,11 +627,15 @@ export const getHighlighterViewPatch = (
       input.clientHeight,
       getLength('border-top-width') + getLength('border-bottom-width')
     )
-    const gutters: Partial<Record<string, number>> = {
-      'padding-left': gutterX.left,
-      'padding-right': gutterX.right,
-      'padding-bottom': gutterY,
-    }
+    // An `<input>` has no scrollbars. Its client size may leave out its padding, as in
+    // Chrome 159, which would read as room they take.
+    const gutters: Partial<Record<string, number>> = isSingleLineControl(input)
+      ? {}
+      : {
+          'padding-left': gutterX.left,
+          'padding-right': gutterX.right,
+          'padding-bottom': gutterY,
+        }
 
     for (const property of MIRRORED_STYLE_PROPS) {
       const value = getStyleValue(property)
