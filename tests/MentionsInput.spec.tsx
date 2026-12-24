@@ -3908,6 +3908,27 @@ describe('MentionsInput', () => {
     expect(highlighter!.scrollTop).toBe(23)
   })
 
+  it('skips a second highlighter layout when the scroll offsets still match after typing', async () => {
+    render(
+      <MentionsInput defaultValue="a">
+        <Mention data={data} />
+      </MentionsInput>
+    )
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const patch = vi.spyOn(mentionsInputLayout, 'getHighlighterViewPatch')
+    try {
+      fireEvent.change(textarea, { target: { value: 'ab' } })
+      expect(patch).toHaveBeenCalled()
+      patch.mockClear()
+      await act(async () => {
+        await new Promise(requestAnimationFrame)
+      })
+      expect(patch).not.toHaveBeenCalled()
+    } finally {
+      patch.mockRestore()
+    }
+  })
+
   // Chrome moves the input up a line while Delete empties the last one, and back once the event
   // is over. It fires no scroll event, and no selection change as the caret stays (PBT-023).
   it('reads the scroll position again after an edit that leaves the caret where it was', async () => {

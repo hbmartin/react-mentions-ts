@@ -9,6 +9,8 @@ Version 6.1.0 was not published separately, so an upgrade from 6.0.0 brings its 
 
 The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
+Install the v7 beta before running the transform. The v6 package does not include it.
+
 Start with representative **saved** values and the old child order. From your application, preview the change on a clean branch. Remove `--dry --print` to write it.
 
 ```sh
