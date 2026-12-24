@@ -863,6 +863,105 @@ describe('highlighter scroll synchronization', () => {
 
     expect(input.scrollTop).toBeGreaterThan(0)
   })
+
+  it('places below-placement suggestions at the restored scroll before the first paint when a query resolves after scroll drift', async () => {
+    const longPrefix = Array.from({ length: 20 }, (_, index) => `line ${index.toString()}`).join(
+      '\n'
+    )
+    const initialValue = `${longPrefix}\n@f`
+    await renderBrowser(
+      <AlignmentFixture
+        initialValue={initialValue}
+        suggestionsPlacement="below"
+        typographyCss={`font-family: Arial, sans-serif; font-size: 16px; line-height: 24px;
+          padding: 8px; border: 1px solid transparent; width: 320px; height: 120px;`}
+      />
+    )
+
+    const input = await getInput()
+    input.focus()
+    input.setSelectionRange(initialValue.length, initialValue.length)
+    input.dispatchEvent(new Event('select', { bubbles: true }))
+
+    await expect
+      .poll(() => document.querySelector<HTMLElement>('[data-slot="suggestions"]'))
+      .not.toBeNull()
+
+    input.scrollTop = input.scrollHeight
+    input.dispatchEvent(new Event('scroll', { bubbles: false }))
+    const settledScrollTop = input.scrollTop
+    expect(settledScrollTop).toBeGreaterThan(100)
+
+    await expect
+      .poll(() => Math.abs(getHighlighter().scrollTop - settledScrollTop))
+      .toBeLessThanOrEqual(1)
+    for (let frame = 0; frame < 2; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+
+    const overlay = document.querySelector<HTMLElement>('[data-slot="suggestions"]')!
+    const settledTop = Number.parseFloat(overlay.style.top)
+    expect(Number.isFinite(settledTop)).toBe(true)
+
+    const nextValue = `${initialValue}i`
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+    expect(valueSetter).toBeTypeOf('function')
+
+    // Hold animation frames across the edit -> query-result window so VSync cannot race ahead
+    // of React's microtask-resolved query commit under load, then run any remaining callbacks
+    // inside a real pre-paint animation frame.
+    const nativeRaf = window.requestAnimationFrame.bind(window)
+    const nativeCancelRaf = window.cancelAnimationFrame.bind(window)
+    const queuedFrames = new Map<number, FrameRequestCallback>()
+    let nextFrameId = 1
+    window.requestAnimationFrame = (callback) => {
+      const id = nextFrameId++
+      queuedFrames.set(id, callback)
+      return id
+    }
+    window.cancelAnimationFrame = (id) => {
+      queuedFrames.delete(id)
+    }
+
+    try {
+      // Simulate Chrome dipping textarea scroll during the input event and restoring it immediately
+      // afterwards with no scroll event.
+      input.scrollTop = 0
+      valueSetter!.call(input, nextValue)
+      input.setSelectionRange(nextValue.length, nextValue.length)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+
+      const dippedTop = Number.parseFloat(overlay.style.top)
+      expect(getHighlighter().scrollTop).toBe(0)
+      expect(dippedTop).toBeGreaterThan(settledTop + settledScrollTop - 2)
+
+      input.scrollTop = settledScrollTop
+
+      await expect.poll(() => overlay.getAttribute('aria-busy')).toBe('false')
+    } finally {
+      window.requestAnimationFrame = nativeRaf
+      window.cancelAnimationFrame = nativeCancelRaf
+    }
+
+    // Run any callbacks still queued for this frame right before Chromium paints it: a position
+    // update triggered from rAF only commits via React after paint, whereas a commit-time flush
+    // has already updated style.top.
+    await new Promise<void>((resolve, reject) => {
+      nativeRaf((timestamp) => {
+        try {
+          for (const callback of [...queuedFrames.values()]) {
+            callback(timestamp)
+          }
+          expect(overlay.getAttribute('aria-busy')).toBe('false')
+          expect(Math.abs(getHighlighter().scrollTop - settledScrollTop)).toBeLessThanOrEqual(1)
+          expect(Math.abs(Number.parseFloat(overlay.style.top) - settledTop)).toBeLessThanOrEqual(2)
+          resolve()
+        } catch (error) {
+          reject(error as Error)
+        }
+      })
+    })
+  })
 })
 
 // No edit, scroll event or select event follows these commits, so only the next frame can
