@@ -2,6 +2,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { act, render } from '@testing-library/react'
 import React, { Activity } from 'react'
+import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 
@@ -15,9 +16,16 @@ const hearSelection = () => {
   heard.push('selectionchange')
 }
 
-const Harness = ({ input }: { input: HTMLElement | null }) => {
+const Harness = ({
+  input,
+  inputRef,
+}: {
+  input: HTMLElement | null
+  inputRef?: RefObject<HTMLElement | null>
+}) => {
   useMentionsDocumentEvents({
     input,
+    inputRef,
     onBeforeInput: hear,
     onClipboard: hear,
     onSelectionChange: hearSelection,
@@ -499,14 +507,63 @@ describe('useMentionsDocumentEvents', () => {
   it('leaves an input that it loses at the next task, unless it gets it back before', async () => {
     const { input } = setup()
     const listeners = watchListeners()
+    const clears = vi.spyOn(globalThis, 'clearTimeout')
+    onTestFinished(() => clears.mockRestore())
     const { rerender } = render(<Harness input={input} />)
     rerender(<Harness input={null} />)
     rerender(<Harness input={input} />)
+    expect(clears).toHaveBeenCalledTimes(1)
     await nextTask()
     expect(listeners.count(document, input)).toEqual([3, 6])
 
     rerender(<Harness input={null} />)
     expect(listeners.count(document, input)).toEqual([0, 6])
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 0])
+  })
+
+  it.each(['unmount', 'replacement'] as const)(
+    'cancels a pending retirement timer and drops the input immediately on %s',
+    async (action) => {
+      const { input } = setup()
+      const { input: other } = setup()
+      const listeners = watchListeners()
+      const clears = vi.spyOn(globalThis, 'clearTimeout')
+      onTestFinished(() => clears.mockRestore())
+      const { rerender, unmount } = render(<Harness input={input} />)
+      rerender(<Harness input={null} />)
+      expect(listeners.count(document, input)).toEqual([0, 6])
+
+      if (action === 'unmount') {
+        unmount()
+      } else {
+        rerender(<Harness input={other} />)
+      }
+      const expected = action === 'unmount' ? [0, 0, 0] : [3, 0, 6]
+      expect(listeners.count(document, input, other)).toEqual(expected)
+      expect(clears).toHaveBeenCalledTimes(1)
+      await nextTask()
+      expect(listeners.count(document, input, other)).toEqual(expected)
+    }
+  )
+
+  it('does not retire an input when inputRef still points to it during a transient null render', async () => {
+    const { input } = setup()
+    const inputRef: RefObject<HTMLElement | null> = { current: input }
+    const listeners = watchListeners()
+    const { rerender } = render(<Harness input={input} inputRef={inputRef} />)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    onTestFinished(() => timers.mockRestore())
+
+    rerender(<Harness input={null} inputRef={inputRef} />)
+    expect(timers).not.toHaveBeenCalled()
+    expect(listeners.count(document, input)).toEqual([0, 6])
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 6])
+
+    rerender(<Harness input={input} inputRef={inputRef} />)
+    inputRef.current = null
+    rerender(<Harness input={null} inputRef={inputRef} />)
     await nextTask()
     expect(listeners.count(document, input)).toEqual([0, 0])
   })
@@ -535,6 +592,7 @@ describe('useMentionsDocumentEvents', () => {
       }
       // As React's listeners on a document that it renders, this is there before the editor's.
       document.addEventListener('paste', toggle, { once: true })
+      onTestFinished(() => document.removeEventListener('paste', toggle))
       const { rerender } = render(editor(true))
 
       heard.length = 0
@@ -545,23 +603,37 @@ describe('useMentionsDocumentEvents', () => {
 
   it('registers passive unmount cleanup when React.Activity is unavailable', () => {
     const { input } = setup()
-    const descriptor = Object.getOwnPropertyDescriptor(React, 'Activity')
-    Object.defineProperty(React, 'Activity', {
-      value: undefined,
-      writable: true,
-      enumerable: true,
-      configurable: true,
+    const descriptors = (['Activity', 'unstable_Activity'] as const).map((name) => {
+      const descriptor = Object.getOwnPropertyDescriptor(React, name)
+      Object.defineProperty(React, name, {
+        value: undefined,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      return [name, descriptor] as const
     })
     onTestFinished(() => {
-      if (descriptor) {
-        Object.defineProperty(React, 'Activity', descriptor)
+      for (const [name, descriptor] of descriptors) {
+        if (descriptor) {
+          Object.defineProperty(React, name, descriptor)
+        } else {
+          Reflect.deleteProperty(React, name)
+        }
       }
     })
     const listeners = watchListeners()
-    const { unmount } = render(<Harness input={input} />)
+    const editor = (visible: boolean) => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <Harness input={input} />
+      </Activity>
+    )
+    const { rerender } = render(editor(true))
     expect(listeners.count(document, input)).toEqual([3, 6])
 
-    unmount()
+    // Hiding an `<Activity>` runs passive cleanups without running insertion cleanups, proving the
+    // passive fallback path independently of `useInsertionEffect`.
+    rerender(editor(false))
     expect(listeners.count(document, input)).toEqual([0, 0])
   })
 
