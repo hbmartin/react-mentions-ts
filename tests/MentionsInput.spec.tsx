@@ -3983,87 +3983,151 @@ describe('MentionsInput', () => {
     })
   })
 
-  it('re-measures open suggestions when scroll drifts after commit', async () => {
-    const positionSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
-    try {
-      render(
-        <MentionsInput defaultValue="@ab">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
-      const highlighter = document.querySelector('[data-slot="highlighter"]')!
-      textarea.focus()
-      textarea.setSelectionRange(2, 2)
-      fireEvent.select(textarea)
-      textarea.scrollTop = 23
-      fireEvent.scroll(textarea)
-      expect(highlighter.scrollTop).toBe(23)
-
-      positionSpy.mockClear()
-      textarea.scrollTop = 0
-      fireEvent.change(textarea, { target: { value: '@a', selectionStart: 2, selectionEnd: 2 } })
-      expect(highlighter.scrollTop).toBe(0)
-      const callsAtCommit = positionSpy.mock.calls.length
-      textarea.scrollTop = 23
-
-      await waitFor(() => {
-        expect(highlighter.scrollTop).toBe(23)
-        expect(positionSpy.mock.calls.length).toBeGreaterThan(callsAtCommit)
-      })
-    } finally {
-      positionSpy.mockRestore()
-    }
-  })
-
-  it('re-measures an inline suggestion when scroll drifts after commit', async () => {
-    // The hint arrives after the commit and is measured then. With frames held back, only the
-    // next-frame check that this test lets run can measure it again.
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
-    const inlineSpy = vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+  const setupSettledScrollDriftEdit = async (suggestionsDisplay: 'overlay' | 'inline') => {
     const nextFrame = () => {
       act(() => {
         vi.advanceTimersToNextFrame()
       })
     }
-    const hintShows = (text: string) =>
-      waitFor(() => {
-        expect(document.querySelector('[data-slot="inline-suggestion-suffix"]')?.textContent).toBe(
-          text
-        )
-      })
+
+    const view = render(
+      <MentionsInput defaultValue="@fb" suggestionsDisplay={suggestionsDisplay}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const highlighter = document.querySelector('[data-slot="highlighter"]')!
+    textarea.focus()
+    textarea.setSelectionRange(2, 2)
+    fireEvent.select(textarea)
+
+    await (suggestionsDisplay === 'inline'
+      ? waitFor(() => {
+          expect(
+            document.querySelector('[data-slot="inline-suggestion-suffix"]')?.textContent
+          ).toBe('irst')
+        })
+      : screen.findByRole('option', { name: 'first' }))
+
+    textarea.scrollTop = 23
+    fireEvent.scroll(textarea)
+    expect(highlighter.scrollTop).toBe(23)
+    // Drain HighlighterCaret's scheduled frame from the scroll sync before editing.
+    nextFrame()
+
+    // Deleting after the caret keeps the settled "@f" query unchanged, so no async resolution
+    // runs after commit; with frames held back, only the next-frame recheck can measure again.
+    textarea.scrollTop = 0
+    fireEvent.change(textarea, { target: { value: '@f', selectionStart: 2, selectionEnd: 2 } })
+    expect(highlighter.scrollTop).toBe(0)
+
+    return { highlighter, nextFrame, textarea, unmount: view.unmount }
+  }
+
+  it('re-measures open suggestions when scroll drifts after commit', async () => {
+    const measuredScrollTops: Array<number | undefined> = []
+    const originalCalculate = mentionsInputLayout.calculateSuggestionsPosition
+    let positionSpy: MockInstance | undefined
     try {
-      render(
-        <MentionsInput defaultValue="@f" suggestionsDisplay="inline">
-          <Mention trigger="@" data={data} />
-        </MentionsInput>
-      )
-      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
-      const highlighter = document.querySelector('[data-slot="highlighter"]')!
-      textarea.focus()
-      textarea.setSelectionRange(2, 2)
-      fireEvent.select(textarea)
-      await hintShows('irst')
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      positionSpy = vi
+        .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+        .mockImplementation((args) => {
+          measuredScrollTops.push(args.highlighter?.scrollTop)
+          return originalCalculate(args)
+        })
+
+      const { highlighter, nextFrame, textarea, unmount } =
+        await setupSettledScrollDriftEdit('overlay')
+
+      positionSpy.mockClear()
+      measuredScrollTops.length = 0
       textarea.scrollTop = 23
-      fireEvent.scroll(textarea)
-      expect(highlighter.scrollTop).toBe(23)
+
+      // No microtask or post-commit query resolution should trigger measurement before rAF.
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(positionSpy).not.toHaveBeenCalled()
+
       nextFrame()
 
-      textarea.scrollTop = 0
-      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
-      expect(highlighter.scrollTop).toBe(0)
-      await hintShows('rst')
-      const callsBeforeDrift = inlineSpy.mock.calls.length
-      textarea.scrollTop = 23
-      nextFrame()
-
       expect(highlighter.scrollTop).toBe(23)
-      expect(inlineSpy.mock.calls.length).toBeGreaterThan(callsBeforeDrift)
+      expect(positionSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([23])
+      unmount()
     } finally {
-      inlineSpy.mockRestore()
+      positionSpy?.mockRestore()
       vi.useRealTimers()
     }
   })
+
+  it('re-measures an inline suggestion when scroll drifts after commit', async () => {
+    const measuredScrollTops: Array<number | undefined> = []
+    const originalCalculate = mentionsInputLayout.calculateInlineSuggestionPosition
+    let inlineSpy: MockInstance | undefined
+    try {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      inlineSpy = vi
+        .spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+        .mockImplementation((args) => {
+          measuredScrollTops.push(args.highlighter?.scrollTop)
+          return originalCalculate(args)
+        })
+
+      const { highlighter, nextFrame, textarea, unmount } =
+        await setupSettledScrollDriftEdit('inline')
+
+      inlineSpy.mockClear()
+      measuredScrollTops.length = 0
+      textarea.scrollTop = 23
+
+      // No microtask or post-commit query resolution should trigger measurement before rAF.
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(inlineSpy).not.toHaveBeenCalled()
+
+      nextFrame()
+
+      expect(highlighter.scrollTop).toBe(23)
+      expect(inlineSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([23])
+      unmount()
+    } finally {
+      inlineSpy?.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['overlay', () => vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')],
+    ['inline', () => vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')],
+  ] as const)(
+    'skips re-measuring %s suggestions on the next-frame check when scroll does not drift',
+    async (suggestionsDisplay, createMeasureSpy) => {
+      let measureSpy: MockInstance | undefined
+      try {
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+        measureSpy = createMeasureSpy()
+
+        const { highlighter, nextFrame, unmount } =
+          await setupSettledScrollDriftEdit(suggestionsDisplay)
+
+        measureSpy.mockClear()
+        nextFrame()
+
+        expect(highlighter.scrollTop).toBe(0)
+        expect(measureSpy).not.toHaveBeenCalled()
+        unmount()
+      } finally {
+        measureSpy?.mockRestore()
+        vi.useRealTimers()
+      }
+    }
+  )
 
   it('flushes commit layout sync without scheduling and canceling an animation frame', () => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
