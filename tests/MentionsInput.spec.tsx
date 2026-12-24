@@ -3929,6 +3929,32 @@ describe('MentionsInput', () => {
     }
   })
 
+  it('copies the typography again when an effect of the app restyles the input after the commit', async () => {
+    function Composer({ value }: Readonly<{ value: string }>) {
+      const wrapperRef = React.useRef<HTMLDivElement>(null)
+      React.useLayoutEffect(() => {
+        wrapperRef.current?.classList.toggle('dense', value !== '')
+      }, [value])
+      return (
+        <div ref={wrapperRef}>
+          <style>{'.dense textarea { letter-spacing: 3px; }'}</style>
+          <MentionsInput value={value}>
+            <Mention data={data} />
+          </MentionsInput>
+        </div>
+      )
+    }
+
+    const { rerender } = render(<Composer value="" />)
+    rerender(<Composer value="hello" />)
+    await act(async () => {
+      await new Promise(requestAnimationFrame)
+    })
+
+    const highlighter = document.querySelector<HTMLElement>('[data-slot="highlighter"]')
+    expect(highlighter?.style.letterSpacing).toBe('3px')
+  })
+
   // Chrome moves the input up a line while Delete empties the last one, and back once the event
   // is over. It fires no scroll event, and no selection change as the caret stays (PBT-023).
   it('reads the scroll position again after an edit that leaves the caret where it was', async () => {
@@ -4498,6 +4524,45 @@ describe('MentionsInput', () => {
         )
         expect(combobox.style.overflowY).toBe('hidden')
       })
+    })
+
+    it('syncs the highlighter in the frame that corrects the height', async () => {
+      const { rerender } = render(
+        <MentionsInput autoResize value="short">
+          <Mention data={data} />
+        </MentionsInput>
+      )
+      const combobox = screen.getByRole<InputElement>('combobox')
+      let scrollHeight = 64
+      Object.defineProperty(combobox, 'scrollHeight', {
+        configurable: true,
+        get: () => scrollHeight,
+      })
+      rerender(
+        <MentionsInput autoResize value="a longer value">
+          <Mention data={data} />
+        </MentionsInput>
+      )
+      const syncedHeights: string[] = []
+      const { getHighlighterViewPatch } = mentionsInputLayout
+      const patch = vi
+        .spyOn(mentionsInputLayout, 'getHighlighterViewPatch')
+        .mockImplementation((input, highlighter) => {
+          syncedHeights.push(input?.style.height ?? '')
+          return getHighlighterViewPatch(input, highlighter)
+        })
+
+      try {
+        // Content that wraps differently once the page around the input has settled.
+        scrollHeight = 96
+        await act(async () => {
+          await new Promise(requestAnimationFrame)
+        })
+        expect(syncedHeights).toEqual([combobox.style.height])
+        expect(Number.parseFloat(combobox.style.height)).toBeGreaterThanOrEqual(96)
+      } finally {
+        patch.mockRestore()
+      }
     })
 
     it('skips resizing when rendering a single-line input', () => {

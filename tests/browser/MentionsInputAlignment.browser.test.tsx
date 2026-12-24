@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
 import { renderBrowser } from './render'
@@ -860,5 +860,102 @@ describe('highlighter scroll synchronization', () => {
       .toBeLessThanOrEqual(1)
 
     expect(input.scrollTop).toBeGreaterThan(0)
+  })
+})
+
+// No edit, scroll event or select event follows these commits, so only the next frame can
+// bring the highlighter back in line.
+describe('highlighter after a value set by the app', () => {
+  const css = `
+    .fixture textarea { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid;
+      font: 16px/24px Arial, sans-serif; resize: none; }
+    .fixed textarea { height: 120px; }
+    .dense textarea { letter-spacing: 3px; font-weight: 700; }
+  `
+
+  function AppComposer({
+    value,
+    autoResize = false,
+    onCommit,
+  }: Readonly<{
+    value: string
+    autoResize?: boolean
+    onCommit: (wrapper: HTMLDivElement) => void
+  }>) {
+    const wrapperRef = useRef<HTMLDivElement>(null)
+    // Runs after the layout effects of `MentionsInput`, which have copied the input by then.
+    useLayoutEffect(() => {
+      if (wrapperRef.current !== null) {
+        onCommit(wrapperRef.current)
+      }
+    }, [onCommit, value])
+
+    return (
+      <div ref={wrapperRef} className={autoResize ? 'fixture' : 'fixture fixed'}>
+        <style>{css}</style>
+        <MentionsInput aria-label="Composer" value={value} autoResize={autoResize}>
+          <Mention data={users} />
+        </MentionsInput>
+      </div>
+    )
+  }
+
+  // Ends in a task of its own, as an app's update has. In a frame, the resize observer would
+  // still report the update in that frame, and hide what the next one does by itself.
+  const settle = async () => {
+    for (let frame = 0; frame < 4; frame++) {
+      await new Promise(requestAnimationFrame)
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve)
+    })
+  }
+
+  it('copies a font that an effect of the app changes at the same size', async () => {
+    const restyle = (wrapper: HTMLDivElement) => {
+      wrapper.classList.toggle('dense', wrapper.querySelector('textarea')?.value !== '')
+    }
+    const { rerender } = await renderBrowser(<AppComposer value="" onCommit={restyle} />)
+    await settle()
+
+    await rerender(<AppComposer value="Hi @[First entry](first), hello" onCommit={restyle} />)
+    await settle()
+
+    const input = await getInput()
+    expect(getComputedStyle(input).letterSpacing).toBe('3px')
+    expectGlyphCriticalStylesToMatch(input, getHighlighter())
+    expectMentionAtInputText(input, getHighlighter(), 'Hi ', 'First entry')
+  })
+
+  it('gives the highlighter a height corrected in the next frame before that frame paints', async () => {
+    const narrow = (wrapper: HTMLDivElement) => {
+      const isEmpty = wrapper.querySelector('textarea')?.value === ''
+      wrapper.style.width = isEmpty ? '480px' : '160px'
+    }
+    const { rerender } = await renderBrowser(<AppComposer value="" autoResize onCommit={narrow} />)
+    await settle()
+
+    await rerender(
+      <AppComposer
+        value={`${'words that wrap '.repeat(6)}@[First entry](first)`}
+        autoResize
+        onCommit={narrow}
+      />
+    )
+    // `getInput` waits, and would let the frame pass.
+    const input = document.querySelector('textarea')!
+    const committedHeight = input.offsetHeight
+    // This runs in the frame of the correction, after it and before the frame is painted.
+    await new Promise<void>((resolve, reject) => {
+      requestAnimationFrame(() => {
+        try {
+          expect(input.offsetHeight).toBeGreaterThan(committedHeight)
+          expectSameBox(input, getHighlighter())
+          resolve()
+        } catch (error) {
+          reject(error as Error)
+        }
+      })
+    })
   })
 })
