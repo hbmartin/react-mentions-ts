@@ -70,8 +70,10 @@ const readInputAttributes = (input: InputElement | null): string | null =>
 
 const hasAnimationFrame = (): boolean => typeof globalThis.requestAnimationFrame === 'function'
 
-const isScrollSynced = (input: InputElement | null, highlighter: HTMLDivElement | null): boolean =>
-  input?.scrollTop === highlighter?.scrollTop && input?.scrollLeft === highlighter?.scrollLeft
+const hasScrollDrift = (input: InputElement | null, highlighter: HTMLDivElement | null): boolean =>
+  input !== null &&
+  highlighter !== null &&
+  (input.scrollTop !== highlighter.scrollTop || input.scrollLeft !== highlighter.scrollLeft)
 
 export const useCaretLayout = <Extra extends Record<string, unknown>>(
   args: UseCaretLayoutArgs<Extra>
@@ -205,7 +207,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     const highlighter = highlighterElementRef.current
     const styles = readInputStyles(input)
     const styleKey = JSON.stringify(styles)
-    if (recheck && isScrollSynced(input, highlighter) && styleKey === syncedStyleKeyRef.current) {
+    if (recheck && !hasScrollDrift(input, highlighter) && styleKey === syncedStyleKeyRef.current) {
       return false
     }
 
@@ -216,15 +218,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       getHighlighterViewPatch(input, highlighter, styles)
     )
   })
-
-  // A queued recheck mostly finds nothing, so it can wait for its frame. Once the browser has
-  // put the scroll back there is a position to correct, and one measured in that frame is
-  // committed only after it paints.
-  const hasQueuedScrollDrift = useEventCallback(
-    (): boolean =>
-      pendingViewSyncRef.current.recheckHighlighter &&
-      !isScrollSynced(inputElementRef.current, highlighterElementRef.current)
-  )
 
   const resetTextareaHeight = useEventCallback((): boolean => {
     const { props } = argsRef.current
@@ -557,7 +550,11 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     ensureGeneratedId()
     // A commit that changes nothing leaves a queued recheck to its frame, unless the scroll has
     // already drifted: this commit is then the last chance to place the suggestions before paint.
-    if (hasPendingViewSync(decision.flags) || hasQueuedScrollDrift()) {
+    if (
+      hasPendingViewSync(decision.flags) ||
+      (pendingViewSyncRef.current.recheckHighlighter &&
+        hasScrollDrift(inputElementRef.current, highlighterElementRef.current))
+    ) {
       const needsRecheck = requestViewSync(decision.flags, { flushNow: true })
 
       // Chrome can move an input's scroll while it edits and put it back once the event is over,
@@ -583,9 +580,10 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.state.selectionEnd,
     args.state.selectionStart,
     args.suggestionsLayoutKey,
+    // A ref from the caller: the same object every render.
+    inputElementRef,
     placementContent,
     ensureGeneratedId,
-    hasQueuedScrollDrift,
     requestViewSync,
   ])
 

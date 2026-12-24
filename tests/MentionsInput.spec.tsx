@@ -3988,9 +3988,11 @@ describe('MentionsInput', () => {
     run: (context: {
       readonly measureSpy: MockInstance
       readonly measuredScrollTops: Array<number | undefined>
+      readonly measuredScrollLefts: Array<number | undefined>
     }) => Promise<void>
   ) => {
     const measuredScrollTops: Array<number | undefined> = []
+    const measuredScrollLefts: Array<number | undefined> = []
     let measureSpy: MockInstance | undefined
     try {
       vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
@@ -4000,6 +4002,7 @@ describe('MentionsInput', () => {
           .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
           .mockImplementation((args) => {
             measuredScrollTops.push(args.highlighter?.scrollTop)
+            measuredScrollLefts.push(args.highlighter?.scrollLeft)
             return originalCalculate(args)
           })
       } else {
@@ -4008,15 +4011,35 @@ describe('MentionsInput', () => {
           .spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
           .mockImplementation((args) => {
             measuredScrollTops.push(args.highlighter?.scrollTop)
+            measuredScrollLefts.push(args.highlighter?.scrollLeft)
             return originalCalculate(args)
           })
       }
 
-      await run({ measureSpy, measuredScrollTops })
+      await run({ measureSpy, measuredScrollTops, measuredScrollLefts })
     } finally {
       cleanup()
       measureSpy?.mockRestore()
       vi.useRealTimers()
+    }
+  }
+
+  const withRecheckSpies = async (
+    run: (spies: {
+      readonly rafSpy: MockInstance
+      readonly cancelSpy: MockInstance
+      readonly readStylesSpy: MockInstance
+    }) => Promise<void>
+  ) => {
+    const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame')
+    const readStylesSpy = vi.spyOn(mentionsInputLayout, 'readInputStyles')
+    try {
+      await run({ rafSpy, cancelSpy, readStylesSpy })
+    } finally {
+      rafSpy.mockRestore()
+      cancelSpy.mockRestore()
+      readStylesSpy.mockRestore()
     }
   }
 
@@ -4025,6 +4048,8 @@ describe('MentionsInput', () => {
     options: {
       readonly defaultValue?: string
       readonly suggestionsPlacement?: 'above' | 'below' | 'auto'
+      readonly suggestionsPortalHost?: Element | null
+      readonly singleLine?: boolean
       readonly mentionData?: React.ComponentProps<typeof Mention>['data']
     } = {}
   ) => {
@@ -4037,13 +4062,15 @@ describe('MentionsInput', () => {
     render(
       <MentionsInput
         defaultValue={options.defaultValue ?? '@fb'}
+        singleLine={options.singleLine}
         suggestionsDisplay={suggestionsDisplay}
         suggestionsPlacement={options.suggestionsPlacement}
+        suggestionsPortalHost={options.suggestionsPortalHost}
       >
         <Mention trigger="@" data={options.mentionData ?? data} />
       </MentionsInput>
     )
-    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const textarea = screen.getByRole<InputElement>('combobox')
     const highlighter = document.querySelector('[data-slot="highlighter"]')!
     textarea.focus()
     textarea.setSelectionRange(2, 2)
@@ -4057,9 +4084,15 @@ describe('MentionsInput', () => {
         })
       : screen.findByRole('option', { name: 'first' }))
 
-    textarea.scrollTop = 23
-    fireEvent.scroll(textarea)
-    expect(highlighter.scrollTop).toBe(23)
+    if (options.singleLine === true) {
+      textarea.scrollLeft = 45
+      fireEvent.scroll(textarea)
+      expect(highlighter.scrollLeft).toBe(45)
+    } else {
+      textarea.scrollTop = 23
+      fireEvent.scroll(textarea)
+      expect(highlighter.scrollTop).toBe(23)
+    }
     // Drain HighlighterCaret's scheduled frame from the scroll sync before editing.
     nextFrame()
 
@@ -4136,75 +4169,177 @@ describe('MentionsInput', () => {
     })
   })
 
-  it.each([
-    ["at the result's commit", 'before'],
-    ['in the next frame', 'after'],
-  ] as const)(
-    're-measures below-placement suggestions %s when scroll drifts %s a query resolves',
-    async (_when, driftTiming) => {
-      await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
-        const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
-        const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
-          'overlay',
-          {
-            defaultValue: '@f',
-            suggestionsPlacement: 'below',
-            mentionData,
-          }
-        )
-        expect(overlay).not.toBeNull()
-
-        // A real edit dips scroll 23 -> 0 while starting a new query that keeps the same overlay mounted.
-        textarea.scrollTop = 0
-        fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
-        expect(highlighter.scrollTop).toBe(0)
-        expect(overlay).toHaveAttribute('aria-busy', 'true')
-        expect(overlay).toHaveStyle({ top: '0px' })
-
-        measureSpy.mockClear()
-        measuredScrollTops.length = 0
-        const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
-        const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame')
-        const readStylesSpy = vi.spyOn(mentionsInputLayout, 'readInputStyles')
-        try {
-          if (driftTiming === 'before') {
-            textarea.scrollTop = 23
-          }
-
-          await resolvePending('fi', overlay!)
-          expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
-
-          if (driftTiming === 'after') {
-            // Below-placement query resolution leaves placementContent unchanged (empty decision flags),
-            // so with no drift yet it must not cancel/re-queue the pending scroll check or re-read
-            // computed styles early.
-            expect(cancelSpy).not.toHaveBeenCalled()
-            expect(rafSpy).not.toHaveBeenCalled()
-            expect(readStylesSpy).not.toHaveBeenCalled()
-            expect(measureSpy).not.toHaveBeenCalled()
-
-            textarea.scrollTop = 23
-            nextFrame()
-          }
-
-          // With the drift already there, the result's commit runs the queued check itself and no
-          // frame has run yet: a position measured in the frame is committed only after it paints.
-          expect(highlighter.scrollTop).toBe(23)
-          expect(measureSpy).toHaveBeenCalledTimes(1)
-          expect(measuredScrollTops).toEqual([23])
-          expect(overlay).toHaveStyle({ top: '-23px' })
-
-          // Draining the re-queued check and HighlighterCaret's recompute frame must not measure again.
-          nextFrame()
-          expect(measureSpy).toHaveBeenCalledTimes(1)
-        } finally {
-          rafSpy.mockRestore()
-          cancelSpy.mockRestore()
-          readStylesSpy.mockRestore()
+  it("re-measures below-placement suggestions at the result's commit when scroll drifts before a query resolves", async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'below',
+          mentionData,
         }
+      )
+      expect(overlay).not.toBeNull()
+
+      // A real edit dips scroll 23 -> 0 while starting a new query that keeps the same overlay mounted.
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+      expect(overlay).toHaveStyle({ top: '0px' })
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+      await withRecheckSpies(async ({ cancelSpy, readStylesSpy }) => {
+        textarea.scrollTop = 23
+
+        await resolvePending('fi', overlay!)
+        expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
+
+        // With the drift already there, the result's commit consumes the queued check itself
+        // before any frame runs (canceling both the queued recheck frame and HighlighterCaret's
+        // pending recompute frame), so the corrected position commits before paint.
+        expect(cancelSpy).toHaveBeenCalledTimes(2)
+        expect(readStylesSpy).toHaveBeenCalledTimes(1)
+        expect(highlighter.scrollTop).toBe(23)
+        expect(measureSpy).toHaveBeenCalledTimes(1)
+        expect(measuredScrollTops).toEqual([23])
+        expect(overlay).toHaveStyle({ top: '-23px' })
+
+        // Draining the re-queued check and HighlighterCaret's recompute frame must not measure again.
+        nextFrame()
+        expect(measureSpy).toHaveBeenCalledTimes(1)
       })
-    }
-  )
+    })
+  })
+
+  it('re-queues the scroll check after an early below-placement drift flush', async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'below',
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+      textarea.scrollTop = 23
+
+      await resolvePending('fi', overlay!)
+      expect(highlighter.scrollTop).toBe(23)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([23])
+      expect(overlay).toHaveStyle({ top: '-23px' })
+
+      // A further scroll adjustment before the next frame is still caught by the re-queued check.
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+      textarea.scrollTop = 37
+
+      nextFrame()
+      expect(highlighter.scrollTop).toBe(37)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([37])
+      expect(overlay).toHaveStyle({ top: '-37px' })
+    })
+  })
+
+  it('keeps the queued scroll check without rAF churn when a below-placement query resolves before scroll drifts', async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          suggestionsPlacement: 'below',
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollTop).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+      expect(overlay).toHaveStyle({ top: '0px' })
+
+      measureSpy.mockClear()
+      measuredScrollTops.length = 0
+      await withRecheckSpies(async ({ cancelSpy, rafSpy, readStylesSpy }) => {
+        await resolvePending('fi', overlay!)
+        expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
+
+        // Below-placement query resolution leaves placementContent unchanged (empty decision flags),
+        // so with no drift yet it must not cancel/re-queue the pending scroll check or re-read
+        // computed styles early.
+        expect(cancelSpy).not.toHaveBeenCalled()
+        expect(rafSpy).not.toHaveBeenCalled()
+        expect(readStylesSpy).not.toHaveBeenCalled()
+        expect(measureSpy).not.toHaveBeenCalled()
+
+        textarea.scrollTop = 23
+        nextFrame()
+
+        expect(highlighter.scrollTop).toBe(23)
+        expect(measureSpy).toHaveBeenCalledTimes(1)
+        expect(measuredScrollTops).toEqual([23])
+        expect(overlay).toHaveStyle({ top: '-23px' })
+
+        // Draining HighlighterCaret's recompute frame must not measure again.
+        nextFrame()
+        expect(measureSpy).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+
+  it("re-measures below-placement suggestions at the result's commit when horizontal scroll drifts before a query resolves", async () => {
+    await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollLefts }) => {
+      const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
+      const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
+        'overlay',
+        {
+          defaultValue: '@f',
+          singleLine: true,
+          suggestionsPlacement: 'below',
+          suggestionsPortalHost: null,
+          mentionData,
+        }
+      )
+      expect(overlay).not.toBeNull()
+
+      textarea.scrollLeft = 0
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      expect(highlighter.scrollLeft).toBe(0)
+      expect(overlay).toHaveAttribute('aria-busy', 'true')
+      expect(overlay).toHaveStyle({ left: '0px' })
+
+      measureSpy.mockClear()
+      measuredScrollLefts.length = 0
+      // Keep scrollTop matched at 0 so only scrollLeft drift triggers the commit-time check.
+      textarea.scrollLeft = 45
+
+      await resolvePending('fi', overlay!)
+      expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
+      expect(highlighter.scrollLeft).toBe(45)
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollLefts).toEqual([45])
+      expect(overlay).toHaveStyle({ left: '-45px' })
+
+      nextFrame()
+      expect(measureSpy).toHaveBeenCalledTimes(1)
+    })
+  })
 
   it('skips re-measuring below-placement suggestions when a query resolves and scroll does not drift', async () => {
     await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
@@ -7520,5 +7655,80 @@ describe('MentionsInput', () => {
       expect(overlayEvent.preventDefault).not.toHaveBeenCalled()
       unmount()
     })
+
+    it.each(['inputElement', 'highlighterElement'] as const)(
+      'does not treat a missing %s as queued scroll drift on empty-flag commits',
+      async (missingRef) => {
+        vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+        const ref = React.createRef<MentionsInputHandle>()
+        const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame')
+        const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame')
+        const readStylesSpy = vi.spyOn(mentionsInputLayout, 'readInputStyles')
+        let resolveFollowUp: ((items: typeof data) => void) | null = null
+        const mentionData = vi.fn((query: string) => {
+          if (query === 'f') {
+            return [data[0]]
+          }
+          return new Promise<typeof data>((resolve) => {
+            resolveFollowUp = resolve
+          })
+        })
+
+        try {
+          const { rerender } = render(
+            <MentionsInput ref={ref} value="@f" suggestionsPlacement="below">
+              <Mention trigger="@" data={mentionData} />
+            </MentionsInput>
+          )
+
+          const instance = ref.current as unknown as any
+          const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+          textarea.focus()
+          textarea.setSelectionRange(2, 2)
+          fireEvent.select(textarea)
+          await screen.findByRole('option')
+
+          rerender(
+            <MentionsInput ref={ref} value="@fi" suggestionsPlacement="below">
+              <Mention trigger="@" data={mentionData} />
+            </MentionsInput>
+          )
+          textarea.setSelectionRange(3, 3)
+          fireEvent.select(textarea)
+
+          await waitFor(() => {
+            expect(resolveFollowUp).not.toBeNull()
+          })
+          expect(instance._pendingViewSync.recheckHighlighter).toBe(true)
+
+          instance[missingRef] = null
+          if (missingRef === 'inputElement') {
+            // Keep synced input attributes/styles aligned with the missing input so only
+            // the queued scroll-drift check could trigger a flush on the next commit.
+            instance.updateHighlighterScroll(false)
+          }
+          rafSpy.mockClear()
+          cancelSpy.mockClear()
+          readStylesSpy.mockClear()
+
+          await act(async () => {
+            resolveFollowUp!([data[0], data[1]])
+            await Promise.resolve()
+          })
+
+          expect(screen.getAllByRole('option')).toHaveLength(2)
+          expect(cancelSpy).not.toHaveBeenCalled()
+          expect(rafSpy).not.toHaveBeenCalled()
+          expect(readStylesSpy).not.toHaveBeenCalled()
+          expect(instance.updateHighlighterScroll(true)).toBe(false)
+        } finally {
+          cleanup()
+          rafSpy.mockRestore()
+          cancelSpy.mockRestore()
+          readStylesSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
   })
 })
