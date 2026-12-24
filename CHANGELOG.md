@@ -4,7 +4,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ## 7.0.0-next.0
 
-A beta of 7.0.0, published under the `next` tag. Before 7.0.0 the package splits in two, a core without styling and this one with its Tailwind classes. `class-variance-authority`, `clsx` and `tailwind-merge` stop being peer dependencies then, and an app that relies on its class beating a conflicting default will pass its own class merger. Coming from 6.0.0, read the 6.1.0 section too.
+A beta of 7.0.0, targeting the `next` tag. Before 7.0.0 the package splits in two, a core without styling and this one with its Tailwind classes. `class-variance-authority`, `clsx` and `tailwind-merge` stop being peer dependencies then, and an app that relies on its class beating a conflicting default will pass its own class merger. Coming from 6.0.0, read the 6.1.0 section too.
 
 - Use a shared document and control projection for rendering, selection, clipboard edits and suggestions. Triggers see visible text. Stale requests and rows cannot commit a pick after the owner or provider changes.
 - Replace child markup and display props with `MentionDefinition`. Use explicit kinds and preserve existing storage markers. Saved-text helpers take `definitions`. Writers return the markup, occurrence range and decoded ID.

@@ -49,7 +49,9 @@ A React component that enables Facebook/Twitter-style @mentions and tagging in t
 
 ## Installation
 
-> **These docs describe the v7 beta**, which is on npm under the `next` tag. The stable version is 6.0.0: install it without `@next`, and see [its README](https://github.com/hbmartin/react-mentions-ts/blob/6.0.0/README.md).
+> **These docs describe the v7 beta.** For stable 6.0.0, install `react-mentions-ts` without a tag and follow [its README](https://github.com/hbmartin/react-mentions-ts/blob/6.0.0/README.md).
+
+Check `npm view react-mentions-ts@next version` first. If it still reports 6.x, wait for the v7 beta release. Once it reports 7.x, use one of these commands.
 
 ```bash
 # npm
@@ -770,6 +772,8 @@ The native `onBlur` is unchanged. For the library-specific callback that also re
 Version 6.1.0 was not published separately, so an upgrade from 6.0.0 brings its changes too. Read [its changelog section](https://github.com/hbmartin/react-mentions-ts/blob/master/CHANGELOG.md#610-not-published-separately-included-in-700) as well, above all for two of them. Some classes are no longer emitted, so CSS that targeted them should target `data-slot` attributes. A placeholder at the end of a markup template now reads a whole word, so a trailing id that is a symbol needs an `idPattern`.
 
 The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
+
+Install the v7 beta before running the transform. The v6 package does not include it.
 
 Start with representative **saved** values and the old child order. From your application, preview the change on a clean branch. Remove `--dry --print` to write it.
 

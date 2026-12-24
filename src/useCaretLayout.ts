@@ -8,7 +8,6 @@ import {
   calculateInlineSuggestionPosition,
   calculateSuggestionsPosition,
   createPendingViewSync,
-  createViewSyncPatch,
   getViewSyncDecision,
   getHighlighterViewPatch,
   getTextareaResizePatch,
@@ -17,12 +16,7 @@ import {
   measureCaretOffset,
   sameMeasurement,
 } from './MentionsInputLayout'
-import type {
-  MeasurementKey,
-  PendingViewSync,
-  ViewSyncCommit,
-  ViewSyncPatch,
-} from './MentionsInputLayout'
+import type { MeasurementKey, PendingViewSync, ViewSyncCommit } from './MentionsInputLayout'
 import type { SetMentionsInputState } from './MentionsInputState'
 import type {
   CaretCoordinates,
@@ -188,27 +182,11 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   })
 
   const resolveViewSyncFlags = useEventCallback(
-    (flags: Partial<PendingViewSync>): Partial<PendingViewSync> => {
-      const nextFlags: Partial<PendingViewSync> = {}
-
-      if (flags.resizeTextarea === true) {
-        nextFlags.resizeTextarea = true
-      }
-      if (flags.syncScroll === true) {
-        nextFlags.syncScroll = true
-      }
-      if (flags.recomputeHighlighter === true) {
-        nextFlags.recomputeHighlighter = true
-      }
-      if (flags.measureSuggestions === true && shouldMeasureSuggestions()) {
-        nextFlags.measureSuggestions = true
-      }
-      if (flags.measureInline === true && shouldMeasureInline()) {
-        nextFlags.measureInline = true
-      }
-
-      return nextFlags
-    }
+    (flags: Partial<PendingViewSync>): Partial<PendingViewSync> => ({
+      ...flags,
+      measureSuggestions: flags.measureSuggestions === true && shouldMeasureSuggestions(),
+      measureInline: flags.measureInline === true && shouldMeasureInline(),
+    })
   )
 
   const updateHighlighterScroll = useEventCallback((): boolean => {
@@ -355,13 +333,13 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     }))
   })
 
-  const flushPendingViewSync = useEventCallback((): ViewSyncPatch => {
+  const flushPendingViewSync = useEventCallback((): boolean => {
     if (
       didUnmountRef.current ||
       isFlushingViewSyncRef.current ||
       !hasPendingViewSync(pendingViewSyncRef.current)
     ) {
-      return createViewSyncPatch()
+      return false
     }
 
     if (scrollSyncFrameRef.current !== null) {
@@ -375,30 +353,40 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       queuedMeasurement.current = null
       const pendingViewSync = pendingViewSyncRef.current
       pendingViewSyncRef.current = createPendingViewSync()
-      const patch = createViewSyncPatch()
       // Scroll events mirror the box. Only a committed value or a change
       // to the box itself needs to measure and reset the textarea's height.
       let layoutDidChange = pendingViewSync.resizeTextarea && resetTextareaHeight()
 
-      if (pendingViewSync.syncScroll || pendingViewSync.resizeTextarea) {
-        patch.syncedScroll = true
+      // A queued recheck can share a frame with a resize or an explicit scroll sync.
+      // Only the recheck alone can skip the full box and typography snapshot.
+      const input = inputElementRef.current
+      const highlighter = highlighterElementRef.current
+      const syncScroll = pendingViewSync.syncScroll || pendingViewSync.resizeTextarea
+      if (
+        syncScroll ||
+        (pendingViewSync.recheckScroll &&
+          input &&
+          highlighter &&
+          (input.scrollTop !== highlighter.scrollTop ||
+            input.scrollLeft !== highlighter.scrollLeft))
+      ) {
         layoutDidChange = updateHighlighterScroll() || layoutDidChange
       }
 
       if (pendingViewSync.measureSuggestions) {
-        patch.measuredSuggestions = updateSuggestionsPosition()
+        updateSuggestionsPosition()
       }
 
       if (pendingViewSync.measureInline) {
-        patch.measuredInline = updateInlineSuggestionPosition()
+        updateInlineSuggestionPosition()
       }
 
       if (pendingViewSync.recomputeHighlighter || layoutDidChange) {
         scheduleHighlighterRecompute()
-        patch.recomputedHighlighter = true
       }
 
-      return patch
+      // An intervening commit may consume the recheck before the browser restores scroll.
+      return syncScroll || pendingViewSync.recheckScroll
     } finally {
       isFlushingViewSyncRef.current = false
     }
@@ -559,12 +547,12 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
     ensureGeneratedId()
     requestViewSync(decision.flags)
-    const { syncedScroll } = flushPendingViewSync()
+    const needsScrollRecheck = flushPendingViewSync()
 
     // Chrome can move an input's scroll while it edits and put it back once the event is over,
     // with no scroll event. Read it again before the next paint.
-    if (syncedScroll && previousCommit !== null) {
-      requestViewSync({ syncScroll: true })
+    if (needsScrollRecheck && previousCommit !== null) {
+      requestViewSync({ recheckScroll: true })
     }
 
     previousCommitRef.current = currentCommit

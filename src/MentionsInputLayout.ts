@@ -43,16 +43,10 @@ export const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordina
 export interface PendingViewSync {
   resizeTextarea: boolean
   syncScroll: boolean
+  recheckScroll: boolean
   measureSuggestions: boolean
   measureInline: boolean
   recomputeHighlighter: boolean
-}
-
-export interface ViewSyncPatch {
-  syncedScroll: boolean
-  measuredSuggestions: boolean
-  measuredInline: boolean
-  recomputedHighlighter: boolean
 }
 
 export interface MentionsDomRefs {
@@ -178,6 +172,7 @@ const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
 export const createPendingViewSync = (): PendingViewSync => ({
   resizeTextarea: false,
   syncScroll: false,
+  recheckScroll: false,
   measureSuggestions: false,
   measureInline: false,
   recomputeHighlighter: false,
@@ -186,6 +181,7 @@ export const createPendingViewSync = (): PendingViewSync => ({
 export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
   pendingViewSync.resizeTextarea ||
   pendingViewSync.syncScroll ||
+  pendingViewSync.recheckScroll ||
   pendingViewSync.measureSuggestions ||
   pendingViewSync.measureInline ||
   pendingViewSync.recomputeHighlighter
@@ -196,6 +192,7 @@ export const mergePendingViewSync = (
 ): PendingViewSync => ({
   resizeTextarea: current.resizeTextarea || next.resizeTextarea === true,
   syncScroll: current.syncScroll || next.syncScroll === true,
+  recheckScroll: current.recheckScroll || next.recheckScroll === true,
   measureSuggestions: current.measureSuggestions || next.measureSuggestions === true,
   measureInline: current.measureInline || next.measureInline === true,
   recomputeHighlighter: current.recomputeHighlighter || next.recomputeHighlighter === true,
@@ -270,13 +267,6 @@ export const getViewSyncDecision = (
 
   return { flags }
 }
-
-export const createViewSyncPatch = (): ViewSyncPatch => ({
-  syncedScroll: false,
-  measuredSuggestions: false,
-  measuredInline: false,
-  recomputedHighlighter: false,
-})
 
 export const isMobileSafari = (): boolean =>
   typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)
