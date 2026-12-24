@@ -69,7 +69,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: true,
     })
   })
 
@@ -88,7 +87,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: false,
     })
     expect(
       getViewSyncDecision(previousCommit, createViewSyncCommit({ selectionStart: 3 }))
@@ -97,7 +95,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: false,
     })
   })
 
@@ -111,7 +108,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: false,
     })
   })
 
@@ -126,7 +122,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: false,
     })
   })
 
@@ -140,7 +135,6 @@ describe('MentionsInputLayout', () => {
       flags: {
         measureSuggestions: true,
       },
-      flushNow: false,
     })
   })
 
@@ -158,7 +152,6 @@ describe('MentionsInputLayout', () => {
       flags: {
         measureInline: true,
       },
-      flushNow: false,
     })
   })
 
@@ -168,7 +161,6 @@ describe('MentionsInputLayout', () => {
 
     expect(getViewSyncDecision(previousCommit, currentCommit)).toEqual({
       flags: {},
-      flushNow: false,
     })
   })
 
@@ -182,7 +174,6 @@ describe('MentionsInputLayout', () => {
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: false,
     })
   })
 
