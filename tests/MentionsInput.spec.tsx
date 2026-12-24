@@ -4136,9 +4136,12 @@ describe('MentionsInput', () => {
     })
   })
 
-  it.each(['before', 'after'] as const)(
-    'keeps the queued scroll check without rAF churn when a below-placement query resolves %s scroll drifts',
-    async (driftTiming) => {
+  it.each([
+    ["at the result's commit", 'before'],
+    ['in the next frame', 'after'],
+  ] as const)(
+    're-measures below-placement suggestions %s when scroll drifts %s a query resolves',
+    async (_when, driftTiming) => {
       await withScrollDriftPositionSpy('overlay', async ({ measureSpy, measuredScrollTops }) => {
         const { mentionData, resolvePending } = createDeferredFollowUpMentionData()
         const { highlighter, nextFrame, overlay, textarea } = await setupScrolledOpenSuggestions(
@@ -4169,27 +4172,29 @@ describe('MentionsInput', () => {
           }
 
           await resolvePending('fi', overlay!)
-
-          // Below-placement query resolution leaves placementContent unchanged (empty decision flags),
-          // so it must not cancel/re-queue the pending scroll check or re-read computed styles early.
           expect(document.querySelector('[data-slot="suggestions"]')).toBe(overlay)
-          expect(cancelSpy).not.toHaveBeenCalled()
-          expect(rafSpy).not.toHaveBeenCalled()
-          expect(readStylesSpy).not.toHaveBeenCalled()
-          expect(measureSpy).not.toHaveBeenCalled()
 
           if (driftTiming === 'after') {
+            // Below-placement query resolution leaves placementContent unchanged (empty decision flags),
+            // so with no drift yet it must not cancel/re-queue the pending scroll check or re-read
+            // computed styles early.
+            expect(cancelSpy).not.toHaveBeenCalled()
+            expect(rafSpy).not.toHaveBeenCalled()
+            expect(readStylesSpy).not.toHaveBeenCalled()
+            expect(measureSpy).not.toHaveBeenCalled()
+
             textarea.scrollTop = 23
+            nextFrame()
           }
 
-          nextFrame()
-
+          // With the drift already there, the result's commit runs the queued check itself and no
+          // frame has run yet: a position measured in the frame is committed only after it paints.
           expect(highlighter.scrollTop).toBe(23)
           expect(measureSpy).toHaveBeenCalledTimes(1)
           expect(measuredScrollTops).toEqual([23])
           expect(overlay).toHaveStyle({ top: '-23px' })
 
-          // Draining HighlighterCaret's recompute frame must not measure again.
+          // Draining the re-queued check and HighlighterCaret's recompute frame must not measure again.
           nextFrame()
           expect(measureSpy).toHaveBeenCalledTimes(1)
         } finally {
