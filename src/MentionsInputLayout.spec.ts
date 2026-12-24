@@ -13,6 +13,7 @@ import {
   getInputInlineStyle,
   getTextareaResizePatch,
   getViewSyncDecision,
+  hasPendingViewSync,
   mergePendingViewSync,
   sameMeasurement,
   type MeasurementKey,
@@ -162,6 +163,24 @@ describe('MentionsInputLayout', () => {
     expect(getViewSyncDecision(previousCommit, currentCommit)).toEqual({
       flags: {},
     })
+    expect(hasPendingViewSync(getViewSyncDecision(previousCommit, currentCommit).flags)).toBe(false)
+  })
+
+  it('detects whether full or partial view-sync flags contain pending work', () => {
+    expect(hasPendingViewSync({})).toBe(false)
+    expect(hasPendingViewSync(createPendingViewSync())).toBe(false)
+
+    for (const flag of [
+      'resizeTextarea',
+      'syncScroll',
+      'recheckHighlighter',
+      'measureSuggestions',
+      'measureInline',
+      'recomputeHighlighter',
+    ] as const) {
+      expect(hasPendingViewSync({ [flag]: true })).toBe(true)
+      expect(hasPendingViewSync({ [flag]: false })).toBe(false)
+    }
   })
 
   it('syncs scroll and remeasures layout when single-line mode changes', () => {

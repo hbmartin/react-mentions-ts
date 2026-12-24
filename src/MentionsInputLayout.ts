@@ -178,13 +178,13 @@ export const createPendingViewSync = (): PendingViewSync => ({
   recomputeHighlighter: false,
 })
 
-export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
-  pendingViewSync.resizeTextarea ||
-  pendingViewSync.syncScroll ||
-  pendingViewSync.recheckHighlighter ||
-  pendingViewSync.measureSuggestions ||
-  pendingViewSync.measureInline ||
-  pendingViewSync.recomputeHighlighter
+export const hasPendingViewSync = (pendingViewSync: Partial<PendingViewSync>): boolean =>
+  pendingViewSync.resizeTextarea === true ||
+  pendingViewSync.syncScroll === true ||
+  pendingViewSync.recheckHighlighter === true ||
+  pendingViewSync.measureSuggestions === true ||
+  pendingViewSync.measureInline === true ||
+  pendingViewSync.recomputeHighlighter === true
 
 export const mergePendingViewSync = (
   current: PendingViewSync,

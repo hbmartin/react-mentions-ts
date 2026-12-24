@@ -548,13 +548,15 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     const decision = getViewSyncDecision(previousCommit, currentCommit)
 
     ensureGeneratedId()
-    const needsRecheck = requestViewSync(decision.flags, { flushNow: true })
+    if (hasPendingViewSync(decision.flags)) {
+      const needsRecheck = requestViewSync(decision.flags, { flushNow: true })
 
-    // Chrome can move an input's scroll while it edits and put it back once the event is over,
-    // with no scroll event. An app's effect can restyle the input after this one. Check both
-    // before the next paint.
-    if (needsRecheck && previousCommit !== null && hasAnimationFrame()) {
-      requestViewSync({ recheckHighlighter: true })
+      // Chrome can move an input's scroll while it edits and put it back once the event is over,
+      // with no scroll event. An app's effect can restyle the input after this one. Check both
+      // before the next paint.
+      if (needsRecheck && previousCommit !== null && hasAnimationFrame()) {
+        requestViewSync({ recheckHighlighter: true })
+      }
     }
 
     previousCommitRef.current = currentCommit
