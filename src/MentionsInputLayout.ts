@@ -43,7 +43,7 @@ export const measureCaretOffset = (caretElement: HTMLSpanElement): CaretCoordina
 export interface PendingViewSync {
   resizeTextarea: boolean
   syncScroll: boolean
-  recheckScroll: boolean
+  recheckHighlighter: boolean
   measureSuggestions: boolean
   measureInline: boolean
   recomputeHighlighter: boolean
@@ -172,7 +172,7 @@ const EMPTY_TEXTAREA_RESIZE_PATCH: TextareaResizePatch = {
 export const createPendingViewSync = (): PendingViewSync => ({
   resizeTextarea: false,
   syncScroll: false,
-  recheckScroll: false,
+  recheckHighlighter: false,
   measureSuggestions: false,
   measureInline: false,
   recomputeHighlighter: false,
@@ -181,7 +181,7 @@ export const createPendingViewSync = (): PendingViewSync => ({
 export const hasPendingViewSync = (pendingViewSync: PendingViewSync): boolean =>
   pendingViewSync.resizeTextarea ||
   pendingViewSync.syncScroll ||
-  pendingViewSync.recheckScroll ||
+  pendingViewSync.recheckHighlighter ||
   pendingViewSync.measureSuggestions ||
   pendingViewSync.measureInline ||
   pendingViewSync.recomputeHighlighter
@@ -192,7 +192,7 @@ export const mergePendingViewSync = (
 ): PendingViewSync => ({
   resizeTextarea: current.resizeTextarea || next.resizeTextarea === true,
   syncScroll: current.syncScroll || next.syncScroll === true,
-  recheckScroll: current.recheckScroll || next.recheckScroll === true,
+  recheckHighlighter: current.recheckHighlighter || next.recheckHighlighter === true,
   measureSuggestions: current.measureSuggestions || next.measureSuggestions === true,
   measureInline: current.measureInline || next.measureInline === true,
   recomputeHighlighter: current.recomputeHighlighter || next.recomputeHighlighter === true,
@@ -577,6 +577,20 @@ const getInputBoxStyles = (
   ]
 }
 
+/** The input's computed values that the highlighter's typography and box are made from. */
+export const readInputStyles = (input: InputElement | null): Record<string, string> => {
+  const getComputedStyle = globalThis.getComputedStyle as
+    | ((element: Element) => Partial<CSSStyleDeclaration>)
+    | undefined
+  const computed = input && getComputedStyle?.(input)
+  return Object.fromEntries(
+    [...MIRRORED_STYLE_PROPS, 'scrollbar-gutter'].map((property) => [
+      property,
+      computed?.getPropertyValue?.(property) ?? '',
+    ])
+  )
+}
+
 /**
  * Reads what the highlighter needs to match the input: its scroll position, its computed
  * typography, padding and border widths, and its border box within the control. The
@@ -585,55 +599,47 @@ const getInputBoxStyles = (
  */
 export const getHighlighterViewPatch = (
   input: InputElement | null,
-  highlighter: HTMLDivElement | null
+  highlighter: HTMLDivElement | null,
+  inputStyles = readInputStyles(input)
 ): HighlighterViewPatch | null => {
   if (!input || !highlighter) {
     return null
   }
 
   const styles: Array<{ property: string; value: string }> = []
-  if (typeof globalThis.getComputedStyle === 'function') {
-    const computed = globalThis.getComputedStyle(input)
-    const getStyleValue =
-      typeof computed.getPropertyValue === 'function'
-        ? computed.getPropertyValue.bind(computed)
-        : (property: string) =>
-            (computed as unknown as Record<string, string | undefined>)[property] ?? ''
-    const getLength = (property: string) => parseCssNumericValue(getStyleValue(property))
-
-    const gutterX = getHorizontalGutters(
-      input,
-      getLength('border-left-width'),
-      getLength('border-right-width'),
-      getStyleValue('scrollbar-gutter')
-    )
-    const gutterY = getScrollbarGutter(
-      input.offsetHeight,
-      input.clientHeight,
-      getLength('border-top-width') + getLength('border-bottom-width')
-    )
-    // An `<input>` has no scrollbars. Its client size may leave out its padding, as in
-    // Chrome 159, which would read as room they take.
-    const gutters: Partial<Record<string, number>> = isSingleLineControl(input)
-      ? {}
-      : {
-          'padding-left': gutterX.left,
-          'padding-right': gutterX.right,
-          'padding-bottom': gutterY,
-        }
-
-    for (const property of MIRRORED_STYLE_PROPS) {
-      const value = getStyleValue(property)
-      if (!value) {
-        continue
+  const getLength = (property: string) => parseCssNumericValue(inputStyles[property])
+  const gutterX = getHorizontalGutters(
+    input,
+    getLength('border-left-width'),
+    getLength('border-right-width'),
+    inputStyles['scrollbar-gutter']
+  )
+  const gutterY = getScrollbarGutter(
+    input.offsetHeight,
+    input.clientHeight,
+    getLength('border-top-width') + getLength('border-bottom-width')
+  )
+  // An `<input>` has no scrollbars. Its client size may leave out its padding, as in
+  // Chrome 159, which would read as room they take.
+  const gutters: Partial<Record<string, number>> = isSingleLineControl(input)
+    ? {}
+    : {
+        'padding-left': gutterX.left,
+        'padding-right': gutterX.right,
+        'padding-bottom': gutterY,
       }
 
-      const gutter = gutters[property] ?? 0
-      styles.push({
-        property,
-        value: gutter > 0 ? toPx(parseCssNumericValue(value) + gutter) : value,
-      })
+  for (const property of MIRRORED_STYLE_PROPS) {
+    const value = inputStyles[property]
+    if (value === '') {
+      continue
     }
+
+    const gutter = gutters[property] ?? 0
+    styles.push({
+      property,
+      value: gutter > 0 ? toPx(parseCssNumericValue(value) + gutter) : value,
+    })
   }
 
   styles.push(...getInputBoxStyles(input, highlighter))

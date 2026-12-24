@@ -14,6 +14,7 @@ import {
   hasPendingViewSync,
   mergePendingViewSync,
   measureCaretOffset,
+  readInputStyles,
   sameMeasurement,
 } from './MentionsInputLayout'
 import type { MeasurementKey, PendingViewSync, ViewSyncCommit } from './MentionsInputLayout'
@@ -86,6 +87,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const didUnmountRef = useRef(false)
   // The input's class and style attributes when the highlighter last copied its box.
   const syncedInputAttributesRef = useRef<string | null>(null)
+  // The input's computed typography, padding and borders at that time.
+  const syncedStyleKeyRef = useRef<string | null>(null)
   const pendingHighlighterRecomputeRef = useRef(false)
   const queuedHighlighterRecomputeRef = useRef(false)
   const previousCommitRef = useRef<ViewSyncCommit | null>(null)
@@ -189,11 +192,28 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     })
   )
 
-  const updateHighlighterScroll = useEventCallback((): boolean => {
-    syncedInputAttributesRef.current = readInputAttributes(inputElementRef.current)
+  // A recheck copies the input again only if its scroll or styles changed since the last copy.
+  // No event or resize need report that: the browser puts the scroll back after an edit, and an
+  // app's effect can restyle an ancestor of the input.
+  const updateHighlighterScroll = useEventCallback((recheck = false): boolean => {
+    const input = inputElementRef.current
+    const highlighter = highlighterElementRef.current
+    const styles = readInputStyles(input)
+    const styleKey = JSON.stringify(styles)
+    if (
+      recheck &&
+      input?.scrollTop === highlighter?.scrollTop &&
+      input?.scrollLeft === highlighter?.scrollLeft &&
+      styleKey === syncedStyleKeyRef.current
+    ) {
+      return false
+    }
+
+    syncedInputAttributesRef.current = readInputAttributes(input)
+    syncedStyleKeyRef.current = styleKey
     return applyHighlighterViewPatch(
-      highlighterElementRef.current,
-      getHighlighterViewPatch(inputElementRef.current, highlighterElementRef.current)
+      highlighter,
+      getHighlighterViewPatch(input, highlighter, styles)
     )
   })
 
@@ -205,10 +225,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       return false
     }
 
-    const resizePatch = getTextareaResizePatch(inputElement, {
-      singleLine: props.singleLine,
-      autoResize: props.autoResize,
-    })
+    const resizePatch = getTextareaResizePatch(inputElement, props)
     const didUpdate = applyTextareaResizePatch(inputElement, resizePatch)
 
     if (
@@ -224,13 +241,15 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
     autoResizeFrameRef.current = globalThis.requestAnimationFrame(() => {
       autoResizeFrameRef.current = null
-      applyTextareaResizePatch(
+      const didResize = applyTextareaResizePatch(
         inputElementRef.current,
-        getTextareaResizePatch(inputElementRef.current, {
-          singleLine: argsRef.current.props.singleLine,
-          autoResize: argsRef.current.props.autoResize,
-        })
+        getTextareaResizePatch(inputElementRef.current, argsRef.current.props)
       )
+      // The resize observer reports the new height only after this frame is laid out, and its
+      // sync runs a frame later. Give the highlighter the height before this frame paints.
+      if (didResize) {
+        requestViewSync({ syncScroll: true }, { flushNow: true })
+      }
     })
 
     return didUpdate
@@ -358,19 +377,11 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       let layoutDidChange = pendingViewSync.resizeTextarea && resetTextareaHeight()
 
       // A queued recheck can share a frame with a resize or an explicit scroll sync.
-      // Only the recheck alone can skip the full box and typography snapshot.
-      const input = inputElementRef.current
-      const highlighter = highlighterElementRef.current
+      // Only the recheck alone can skip measuring the input's box.
       const syncScroll = pendingViewSync.syncScroll || pendingViewSync.resizeTextarea
-      if (
-        syncScroll ||
-        (pendingViewSync.recheckScroll &&
-          input &&
-          highlighter &&
-          (input.scrollTop !== highlighter.scrollTop ||
-            input.scrollLeft !== highlighter.scrollLeft))
-      ) {
-        layoutDidChange = updateHighlighterScroll() || layoutDidChange
+      const needsRecheck = syncScroll || pendingViewSync.recheckHighlighter
+      if (needsRecheck) {
+        layoutDidChange = updateHighlighterScroll(!syncScroll) || layoutDidChange
       }
 
       if (pendingViewSync.measureSuggestions) {
@@ -386,7 +397,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       }
 
       // An intervening commit may consume the recheck before the browser restores scroll.
-      return syncScroll || pendingViewSync.recheckScroll
+      return needsRecheck
     } finally {
       isFlushingViewSyncRef.current = false
     }
@@ -547,12 +558,13 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
     ensureGeneratedId()
     requestViewSync(decision.flags)
-    const needsScrollRecheck = flushPendingViewSync()
+    const needsRecheck = flushPendingViewSync()
 
     // Chrome can move an input's scroll while it edits and put it back once the event is over,
-    // with no scroll event. Read it again before the next paint.
-    if (needsScrollRecheck && previousCommit !== null) {
-      requestViewSync({ recheckScroll: true })
+    // with no scroll event. An app's effect can restyle the input after this one. Check both
+    // before the next paint.
+    if (needsRecheck && previousCommit !== null) {
+      requestViewSync({ recheckHighlighter: true })
     }
 
     previousCommitRef.current = currentCommit
