@@ -463,7 +463,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     argsRef.current.clearSuggestions({ selectionStart: null, selectionEnd: null })
   })
 
-  useMentionsDocumentEvents({
+  const retainInput = useMentionsDocumentEvents({
     input: args.mounted,
     inputRef: args.inputElementRef,
     onBeforeInput: capture,
@@ -473,6 +473,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
 
   return {
     endInteraction,
+    retainInput,
     isComposingRef: composition.isComposingRef,
     insertText,
     handleClipboard,

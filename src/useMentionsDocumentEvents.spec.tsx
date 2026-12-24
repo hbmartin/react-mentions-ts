@@ -19,17 +19,20 @@ const hearSelection = () => {
 const Harness = ({
   input,
   inputRef,
+  onRetain,
 }: {
   input: HTMLElement | null
   inputRef?: RefObject<HTMLElement | null>
+  onRetain?: (retain: (element: HTMLElement | null) => void) => void
 }) => {
-  useMentionsDocumentEvents({
+  const retain = useMentionsDocumentEvents({
     input,
     inputRef,
     onBeforeInput: hear,
     onClipboard: hear,
     onSelectionChange: hearSelection,
   })
+  onRetain?.(retain)
   return null
 }
 
@@ -547,10 +550,16 @@ describe('useMentionsDocumentEvents', () => {
     }
   )
 
-  it('cancels idle retirement when the ref recovers before mounted state', async () => {
+  it('cancels idle retirement when Activity reveals with a recovered stable inputRef', async () => {
     const { input } = setup()
+    const inputRef: RefObject<HTMLElement | null> = { current: input }
+    const editor = (element: HTMLElement | null, visible = true) => (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <Harness input={element} inputRef={inputRef} />
+      </Activity>
+    )
     const listeners = watchListeners()
-    const { rerender } = render(<Harness input={input} />)
+    const { rerender } = render(editor(input))
     const timers = vi.spyOn(globalThis, 'setTimeout')
     const clears = vi.spyOn(globalThis, 'clearTimeout')
     onTestFinished(() => {
@@ -558,14 +567,116 @@ describe('useMentionsDocumentEvents', () => {
       clears.mockRestore()
     })
 
-    rerender(<Harness input={null} />)
+    inputRef.current = null
+    rerender(editor(null))
     expect(timers).toHaveBeenCalledOnce()
     const retirement = timers.mock.results[0]!.value
-    rerender(<Harness input={null} inputRef={{ current: input }} />)
+
+    rerender(editor(null, false))
+    inputRef.current = input
+    rerender(editor(null, true))
     expect(clears).toHaveBeenCalledWith(retirement)
     await nextTask()
     expect(listeners.count(document, input)).toEqual([0, 6])
+    // Handler stays dormant until mounted state catches up, even while route() listens on document.
+    expect(fire(input, clipboard())).toEqual([])
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 6])
   })
+
+  it('cancels idle retirement via the retain callback without rerendering, ignoring other nodes', async () => {
+    const { input } = setup()
+    const { input: other } = setup()
+    let retain: (element: HTMLElement | null) => void = () => {}
+    const listeners = watchListeners()
+    const { rerender } = render(
+      <Harness
+        input={input}
+        onRetain={(fn) => {
+          retain = fn
+        }}
+      />
+    )
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const clears = vi.spyOn(globalThis, 'clearTimeout')
+    onTestFinished(() => {
+      timers.mockRestore()
+      clears.mockRestore()
+    })
+
+    rerender(
+      <Harness
+        input={null}
+        onRetain={(fn) => {
+          retain = fn
+        }}
+      />
+    )
+    expect(timers).toHaveBeenCalledOnce()
+    const retirement = timers.mock.results[0]!.value
+
+    retain(null)
+    retain(other)
+    expect(clears).not.toHaveBeenCalled()
+
+    retain(input)
+    expect(clears).toHaveBeenCalledWith(retirement)
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 6])
+    expect(fire(input, clipboard())).toEqual([])
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 6])
+  })
+
+  it.each(['mounted', 'activity ref', 'retain callback'] as const)(
+    'preserves an in-flight route cleanup timer when retirement is cancelled (%s)',
+    async (recovery) => {
+      const { input, root } = setup('closed')
+      const { root: next } = setup('closed')
+      const inputRef: RefObject<HTMLElement | null> = { current: input }
+      let retain: (element: HTMLElement | null) => void = () => {}
+      const editor = (element: HTMLElement | null, visible = true) => (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <Harness
+            input={element}
+            inputRef={inputRef}
+            onRetain={(fn) => {
+              retain = fn
+            }}
+          />
+        </Activity>
+      )
+      const listeners = watchListeners()
+      const clears = vi.spyOn(globalThis, 'clearTimeout')
+      onTestFinished(() => clears.mockRestore())
+      const { rerender } = render(editor(input))
+
+      expect(fire(input, [new Event('paste', { bubbles: true, composed: true })])).toEqual([
+        'paste',
+      ])
+      next.append(input)
+      expect(listeners.count(root, input)).toEqual([3, 6])
+
+      inputRef.current = null
+      rerender(editor(null))
+
+      inputRef.current = input
+      if (recovery === 'mounted') {
+        rerender(editor(input))
+      } else if (recovery === 'activity ref') {
+        rerender(editor(null, false))
+        rerender(editor(null, true))
+      } else {
+        retain(input)
+      }
+      expect(clears).not.toHaveBeenCalled()
+
+      await nextTask()
+      expect(listeners.count(root, next, input)).toEqual(
+        recovery === 'mounted' ? [0, 3, 6] : [0, 0, 6]
+      )
+    }
+  )
 
   it('does not retire an input when inputRef still points to it during a transient null render', async () => {
     const { input } = setup()

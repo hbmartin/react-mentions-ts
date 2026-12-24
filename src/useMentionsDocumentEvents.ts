@@ -160,32 +160,40 @@ const createClipboardRouter = () => {
     }
   }
 
+  const keep = (element?: HTMLElement | null): void => {
+    if (element && element === input) {
+      retired = false
+      if (routes.size === 0) {
+        cancelTimer()
+      }
+    }
+  }
+
   const start = (
     element: HTMLElement | null,
     handler: typeof onClipboard,
     retained?: HTMLElement | null
   ) => {
-    if (!element && input && retained !== input) {
-      // The editor lost its input. It leaves it once the events on their way are over: a handler
-      // can give it back before that, as when an `inputComponent` hides and shows its field.
-      retired = true
-      tidyLater()
+    if (!element) {
+      if (input && retained !== input) {
+        // The editor lost its input. It leaves it once the events on their way are over: a handler
+        // can give it back before that, as when an `inputComponent` hides and shows its field.
+        retired = true
+        tidyLater()
+      } else {
+        // On an Activity reveal the ref can already be attached to the same input before mounted
+        // state catches up: skip scheduling and undo any earlier retirement now, even if another
+        // hide prevents the next commit.
+        keep(retained)
+      }
       return undefined
     }
-    if (element && element !== input) {
+    if (element !== input) {
       release(false)
       input = element
       stops = [listen(element, CLIPBOARD, route, true), listen(element, CLIPBOARD, routeMissed)]
     }
-    // On an Activity reveal the ref can recover before mounted state catches up.
-    // Undo any earlier retirement now, even if another hide prevents the next commit.
-    retired = false
-    if (routes.size === 0) {
-      cancelTimer()
-    }
-    if (!element) {
-      return undefined
-    }
+    keep(element)
     onClipboard = handler
     follow()
     // The input keeps its listeners. Without them, an event that starts the effect again in an
@@ -195,7 +203,7 @@ const createClipboardRouter = () => {
       follow()
     }
   }
-  return { follow, release, start }
+  return { follow, keep, release, start }
 }
 
 /**
@@ -211,7 +219,7 @@ export const useMentionsDocumentEvents = ({
   onBeforeInput,
   onClipboard,
   onSelectionChange,
-}: UseMentionsDocumentEventsArgs): void => {
+}: UseMentionsDocumentEventsArgs): ((element: HTMLElement | null) => void) => {
   // An input that moves to another document, such as an iframe's, stays the same element.
   const ownerDocument = input?.ownerDocument
   const [clipboard] = useState(createClipboardRouter)
@@ -286,4 +294,6 @@ export const useMentionsDocumentEvents = ({
       }
     }
   }, [clipboard, input, ownerDocument, onBeforeInput, onSelectionChange])
+
+  return clipboard.keep
 }
