@@ -193,88 +193,106 @@ it('preserves clipboard routing when an Activity editor is revealed after hiding
   expect(edits).toEqual(['xbc'])
 })
 
-it.each(['editor', 'field first'])('routes paste after Activity re-hide (%s)', async (scenario) => {
-  const edits: string[] = []
-  let setVisible: (visible: boolean) => void
-  let rehideOnReveal = false
-  let setFieldVisible: (visible: boolean) => void
-  const Field = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
-    const [visible, set] = useState(true)
-    setFieldVisible = set
-    return (
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <textarea {...props} ref={ref} />
-      </Activity>
-    )
-  })
-  function Editor() {
-    const [visible, set] = useState(true)
-    setVisible = set
-    useLayoutEffect(() => {
-      if (visible && rehideOnReveal) {
-        rehideOnReveal = false
-        set(false)
+it.each(['editor', 'field first', 'field reveal hides editor'] as const)(
+  'routes paste after Activity re-hide (%s)',
+  async (scenario) => {
+    const edits: string[] = []
+    let setVisible: (visible: boolean) => void
+    let rehideOnReveal = false
+    let setFieldVisible: (visible: boolean) => void
+    const Field = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
+      const [visible, set] = useState(true)
+      setFieldVisible = set
+      useLayoutEffect(() => {
+        if (visible && rehideOnReveal && scenario === 'field reveal hides editor') {
+          rehideOnReveal = false
+          setVisible(false)
+        }
+      }, [visible])
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <textarea {...props} ref={ref} />
+        </Activity>
+      )
+    })
+    function Editor() {
+      const [visible, set] = useState(true)
+      setVisible = set
+      useLayoutEffect(() => {
+        if (visible && rehideOnReveal && scenario !== 'field reveal hides editor') {
+          rehideOnReveal = false
+          set(false)
+        }
+      }, [visible])
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <MentionsInput
+            inputComponent={scenario === 'editor' ? undefined : Field}
+            defaultValue="abc"
+            onMentionsChange={(change) => edits.push(change.value)}
+          >
+            <Mention data={people} />
+          </MentionsInput>
+        </Activity>
+      )
+    }
+
+    const host = document.createElement('div')
+    document.body.append(host)
+    onTestFinished(() => host.remove())
+    const container = host.attachShadow({ mode: 'open' }) as unknown as HTMLElement
+    render(<Editor />, { container })
+    const input = container.querySelector('textarea')!
+
+    if (scenario === 'field reveal hides editor') {
+      // Hiding the field schedules retirement; revealing it while the editor is still visible
+      // reattaches the ref before a layout effect hides the outer Activity.
+      act(() => setFieldVisible(false))
+      rehideOnReveal = true
+      act(() => setFieldVisible(true))
+    } else {
+      // Hide and settle so the offscreen ref detach commits `mounted = null`.
+      // In `field first`, hiding the field first schedules retirement before restoring it under
+      // the hidden editor so the reveal reattaches the same textarea.
+      if (scenario === 'field first') {
+        act(() => setFieldVisible(false))
       }
-    }, [visible])
-    return (
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <MentionsInput
-          inputComponent={scenario === 'editor' ? undefined : Field}
-          defaultValue="abc"
-          onMentionsChange={(change) => edits.push(change.value)}
-        >
-          <Mention data={people} />
-        </MentionsInput>
-      </Activity>
+      act(() => setVisible(false))
+      if (scenario === 'field first') {
+        act(() => setFieldVisible(true))
+      }
+      // Reveal while a parent layout effect immediately re-hides before `mounted` catches up.
+      rehideOnReveal = true
+      act(() => setVisible(true))
+    }
+    await new Promise((resolve) => setTimeout(resolve))
+
+    const next = document.createElement('div')
+    document.body.append(next)
+    onTestFinished(() => next.remove())
+    const shadow = next.attachShadow({ mode: 'closed' })
+
+    input.addEventListener(
+      'paste',
+      () => {
+        shadow.append(input)
+        flushSync(() => setVisible(true))
+        input.setSelectionRange(0, 1)
+      },
+      { once: true }
     )
+
+    const paste = Object.assign(
+      new Event('paste', { bubbles: true, cancelable: true, composed: true }),
+      { clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'x' : '') } }
+    )
+    act(() => {
+      input.dispatchEvent(paste)
+    })
+    expect(paste.defaultPrevented).toBe(true)
+    expect(edits).toEqual(['xbc'])
   }
-
-  const host = document.createElement('div')
-  document.body.append(host)
-  onTestFinished(() => host.remove())
-  const container = host.attachShadow({ mode: 'open' }) as unknown as HTMLElement
-  render(<Editor />, { container })
-  const input = container.querySelector('textarea')!
-
-  // Hiding the field first schedules retirement. Restore it under the hidden editor
-  // before that timer can fire, so the reveal reattaches the same textarea.
-  if (scenario === 'field first') {
-    act(() => setFieldVisible(false))
-  }
-  act(() => setVisible(false))
-  if (scenario === 'field first') {
-    act(() => setFieldVisible(true))
-  }
-  // Reveal while a parent layout effect immediately re-hides before `mounted` catches up.
-  rehideOnReveal = true
-  act(() => setVisible(true))
-  await new Promise((resolve) => setTimeout(resolve))
-
-  const next = document.createElement('div')
-  document.body.append(next)
-  onTestFinished(() => next.remove())
-  const shadow = next.attachShadow({ mode: 'closed' })
-
-  input.addEventListener(
-    'paste',
-    () => {
-      shadow.append(input)
-      flushSync(() => setVisible(true))
-      input.setSelectionRange(0, 1)
-    },
-    { once: true }
-  )
-
-  const paste = Object.assign(
-    new Event('paste', { bubbles: true, cancelable: true, composed: true }),
-    { clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'x' : '') } }
-  )
-  act(() => {
-    input.dispatchEvent(paste)
-  })
-  expect(paste.defaultPrevented).toBe(true)
-  expect(edits).toEqual(['xbc'])
-})
+)
 
 it('does not schedule a timer when revealing a settled Activity editor', () => {
   const ui = (visible: boolean) => (

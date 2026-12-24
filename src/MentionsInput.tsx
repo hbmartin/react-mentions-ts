@@ -192,6 +192,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
 
   const setInputRef = useEventCallback((element: InputElement | null): void => {
     caretLayout.setInputRef(element)
+    editing.retainInput(element)
     setMounted(element)
   })
 
