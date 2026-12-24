@@ -4063,6 +4063,43 @@ describe('MentionsInput', () => {
     }
   })
 
+  it('re-measures open suggestions when a query result takes the scroll check before the next frame', async () => {
+    const measuredScrollTops: Array<number | undefined> = []
+    const originalCalculate = mentionsInputLayout.calculateSuggestionsPosition
+    let positionSpy: MockInstance | undefined
+    try {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      positionSpy = vi
+        .spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+        .mockImplementation((args) => {
+          measuredScrollTops.push(args.highlighter?.scrollTop)
+          return originalCalculate(args)
+        })
+
+      const { highlighter, textarea, unmount } = await setupSettledScrollDriftEdit('overlay')
+
+      // Typing changes the query. Its result commits before any frame, and that commit runs the
+      // queued scroll check, so it has to measure again itself.
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
+      positionSpy.mockClear()
+      measuredScrollTops.length = 0
+      textarea.scrollTop = 23
+
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(highlighter.scrollTop).toBe(23)
+      expect(positionSpy).toHaveBeenCalledTimes(1)
+      expect(measuredScrollTops).toEqual([23])
+      unmount()
+    } finally {
+      positionSpy?.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('re-measures an inline suggestion when scroll drifts after commit', async () => {
     const measuredScrollTops: Array<number | undefined> = []
     const originalCalculate = mentionsInputLayout.calculateInlineSuggestionPosition
