@@ -18,6 +18,7 @@ A beta of 7.0.0, published under the `next` tag. Before 7.0.0 the package splits
 - In a shadow root, copying, cutting and pasting keep mentions, moving the caret opens suggestions in Firefox and WebKit too, and a pick before other text leaves the caret after the mention instead of at the end.
 - A paste that holds no text, such as an image, leaves the selected text as it was instead of deleting it.
 - `event.stopPropagation()` in `onCopy`, `onCut` or `onPaste` keeps `MentionsInput` from handling the event also when React renders the whole document, as in the Next.js App Router. Inside a shadow root, `MentionsInput` handles the event at the root: after capture listeners and the React handlers of the editor's own React tree, which can stop it, and before native listeners outside the root that the event bubbles up to, and another React root's handlers there. There, the `nativeEvent.target` of a cut or paste is the input in `onMentionsChange`, and browsers differ in what it is once the event is over.
+- The highlights stay in line with the text when Delete empties the last line of an input that has scrolled. Before, they could sit one line off until the next key press.
 - See [Upgrading to v7](README.md#upgrading-to-v7) for the codemod and compatibility checklist.
 
 ## 6.1.0 (not published separately; included in 7.0.0)

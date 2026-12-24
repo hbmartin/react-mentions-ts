@@ -558,10 +558,13 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     const decision = getViewSyncDecision(previousCommit, currentCommit)
 
     ensureGeneratedId()
-    requestViewSync(decision.flags, { flushNow: decision.flushNow })
+    requestViewSync(decision.flags)
+    const { syncedScroll } = flushPendingViewSync()
 
-    if (!decision.flushNow) {
-      flushPendingViewSync()
+    // Chrome can move an input's scroll while it edits and put it back once the event is over,
+    // with no scroll event. Read it again before the next paint.
+    if (syncedScroll && previousCommit !== null) {
+      requestViewSync({ syncScroll: true })
     }
 
     previousCommitRef.current = currentCommit

@@ -238,23 +238,34 @@ it('PBT-020 positions the overlay at the new caret from the first frame', async 
   expect(trace).toEqual(trace.map(() => trace.at(-1)))
 })
 
-it('PBT-023 keeps scroll aligned after deleting the final character of the last line', async () => {
-  await renderBrowser(
-    <>
-      <style>{css}</style>
-      <MentionsInput>
-        <Mention data={people} />
-      </MentionsInput>
-    </>
-  )
-  const input = await place(0)
-  await userEvent.keyboard('abc{Enter}def{Enter}ghi{Enter}jkl{Enter}x{Home}')
-  await paint()
-  expect(input.scrollTop).toBeGreaterThan(0)
-  await userEvent.keyboard('{Delete}')
-  await paint()
-  expect(document.querySelector('[data-slot=highlighter]')?.scrollTop).toBe(input.scrollTop)
-})
+// Chrome scrolls the input up a line while it deletes, and back once the input event is over.
+it.each([
+  { lines: 3, height: 72, keys: 'abc{Enter}def{Enter}ghi{Enter}jkl{Enter}x{Home}' },
+  { lines: 3, height: 72, keys: 'abc{Enter}def{Enter}ghi{Enter}x{Home}' },
+  { lines: 2, height: 48, keys: '{Enter}{Enter}x{Home}' },
+  { lines: 2, height: 48, keys: '{Enter}x{ArrowLeft}{Enter}' },
+  { lines: 2, height: 48, keys: 'a{Enter}b{Enter}c{Enter}d{Enter}x{Home}' },
+])(
+  'PBT-023 keeps scroll aligned after deleting the final character of the last line: $keys in $lines lines',
+  async ({ height, keys }) => {
+    await renderBrowser(
+      <>
+        <style>{css.replace('72px', `${height}px`)}</style>
+        <MentionsInput>
+          <Mention data={people} />
+        </MentionsInput>
+      </>
+    )
+    const input = await place(0)
+    await userEvent.keyboard(keys)
+    await paint()
+    expect(input.scrollTop).toBeGreaterThan(0)
+    await userEvent.keyboard('{Delete}')
+    await paint()
+    expect(input.scrollTop).toBeGreaterThan(0)
+    expect(document.querySelector('[data-slot=highlighter]')?.scrollTop).toBe(input.scrollTop)
+  }
+)
 
 it('keeps a serializer eligibility failure from aborting delivery of a valid edit', async () => {
   const serializer = createMarkupSerializer('@[__display__](__id__)')

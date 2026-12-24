@@ -79,7 +79,6 @@ export interface ViewSyncCommit {
 
 export interface ViewSyncDecision {
   flags: Partial<PendingViewSync>
-  flushNow: boolean
 }
 
 interface SuggestionsPositionArgs {
@@ -214,7 +213,6 @@ export const getViewSyncDecision = (
         measureSuggestions: true,
         measureInline: true,
       },
-      flushNow: true,
     }
   }
 
@@ -270,10 +268,7 @@ export const getViewSyncDecision = (
     flags.measureInline = true
   }
 
-  return {
-    flags,
-    flushNow: false,
-  }
+  return { flags }
 }
 
 export const createViewSyncPatch = (): ViewSyncPatch => ({

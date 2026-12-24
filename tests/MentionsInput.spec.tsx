@@ -3908,6 +3908,33 @@ describe('MentionsInput', () => {
     expect(highlighter!.scrollTop).toBe(23)
   })
 
+  // Chrome moves the input up a line while Delete empties the last one, and back once the event
+  // is over. It fires no scroll event, and no selection change as the caret stays (PBT-023).
+  it('reads the scroll position again after an edit that leaves the caret where it was', async () => {
+    render(
+      <MentionsInput defaultValue="ab">
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const highlighter = document.querySelector('[data-slot="highlighter"]')!
+    textarea.focus()
+    textarea.setSelectionRange(1, 1)
+    fireEvent.select(textarea)
+    textarea.scrollTop = 23
+    fireEvent.scroll(textarea)
+    expect(highlighter.scrollTop).toBe(23)
+
+    textarea.scrollTop = 0
+    fireEvent.change(textarea, { target: { value: 'a' } })
+    expect(textarea.selectionStart).toBe(1)
+    textarea.scrollTop = 23
+
+    await waitFor(() => {
+      expect(highlighter.scrollTop).toBe(23)
+    })
+  })
+
   it('mirrors horizontal scroll offsets in single-line mode', () => {
     const { container } = render(
       <MentionsInput singleLine value={'@'.repeat(200)}>
