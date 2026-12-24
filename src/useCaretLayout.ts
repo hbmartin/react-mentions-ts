@@ -68,6 +68,8 @@ const isDocumentLike = (value: unknown): value is Document =>
 const readInputAttributes = (input: InputElement | null): string | null =>
   input === null ? null : `${input.className}\n${input.getAttribute('style') ?? ''}`
 
+const hasAnimationFrame = (): boolean => typeof globalThis.requestAnimationFrame === 'function'
+
 export const useCaretLayout = <Extra extends Record<string, unknown>>(
   args: UseCaretLayoutArgs<Extra>
 ) => {
@@ -228,11 +230,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     const resizePatch = getTextareaResizePatch(inputElement, props)
     const didUpdate = applyTextareaResizePatch(inputElement, resizePatch)
 
-    if (
-      props.singleLine === true ||
-      props.autoResize !== true ||
-      typeof globalThis.requestAnimationFrame !== 'function'
-    ) {
+    if (props.singleLine === true || props.autoResize !== true || !hasAnimationFrame()) {
       cancelScheduledFrame(autoResizeFrameRef)
       return didUpdate
     }
@@ -380,15 +378,15 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       // Only the recheck alone can skip measuring the input's box.
       const syncScroll = pendingViewSync.syncScroll || pendingViewSync.resizeTextarea
       const needsRecheck = syncScroll || pendingViewSync.recheckHighlighter
-      if (needsRecheck) {
-        layoutDidChange = updateHighlighterScroll(!syncScroll) || layoutDidChange
-      }
+      const updatedHighlighter = needsRecheck && updateHighlighterScroll(!syncScroll)
+      layoutDidChange = updatedHighlighter || layoutDidChange
+      const recheckDrifted = !syncScroll && updatedHighlighter
 
-      if (pendingViewSync.measureSuggestions) {
+      if (pendingViewSync.measureSuggestions || (recheckDrifted && shouldMeasureSuggestions())) {
         updateSuggestionsPosition()
       }
 
-      if (pendingViewSync.measureInline) {
+      if (pendingViewSync.measureInline || (recheckDrifted && shouldMeasureInline())) {
         updateInlineSuggestionPosition()
       }
 
@@ -409,7 +407,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       options: {
         flushNow?: boolean
       } = {}
-    ): void => {
+    ): boolean => {
       discardStalePlacement()
       const filteredFlags = resolveViewSyncFlags(flags)
       if (filteredFlags.measureSuggestions === true || filteredFlags.measureInline === true) {
@@ -418,27 +416,20 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       pendingViewSyncRef.current = mergePendingViewSync(pendingViewSyncRef.current, filteredFlags)
 
       if (!hasPendingViewSync(pendingViewSyncRef.current)) {
-        return
+        return false
       }
 
-      if (options.flushNow === true) {
-        flushPendingViewSync()
-        return
+      if (options.flushNow === true || !hasAnimationFrame()) {
+        return flushPendingViewSync()
       }
 
-      if (typeof globalThis.requestAnimationFrame !== 'function') {
-        flushPendingViewSync()
-        return
+      if (scrollSyncFrameRef.current === null) {
+        scrollSyncFrameRef.current = globalThis.requestAnimationFrame(() => {
+          scrollSyncFrameRef.current = null
+          flushPendingViewSync()
+        })
       }
-
-      if (scrollSyncFrameRef.current !== null) {
-        return
-      }
-
-      scrollSyncFrameRef.current = globalThis.requestAnimationFrame(() => {
-        scrollSyncFrameRef.current = null
-        flushPendingViewSync()
-      })
+      return false
     }
   )
 
@@ -557,13 +548,12 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     const decision = getViewSyncDecision(previousCommit, currentCommit)
 
     ensureGeneratedId()
-    requestViewSync(decision.flags)
-    const needsRecheck = flushPendingViewSync()
+    const needsRecheck = requestViewSync(decision.flags, { flushNow: true })
 
     // Chrome can move an input's scroll while it edits and put it back once the event is over,
     // with no scroll event. An app's effect can restyle the input after this one. Check both
     // before the next paint.
-    if (needsRecheck && previousCommit !== null) {
+    if (needsRecheck && previousCommit !== null && hasAnimationFrame()) {
       requestViewSync({ recheckHighlighter: true })
     }
 
@@ -584,7 +574,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.suggestionsLayoutKey,
     placementContent,
     ensureGeneratedId,
-    flushPendingViewSync,
     requestViewSync,
   ])
 

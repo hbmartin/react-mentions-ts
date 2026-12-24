@@ -32,7 +32,7 @@ try {
   const untarArgs = ['-xzf', join(scratch, filename), '-C', installed, '--strip-components=1']
   execFileSync('tar', untarArgs) // NOSONAR
 
-  // The README has apps run this file from node_modules, so no import would miss it.
+  // The README has apps run this file from node_modules, so an import check would miss it.
   const codemod = 'codemods/v7.cjs'
   if (!existsSync(join(installed, codemod))) {
     throw new Error(`${codemod} is not in the tarball`)

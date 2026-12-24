@@ -914,4 +914,52 @@ describe('MentionsInput performance', () => {
       requestAnimationFrameSpy.mockRestore()
     }
   })
+
+  it.each([false, true])(
+    'skips repeating the full highlighter patch on the next frame for an ordinary keystroke (singleLine=%s)',
+    (singleLine) => {
+      vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+      const patchSpy = vi.spyOn(mentionsInputLayout, 'getHighlighterViewPatch')
+
+      try {
+        function KeystrokeWrapper() {
+          const [value, setValue] = useState('hello')
+
+          return (
+            <MentionsInput
+              singleLine={singleLine}
+              value={value}
+              onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
+            >
+              <Mention trigger="@" data={mentionData} />
+            </MentionsInput>
+          )
+        }
+
+        render(<KeystrokeWrapper />)
+        const combobox = screen.getByRole<TextControl>('combobox')
+        focusControlAt(combobox, 5)
+        act(() => {
+          vi.advanceTimersToNextFrame()
+        })
+        patchSpy.mockClear()
+
+        act(() => {
+          fireEvent.change(combobox, {
+            target: { value: 'hello!', selectionStart: 6, selectionEnd: 6 },
+          })
+        })
+        act(() => {
+          vi.advanceTimersToNextFrame()
+          vi.advanceTimersToNextFrame()
+        })
+
+        expect(combobox).toHaveValue('hello!')
+        expect(patchSpy).toHaveBeenCalledTimes(1)
+      } finally {
+        patchSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    }
+  )
 })

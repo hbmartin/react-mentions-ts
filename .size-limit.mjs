@@ -21,7 +21,7 @@ export default [
     path: 'dist/index.js',
     import: '*',
     modifyEsbuildConfig: countStylingPeers,
-    limit: '36.4 kB',
+    limit: '36.5 kB',
     gzip: true,
   },
 ]

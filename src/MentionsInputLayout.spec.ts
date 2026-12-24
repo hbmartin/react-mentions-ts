@@ -1133,15 +1133,27 @@ describe('MentionsInputLayout', () => {
       const measured = { offsetWidth: 360, offsetHeight: 29, clientWidth: 334, clientHeight: 27 }
       layOut(input, measured, document.body)
       Object.defineProperty(input, 'clientLeft', { value: 13, configurable: true })
-      const getComputedStyleSpy = mockComputedStyle(borderedStyle)
+      const readProps: string[] = []
+      const getComputedStyleSpy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue(
+        Object.assign(document.createElement('div').style, {
+          getPropertyValue: (property: string) => {
+            readProps.push(property)
+            return borderedStyle[property as keyof typeof borderedStyle] ?? ''
+          },
+        })
+      )
 
-      const patch = getHighlighterViewPatch(input, document.createElement('div'))
-      getComputedStyleSpy.mockRestore()
+      try {
+        const patch = getHighlighterViewPatch(input, document.createElement('div'))
 
-      const paddings = patch?.styles.filter(({ property }) => property in borderedStyle)
-      expect(
-        Object.fromEntries(paddings?.map(({ property, value }) => [property, value]) ?? [])
-      ).toEqual(borderedStyle)
+        const paddings = patch?.styles.filter(({ property }) => property in borderedStyle)
+        expect(
+          Object.fromEntries(paddings?.map(({ property, value }) => [property, value]) ?? [])
+        ).toEqual(borderedStyle)
+        expect(readProps).not.toContain('scrollbar-gutter')
+      } finally {
+        getComputedStyleSpy.mockRestore()
+      }
     })
 
     it('keeps the iOS textarea shift off the highlighter', () => {
