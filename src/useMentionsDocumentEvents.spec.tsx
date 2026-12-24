@@ -547,6 +547,26 @@ describe('useMentionsDocumentEvents', () => {
     }
   )
 
+  it('cancels idle retirement when the ref recovers before mounted state', async () => {
+    const { input } = setup()
+    const listeners = watchListeners()
+    const { rerender } = render(<Harness input={input} />)
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const clears = vi.spyOn(globalThis, 'clearTimeout')
+    onTestFinished(() => {
+      timers.mockRestore()
+      clears.mockRestore()
+    })
+
+    rerender(<Harness input={null} />)
+    expect(timers).toHaveBeenCalledOnce()
+    const retirement = timers.mock.results[0]!.value
+    rerender(<Harness input={null} inputRef={{ current: input }} />)
+    expect(clears).toHaveBeenCalledWith(retirement)
+    await nextTask()
+    expect(listeners.count(document, input)).toEqual([0, 6])
+  })
+
   it('does not retire an input when inputRef still points to it during a transient null render', async () => {
     const { input } = setup()
     const inputRef: RefObject<HTMLElement | null> = { current: input }

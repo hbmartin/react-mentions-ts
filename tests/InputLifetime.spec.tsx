@@ -193,10 +193,20 @@ it('preserves clipboard routing when an Activity editor is revealed after hiding
   expect(edits).toEqual(['xbc'])
 })
 
-it('keeps clipboard routing when a layout effect re-hides an Activity editor on reveal', async () => {
+it.each(['editor', 'field first'])('routes paste after Activity re-hide (%s)', async (scenario) => {
   const edits: string[] = []
   let setVisible: (visible: boolean) => void
   let rehideOnReveal = false
+  let setFieldVisible: (visible: boolean) => void
+  const Field = forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
+    const [visible, set] = useState(true)
+    setFieldVisible = set
+    return (
+      <Activity mode={visible ? 'visible' : 'hidden'}>
+        <textarea {...props} ref={ref} />
+      </Activity>
+    )
+  })
   function Editor() {
     const [visible, set] = useState(true)
     setVisible = set
@@ -208,7 +218,11 @@ it('keeps clipboard routing when a layout effect re-hides an Activity editor on 
     }, [visible])
     return (
       <Activity mode={visible ? 'visible' : 'hidden'}>
-        <MentionsInput defaultValue="abc" onMentionsChange={(change) => edits.push(change.value)}>
+        <MentionsInput
+          inputComponent={scenario === 'editor' ? undefined : Field}
+          defaultValue="abc"
+          onMentionsChange={(change) => edits.push(change.value)}
+        >
           <Mention data={people} />
         </MentionsInput>
       </Activity>
@@ -222,8 +236,15 @@ it('keeps clipboard routing when a layout effect re-hides an Activity editor on 
   render(<Editor />, { container })
   const input = container.querySelector('textarea')!
 
-  // Hide and settle so the offscreen ref detach commits `mounted = null`.
+  // Hiding the field first schedules retirement. Restore it under the hidden editor
+  // before that timer can fire, so the reveal reattaches the same textarea.
+  if (scenario === 'field first') {
+    act(() => setFieldVisible(false))
+  }
   act(() => setVisible(false))
+  if (scenario === 'field first') {
+    act(() => setFieldVisible(true))
+  }
   // Reveal while a parent layout effect immediately re-hides before `mounted` catches up.
   rehideOnReveal = true
   act(() => setVisible(true))

@@ -165,25 +165,26 @@ const createClipboardRouter = () => {
     handler: typeof onClipboard,
     retained?: HTMLElement | null
   ) => {
-    if (!element) {
+    if (!element && input && retained !== input) {
       // The editor lost its input. It leaves it once the events on their way are over: a handler
       // can give it back before that, as when an `inputComponent` hides and shows its field.
-      // During the first commit of an `<Activity>` reveal, the ref has already reattached to the
-      // same input before state catches up, so do not schedule retirement.
-      if (input && retained !== input) {
-        retired = true
-        tidyLater()
-      }
+      retired = true
+      tidyLater()
       return undefined
     }
-    if (element !== input) {
+    if (element && element !== input) {
       release(false)
       input = element
       stops = [listen(element, CLIPBOARD, route, true), listen(element, CLIPBOARD, routeMissed)]
     }
+    // On an Activity reveal the ref can recover before mounted state catches up.
+    // Undo any earlier retirement now, even if another hide prevents the next commit.
     retired = false
     if (routes.size === 0) {
       cancelTimer()
+    }
+    if (!element) {
+      return undefined
     }
     onClipboard = handler
     follow()
