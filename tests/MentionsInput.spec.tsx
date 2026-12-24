@@ -4017,10 +4017,24 @@ describe('MentionsInput', () => {
   })
 
   it('re-measures an inline suggestion when scroll drifts after commit', async () => {
+    // The hint arrives after the commit and is measured then. With frames held back, only the
+    // next-frame check that this test lets run can measure it again.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
     const inlineSpy = vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+    const nextFrame = () => {
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+    }
+    const hintShows = (text: string) =>
+      waitFor(() => {
+        expect(document.querySelector('[data-slot="inline-suggestion-suffix"]')?.textContent).toBe(
+          text
+        )
+      })
     try {
       render(
-        <MentionsInput defaultValue="@fb" suggestionsDisplay="inline">
+        <MentionsInput defaultValue="@f" suggestionsDisplay="inline">
           <Mention trigger="@" data={data} />
         </MentionsInput>
       )
@@ -4029,23 +4043,25 @@ describe('MentionsInput', () => {
       textarea.focus()
       textarea.setSelectionRange(2, 2)
       fireEvent.select(textarea)
+      await hintShows('irst')
       textarea.scrollTop = 23
       fireEvent.scroll(textarea)
       expect(highlighter.scrollTop).toBe(23)
+      nextFrame()
 
-      inlineSpy.mockClear()
       textarea.scrollTop = 0
-      fireEvent.change(textarea, { target: { value: '@f', selectionStart: 2, selectionEnd: 2 } })
+      fireEvent.change(textarea, { target: { value: '@fi', selectionStart: 3, selectionEnd: 3 } })
       expect(highlighter.scrollTop).toBe(0)
-      const callsAtCommit = inlineSpy.mock.calls.length
+      await hintShows('rst')
+      const callsBeforeDrift = inlineSpy.mock.calls.length
       textarea.scrollTop = 23
+      nextFrame()
 
-      await waitFor(() => {
-        expect(highlighter.scrollTop).toBe(23)
-        expect(inlineSpy.mock.calls.length).toBeGreaterThan(callsAtCommit)
-      })
+      expect(highlighter.scrollTop).toBe(23)
+      expect(inlineSpy.mock.calls.length).toBeGreaterThan(callsBeforeDrift)
     } finally {
       inlineSpy.mockRestore()
+      vi.useRealTimers()
     }
   })
 
