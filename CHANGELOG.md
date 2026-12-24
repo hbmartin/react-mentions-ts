@@ -22,6 +22,8 @@ A beta of 7.0.0, published under the `next` tag. Before 7.0.0 the package splits
 
 ## 6.1.0 (not published separately; included in 7.0.0)
 
+These notes describe the v6 API. Where 7.0.0 above differs, it applies: `onAdd`, `onRemove`, `trigger.type`, `serializerId` and a serializer's `id` are gone, `insert` returns an object rather than a string, triggers no longer read line breaks the input hides, and a pick that doesn't read back is passed to `reportError`.
+
 ### Added
 
 - `createPlainTextSerializer(trigger, { idPattern })` stores a mention as exactly what the person sees, such as `@alice`, with no hidden markup. A mention starts at the start of the text, after white space, or after an opening bracket or quote, so `bob@example.com` and `bob+@example.com` stay text. `insert` throws for an id that doesn't read back as the same mention (`john doe` reads back as `john`). Suggestions open only where a mention can start. A pick that would not read back as that mention, such as one running into the next word, changes nothing and reports nothing; picking an id the serializer refuses does the same and passes the error to `reportError`. Mentions stored this way are edited as ordinary text:
