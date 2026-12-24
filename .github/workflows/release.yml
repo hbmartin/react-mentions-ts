@@ -61,7 +61,7 @@ jobs:
           npm config set prefix ~/.local
           export PATH="$HOME/.local/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          npm install -g npm@12.2.3
+          npm install -g --ignore-scripts npm@12.2.3
           hash -r
           npm -v
       - name: Enable Corepack

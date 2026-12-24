@@ -1009,6 +1009,16 @@ describe('MentionsInputLayout', () => {
         })
       )
 
+    const borderedStyle = {
+      'padding-left': '12px',
+      'padding-right': '12px',
+      'padding-bottom': '8px',
+      'border-left-width': '1px',
+      'border-right-width': '1px',
+      'border-top-width': '1px',
+      'border-bottom-width': '1px',
+    }
+
     it('gives the highlighter the border box of a laid-out input', () => {
       const control = document.createElement('div')
       const input = document.createElement('textarea')
@@ -1081,16 +1091,7 @@ describe('MentionsInputLayout', () => {
         control
       )
       layOut(highlighter, {}, control)
-      const style = {
-        'padding-left': '12px',
-        'padding-right': '12px',
-        'padding-bottom': '8px',
-        'border-left-width': '1px',
-        'border-right-width': '1px',
-        'border-top-width': '1px',
-        'border-bottom-width': '1px',
-      }
-      const getComputedStyleSpy = mockComputedStyle(style)
+      const getComputedStyleSpy = mockComputedStyle(borderedStyle)
 
       try {
         expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
@@ -1113,7 +1114,7 @@ describe('MentionsInputLayout', () => {
         // `scrollbar-gutter: stable both-edges` reserves 15px on each side.
         getComputedStyleSpy.mockRestore()
         const bothEdgesSpy = mockComputedStyle({
-          ...style,
+          ...borderedStyle,
           'scrollbar-gutter': 'stable both-edges',
         })
         Object.defineProperty(input, 'clientWidth', { value: 168, configurable: true })
@@ -1136,45 +1137,20 @@ describe('MentionsInputLayout', () => {
     })
 
     it('keeps the padding of an input whose client size leaves it out, as in Chrome 159', () => {
-      const control = document.createElement('div')
       const input = document.createElement('input')
-      const highlighter = document.createElement('div')
       // Measured in Chrome 159: 360 wide with 1px borders and 12px of padding on each side.
-      layOut(
-        input,
-        {
-          offsetLeft: 0,
-          offsetTop: 0,
-          offsetWidth: 360,
-          offsetHeight: 29,
-          clientWidth: 334,
-          clientHeight: 27,
-        },
-        control
-      )
+      const measured = { offsetWidth: 360, offsetHeight: 29, clientWidth: 334, clientHeight: 27 }
+      layOut(input, measured, document.body)
       Object.defineProperty(input, 'clientLeft', { value: 13, configurable: true })
-      layOut(highlighter, {}, control)
-      const getComputedStyleSpy = mockComputedStyle({
-        'padding-left': '12px',
-        'padding-right': '12px',
-        'padding-bottom': '6px',
-        'border-left-width': '1px',
-        'border-right-width': '1px',
-        'border-top-width': '1px',
-        'border-bottom-width': '1px',
-      })
+      const getComputedStyleSpy = mockComputedStyle(borderedStyle)
 
-      try {
-        expect(getHighlighterViewPatch(input, highlighter)?.styles).toEqual(
-          expect.arrayContaining([
-            { property: 'padding-left', value: '12px' },
-            { property: 'padding-right', value: '12px' },
-            { property: 'padding-bottom', value: '6px' },
-          ])
-        )
-      } finally {
-        getComputedStyleSpy.mockRestore()
-      }
+      const patch = getHighlighterViewPatch(input, document.createElement('div'))
+      getComputedStyleSpy.mockRestore()
+
+      const paddings = patch?.styles.filter(({ property }) => property in borderedStyle)
+      expect(
+        Object.fromEntries(paddings?.map(({ property, value }) => [property, value]) ?? [])
+      ).toEqual(borderedStyle)
     })
 
     it('keeps the iOS textarea shift off the highlighter', () => {
