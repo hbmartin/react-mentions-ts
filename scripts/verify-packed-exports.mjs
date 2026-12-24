@@ -24,12 +24,19 @@ try {
   const packArgs = ['pack', '--json', '--pack-destination', scratch]
   const packOptions = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
   const packOutput = execFileSync('npm', packArgs, packOptions) // NOSONAR
-  const [{ filename }] = JSON.parse(packOutput)
+  // npm 12 keys the report by package name; earlier versions print an array.
+  const [{ filename }] = Object.values(JSON.parse(packOutput))
 
   const installed = join(scratch, 'node_modules', packageJson.name)
   mkdirSync(installed, { recursive: true })
   const untarArgs = ['-xzf', join(scratch, filename), '-C', installed, '--strip-components=1']
   execFileSync('tar', untarArgs) // NOSONAR
+
+  // The README has apps run this file from node_modules, so no import would miss it.
+  const codemod = 'codemods/v7.cjs'
+  if (!existsSync(join(installed, codemod))) {
+    throw new Error(`${codemod} is not in the tarball`)
+  }
 
   // Peers come from this repository's install, so the check needs no network.
   for (const peer of Object.keys(packageJson.peerDependencies ?? {})) {

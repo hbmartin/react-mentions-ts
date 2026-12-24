@@ -5,15 +5,17 @@ description: Install react-mentions-ts and render your first mentions input.
 
 ## Installation
 
+> **These docs describe the v7 beta**, which is on npm under the `next` tag. The stable version is 6.0.0: install it without `@next`, and see [its README](https://github.com/hbmartin/react-mentions-ts/blob/6.0.0/README.md).
+
 ```bash
 # npm
-npm install react-mentions-ts --save
+npm install react-mentions-ts@next --save
 
 # yarn
-yarn add react-mentions-ts
+yarn add react-mentions-ts@next
 
 # pnpm
-pnpm add react-mentions-ts
+pnpm add react-mentions-ts@next
 ```
 
 ### Peer dependencies

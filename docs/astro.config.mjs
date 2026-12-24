@@ -29,7 +29,7 @@ export default defineConfig({
         { label: 'Accessibility', slug: 'accessibility' },
         { label: 'Testing', slug: 'testing' },
         { label: 'FAQ & Gotchas', slug: 'faq' },
-        { label: 'Migrating from react-mentions', slug: 'migration' },
+        { label: 'Upgrading to v7', slug: 'migration' },
         {
           label: 'Live Demos',
           link: 'https://hbmartin.github.io/react-mentions-ts/',
