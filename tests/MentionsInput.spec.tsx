@@ -3975,6 +3975,163 @@ describe('MentionsInput', () => {
     textarea.scrollTop = 0
     fireEvent.change(textarea, { target: { value: 'a' } })
     expect(textarea.selectionStart).toBe(1)
+    expect(highlighter.scrollTop).toBe(0)
+    textarea.scrollTop = 23
+
+    await waitFor(() => {
+      expect(highlighter.scrollTop).toBe(23)
+    })
+  })
+
+  it('re-measures open suggestions when scroll drifts after commit', async () => {
+    const positionSpy = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+    try {
+      render(
+        <MentionsInput defaultValue="@ab">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      const highlighter = document.querySelector('[data-slot="highlighter"]')!
+      textarea.focus()
+      textarea.setSelectionRange(2, 2)
+      fireEvent.select(textarea)
+      textarea.scrollTop = 23
+      fireEvent.scroll(textarea)
+      expect(highlighter.scrollTop).toBe(23)
+
+      positionSpy.mockClear()
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@a', selectionStart: 2, selectionEnd: 2 } })
+      expect(highlighter.scrollTop).toBe(0)
+      const callsAtCommit = positionSpy.mock.calls.length
+      textarea.scrollTop = 23
+
+      await waitFor(() => {
+        expect(highlighter.scrollTop).toBe(23)
+        expect(positionSpy.mock.calls.length).toBeGreaterThan(callsAtCommit)
+      })
+    } finally {
+      positionSpy.mockRestore()
+    }
+  })
+
+  it('re-measures an inline suggestion when scroll drifts after commit', async () => {
+    const inlineSpy = vi.spyOn(mentionsInputLayout, 'calculateInlineSuggestionPosition')
+    try {
+      render(
+        <MentionsInput defaultValue="@fb" suggestionsDisplay="inline">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      const highlighter = document.querySelector('[data-slot="highlighter"]')!
+      textarea.focus()
+      textarea.setSelectionRange(2, 2)
+      fireEvent.select(textarea)
+      textarea.scrollTop = 23
+      fireEvent.scroll(textarea)
+      expect(highlighter.scrollTop).toBe(23)
+
+      inlineSpy.mockClear()
+      textarea.scrollTop = 0
+      fireEvent.change(textarea, { target: { value: '@f', selectionStart: 2, selectionEnd: 2 } })
+      expect(highlighter.scrollTop).toBe(0)
+      const callsAtCommit = inlineSpy.mock.calls.length
+      textarea.scrollTop = 23
+
+      await waitFor(() => {
+        expect(highlighter.scrollTop).toBe(23)
+        expect(inlineSpy.mock.calls.length).toBeGreaterThan(callsAtCommit)
+      })
+    } finally {
+      inlineSpy.mockRestore()
+    }
+  })
+
+  it('flushes commit layout sync without scheduling and canceling an animation frame', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    const raf = vi.spyOn(globalThis, 'requestAnimationFrame')
+    const cancel = vi.spyOn(globalThis, 'cancelAnimationFrame')
+    try {
+      const { rerender } = render(
+        <MentionsInput value="hello" suggestionsPlacement="below">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+      textarea.focus()
+      textarea.setSelectionRange(5, 5)
+      fireEvent.select(textarea)
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      raf.mockClear()
+      cancel.mockClear()
+
+      rerender(
+        <MentionsInput value="hello" suggestionsPlacement="above">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(raf).not.toHaveBeenCalled()
+      expect(cancel).not.toHaveBeenCalled()
+
+      act(() => {
+        textarea.blur()
+      })
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      raf.mockClear()
+      cancel.mockClear()
+
+      rerender(
+        <MentionsInput value="hello!" suggestionsPlacement="above">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(cancel).not.toHaveBeenCalled()
+      expect(raf).toHaveBeenCalledTimes(1)
+    } finally {
+      raf.mockRestore()
+      cancel.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a pending next-frame scroll check when a synchronous follow-up commit flushes layout', async () => {
+    const { rerender } = render(
+      <MentionsInput value="ab" suggestionsPlacement="below">
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+    const highlighter = document.querySelector('[data-slot="highlighter"]')!
+    textarea.focus()
+    textarea.setSelectionRange(1, 1)
+    fireEvent.select(textarea)
+    textarea.scrollTop = 23
+    fireEvent.scroll(textarea)
+    expect(highlighter.scrollTop).toBe(23)
+
+    textarea.scrollTop = 0
+    rerender(
+      <MentionsInput value="a" suggestionsPlacement="below">
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    expect(highlighter.scrollTop).toBe(0)
+
+    // A synchronous layout-only commit before the next frame must not drop the scroll check.
+    rerender(
+      <MentionsInput value="a" suggestionsPlacement="above">
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
     textarea.scrollTop = 23
 
     await waitFor(() => {

@@ -583,11 +583,11 @@ export const readInputStyles = (input: InputElement | null): Record<string, stri
     | ((element: Element) => Partial<CSSStyleDeclaration>)
     | undefined
   const computed = input && getComputedStyle?.(input)
+  const properties = isSingleLineControl(input)
+    ? MIRRORED_STYLE_PROPS
+    : [...MIRRORED_STYLE_PROPS, 'scrollbar-gutter']
   return Object.fromEntries(
-    [...MIRRORED_STYLE_PROPS, 'scrollbar-gutter'].map((property) => [
-      property,
-      computed?.getPropertyValue?.(property) ?? '',
-    ])
+    properties.map((property) => [property, computed?.getPropertyValue?.(property) ?? ''])
   )
 }
 
@@ -607,31 +607,31 @@ export const getHighlighterViewPatch = (
   }
 
   const styles: Array<{ property: string; value: string }> = []
-  const getLength = (property: string) => parseCssNumericValue(inputStyles[property])
-  const gutterX = getHorizontalGutters(
-    input,
-    getLength('border-left-width'),
-    getLength('border-right-width'),
-    inputStyles['scrollbar-gutter']
-  )
-  const gutterY = getScrollbarGutter(
-    input.offsetHeight,
-    input.clientHeight,
-    getLength('border-top-width') + getLength('border-bottom-width')
-  )
   // An `<input>` has no scrollbars. Its client size may leave out its padding, as in
   // Chrome 159, which would read as room they take.
-  const gutters: Partial<Record<string, number>> = isSingleLineControl(input)
-    ? {}
-    : {
-        'padding-left': gutterX.left,
-        'padding-right': gutterX.right,
-        'padding-bottom': gutterY,
-      }
+  let gutters: Partial<Record<string, number>> = {}
+  if (!isSingleLineControl(input)) {
+    const getLength = (property: string) => parseCssNumericValue(inputStyles[property])
+    const gutterX = getHorizontalGutters(
+      input,
+      getLength('border-left-width'),
+      getLength('border-right-width'),
+      inputStyles['scrollbar-gutter'] ?? ''
+    )
+    gutters = {
+      'padding-left': gutterX.left,
+      'padding-right': gutterX.right,
+      'padding-bottom': getScrollbarGutter(
+        input.offsetHeight,
+        input.clientHeight,
+        getLength('border-top-width') + getLength('border-bottom-width')
+      ),
+    }
+  }
 
   for (const property of MIRRORED_STYLE_PROPS) {
     const value = inputStyles[property]
-    if (value === '') {
+    if (!value) {
       continue
     }
 

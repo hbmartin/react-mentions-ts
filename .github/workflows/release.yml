@@ -75,7 +75,7 @@ jobs:
       - name: Check bundle size
         run: pnpm size
       - name: Verify publish artifacts
-        run: npm pack
+        run: npm pack --dry-run
       - name: Verify package exports
         run: npx publint --pack npm
       - name: Check types compatibility

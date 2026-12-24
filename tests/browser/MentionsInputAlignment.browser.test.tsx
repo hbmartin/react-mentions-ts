@@ -375,8 +375,10 @@ describe('highlighter alignment with no stylesheet', () => {
     const input = await getInput()
     const highlighter = getHighlighter()
     // The highlighter has no scrollbar, so its padding takes the room the input's takes;
-    // expectSameBox checks the text box that leaves.
-    const hasScrollbar = input.offsetWidth - input.clientWidth - input.clientLeft * 2 > 2
+    // expectSameBox checks the text box that leaves. An `<input>` has no scrollbar.
+    const hasScrollbar =
+      !(input instanceof HTMLInputElement) &&
+      input.offsetWidth - input.clientWidth - input.clientLeft * 2 > 2
 
     expectGlyphCriticalStylesToMatch(input, highlighter, hasScrollbar ? ['paddingRight'] : [])
     expectSameBox(input, highlighter)

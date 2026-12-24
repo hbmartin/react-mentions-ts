@@ -1,7 +1,7 @@
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { act, render } from '@testing-library/react'
-import React, { Activity } from 'react'
+import React, { Activity, useLayoutEffect } from 'react'
 import type { RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
@@ -32,7 +32,9 @@ const Harness = ({
     onClipboard: hear,
     onSelectionChange: hearSelection,
   })
-  onRetain?.(retain)
+  useLayoutEffect(() => {
+    onRetain?.(retain)
+  }, [onRetain, retain])
   return null
 }
 
