@@ -211,14 +211,28 @@ export interface MentionSelectionChangeEvent {
   readonly idValue: string
   readonly mentions: readonly MentionOccurrence[]
 }
+/**
+ * What a pick chose: a copy of the suggestion, with the display it was listed under and
+ * without `highlights`, the ranges of the list's search match.
+ */
+export type MentionChoice<Extra extends Record<string, unknown>> = {
+  readonly id: MentionIdentifier
+  readonly display: string
+} & {
+  // Not Omit, which keeps no named field of an interface that extends Record<string, unknown>.
+  readonly [
+    Key in keyof Extra as Key extends 'id' | 'display' | 'highlights' ? never : Key
+  ]: Extra[Key]
+}
+
 export interface MentionsInputChangeEvent<
-  _Extra extends Record<string, unknown> = Record<string, unknown>,
+  Extra extends Record<string, unknown> = Record<string, unknown>,
 > extends MentionSelectionChangeEvent {
   readonly cause:
     | { readonly type: 'input' | 'paste' | 'cut' | 'insert-text' }
     | {
         readonly type: 'pick'
-        readonly choice: { readonly id: MentionIdentifier; readonly display: string }
+        readonly choice: MentionChoice<Extra>
         readonly mention: MentionOccurrence
       }
   readonly removedAtomic: readonly MentionOccurrence[]

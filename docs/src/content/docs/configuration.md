@@ -34,7 +34,7 @@ description: Every MentionsInput and Mention prop, the change payloads, the impe
 Each proposed edit calls `onMentionsChange` synchronously once. Accept a controlled edit by returning `change.value` on the next render. Retaining or transforming the old value discards the proposed caret: with a transformed value it stays where the browser puts it, usually at the end, and in development the input warns once when that moves it. Perform durable side effects only for accepted changes. The native `onChange` still receives React’s input event.
 
 - `value` and `previousValue` are the proposed and previous markup strings. `plainTextValue` uses the display labels and `idValue` uses decoded IDs.
-- `cause.type` is `input`, `paste`, `cut`, `insert-text` or `pick`. On a pick, `cause.choice` holds the provider ID and display. `cause.mention` is the decoded occurrence in the new value. `nativeEvent` is present when available.
+- `cause.type` is `input`, `paste`, `cut`, `insert-text` or `pick`. On a pick, `cause.choice` is a copy of the item your data supplied: its `id`, the `display` it was listed under, and its other fields, typed by `MentionsInputChangeEvent<Extra>`. It leaves out `highlights`. `cause.mention` is the decoded occurrence in the new value. `nativeEvent` is present when available.
 - `replaced` indexes the old markup and `inserted` indexes the new markup, including appended space. Ranges are half-open UTF-16 offsets.
 - `mentions` lists all new occurrences. Each has a `kind`, string `id`, `display`, `editing` mode (`atomic` or `text`), and `stored` and `plain` ranges. `removedAtomic` lists removed atomic occurrences in the old value.
 

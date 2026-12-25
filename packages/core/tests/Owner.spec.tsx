@@ -164,6 +164,38 @@ it('reports the chosen data, decoded occurrence and exact atomic removal in sepa
   expect(changes).toHaveLength(2)
 })
 
+interface Person extends Record<string, unknown> {
+  team: string
+  lead: { name: string }
+}
+const lead = { name: 'Grace' }
+const staff = [{ id: 7, display: 'Ada', team: 'core', lead }]
+it.each([
+  ['a list', staff],
+  ['a function', () => staff],
+  ['a promise', async () => ({ items: staff, hasMore: false })],
+] as const)('gives a pick the item its data supplied, from %s', async (_name, data) => {
+  const changes: MentionsInputChangeEvent<Person>[] = []
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const insert = vi.spyOn(serializer, 'insert')
+  render(
+    <MentionsInput<Person> defaultValue="@a" onMentionsChange={(event) => changes.push(event)}>
+      <Mention<Person> definition={{ kind: 'person', serializer }} data={data} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  await screen.findByRole('option')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  const { cause } = changes[0]
+  if (cause.type !== 'pick') throw new Error('Expected a pick')
+  // The app's item, with the display it was listed under and without the list's own field.
+  expect(cause.choice).toEqual({ id: 7, display: 'Ada', team: 'core', lead })
+  expect(cause.choice.lead).toBe(lead)
+  expect(cause.choice).not.toBe(staff[0])
+  // A serializer still gets the id and display alone.
+  expect(insert).toHaveBeenCalledExactlyOnceWith({ id: 7, display: 'Ada' })
+})
+
 it('stores a pick as its trigger does when the definition leaves the serializer out', async () => {
   const changes: MentionsInputChangeEvent[] = []
   const tag = {

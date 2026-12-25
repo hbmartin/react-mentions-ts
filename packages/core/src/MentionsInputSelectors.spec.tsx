@@ -1,5 +1,6 @@
 import { Mention } from './index'
 import {
+  choiceOf,
   getSuggestionData,
   inlineDetails,
   getInlineSuggestionRemainder,
@@ -32,6 +33,15 @@ describe('MentionsInputSelectors', () => {
       id: 'alice',
       display: 'alice',
     })
+    // @ts-expect-error The same strings, as a pick reports them.
+    expect(choiceOf('alice')).toEqual({ id: 'alice', display: 'alice' })
+  })
+
+  it('reports a pick as the item, with a display and without the match ranges', () => {
+    const item = { id: 7, team: 'core', highlights: [{ start: 0, end: 1 }] }
+    expect(choiceOf(item)).toEqual({ id: 7, display: '7', team: 'core' })
+    expect(choiceOf({ ...item, display: 'Ada' })).toEqual({ id: 7, display: 'Ada', team: 'core' })
+    expect(item).toHaveProperty('highlights')
   })
 
   it('computes inline suggestion remainders and details', () => {

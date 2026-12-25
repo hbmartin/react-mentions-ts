@@ -1,5 +1,9 @@
 import { Mention, MentionsText, createMarkupSerializer } from 'react-mentions-ts-core'
-import type { MentionDefinition } from 'react-mentions-ts-core'
+import type {
+  MentionDefinition,
+  MentionsInputChangeEvent,
+  MentionsInputChangeHandler,
+} from 'react-mentions-ts-core'
 
 const people = [{ id: 'ada', display: 'Ada' }]
 const person = {
@@ -43,5 +47,42 @@ describe('a definition without a serializer', () => {
     assertType(<MentionsText value="" definitions={[display]} />)
     // @ts-expect-error So does a MentionDefinition.
     assertType<MentionDefinition>(display)
+  })
+})
+
+describe('what a pick reports', () => {
+  // The two ways to declare an item that fits Record<string, unknown>.
+  type Person = { team: string }
+  interface Member extends Record<string, unknown> {
+    team: string
+  }
+  const choiceOf = <Extra extends Record<string, unknown>>(
+    change: MentionsInputChangeEvent<Extra>
+  ) => (change.cause.type === 'pick' ? change.cause.choice : null)
+
+  it('carries the fields of the item', () => {
+    const typed: MentionsInputChangeHandler<Person> = (change) => {
+      const choice = choiceOf(change)
+      expectTypeOf(choice?.team).toEqualTypeOf<string | undefined>()
+      expectTypeOf(choice?.id).toEqualTypeOf<string | number | undefined>()
+      expectTypeOf(choice?.display).toEqualTypeOf<string | undefined>()
+      // @ts-expect-error The ranges of the list's match are not part of the item.
+      void choice?.highlights
+    }
+    const extending: MentionsInputChangeHandler<Member> = (change) => {
+      const choice = choiceOf(change)
+      expectTypeOf(choice?.team).toEqualTypeOf<string | undefined>()
+      expectTypeOf(choice?.display).toEqualTypeOf<string | undefined>()
+    }
+    assertType([typed, extending])
+  })
+
+  it('knows only the id and display of an item with no type', () => {
+    const plain: MentionsInputChangeHandler = (change) => {
+      const choice = choiceOf(change)
+      expectTypeOf(choice?.id).toEqualTypeOf<string | number | undefined>()
+      expectTypeOf(choice?.team).toEqualTypeOf<unknown>()
+    }
+    assertType(plain)
   })
 })

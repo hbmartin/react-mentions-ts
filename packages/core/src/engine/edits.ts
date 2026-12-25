@@ -1,9 +1,15 @@
-import { currentRow, getSuggestionData, type Context, type Suggestions } from './suggestions'
+import {
+  choiceOf,
+  currentRow,
+  getSuggestionData,
+  type Context,
+  type Suggestions,
+} from './suggestions'
 import type {
   QueryInfo,
   SuggestionDataItem,
   MentionChildConfig,
-  MentionIdentifier,
+  MentionChoice,
   MentionInsertion,
 } from '../types'
 import {
@@ -41,17 +47,15 @@ export type Intent =
     }
   | { type: 'cut' }
   | { type: 'paste' | 'insert-text'; text: string }
-interface Choice {
-  id: MentionIdentifier
-  display: string
-}
-interface PickOrigin {
+interface PickOrigin<Extra extends Record<string, unknown>> {
   type: 'pick'
-  choice: Choice
+  choice: MentionChoice<Extra>
   kind: string
   insertion: MentionInsertion
 }
-export type Cause = { type: Intent['type'] } | { type: 'pick'; choice: Choice; mention: Occurrence }
+export type Cause<Extra extends Record<string, unknown>> =
+  | { type: Intent['type'] }
+  | { type: 'pick'; choice: MentionChoice<Extra>; mention: Occurrence }
 export interface Splice {
   replaced: RangeAt<Stored>
   inserted: RangeAt<Stored>
@@ -62,7 +66,7 @@ export type EditResult<Extra extends Record<string, unknown>> =
       doc: Document<Extra>
       view: Projection
       selection: Selection
-      cause: Cause
+      cause: Cause<Extra>
       splice: Splice
       removedAtomic: Occurrence[]
       restoreSelection: boolean
@@ -217,7 +221,7 @@ function apply<Extra extends Record<string, unknown>>(
   before: Frame<Extra>,
   target: RangeAt<Stored>,
   text: string,
-  origin: Intent | PickOrigin
+  origin: Intent | PickOrigin<Extra>
 ): EditResult<Extra> {
   const { doc, singleLine } = before.view
   const { start, end } = target
@@ -284,7 +288,7 @@ function apply<Extra extends Record<string, unknown>>(
   const base = start + retained.length + Number(guard)
   const inserted = { start, end: (base + text.length) as Stored }
   const splice = { replaced: { start, end: until }, inserted }
-  let cause: Cause
+  let cause: Cause<Extra>
   if (origin.type === 'pick') {
     const { mention, expectedId, markup } = origin.insertion
     const found = next.occurrences.find(
@@ -416,10 +420,11 @@ export function accept<Extra extends Record<string, unknown>>(
   const { childIndex, replace: target } = query
   const before = { view, config, selection: selection(caret) }
   const child = config[childIndex]
-  const choice = getSuggestionData(row.result)
   try {
-    const insertion = child.serializer.insert(choice)
+    // The serializer gets the id and display alone; the app gets the item it supplied.
+    const insertion = child.serializer.insert(getSuggestionData(row.result))
     const text = child.appendSpaceOnAdd === true ? `${insertion.markup} ` : insertion.markup
+    const choice = choiceOf(row.result)
     return apply(before, target, text, { type: 'pick', choice, kind: query.kind, insertion })
   } catch (error) {
     return { type: 'rejected', reason: 'serializer', error }

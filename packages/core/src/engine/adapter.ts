@@ -9,7 +9,10 @@ import {
 import type { EditResult } from './edits'
 import type { MentionOccurrence, MentionsInputChangeEvent } from '../types'
 
-export type Proposal = Extract<EditResult<Record<string, unknown>>, { type: 'changed' }>
+export type Proposal<Extra extends Record<string, unknown> = Record<string, unknown>> = Extract<
+  EditResult<Extra>,
+  { type: 'changed' }
+>
 export interface BoundFrame {
   readonly view: Projection
   readonly selection: RangeAt<Control> | null
@@ -83,11 +86,11 @@ export const contextFor = (doc: Document) => ({
   idValue: doc.idValue,
   mentions: doc.occurrences.map((item) => mentionFor(item)),
 })
-export function eventFor(
+export function eventFor<Extra extends Record<string, unknown>>(
   before: Document,
-  change: Proposal,
+  change: Proposal<Extra>,
   nativeEvent?: Event
-): MentionsInputChangeEvent {
+): MentionsInputChangeEvent<Extra> {
   const { cause, removedAtomic, splice, doc } = change
   return {
     ...contextFor(doc),
