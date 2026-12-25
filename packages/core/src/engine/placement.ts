@@ -8,6 +8,8 @@ export interface Measurement {
   caretHeight: number
   listHeight: number
   desiredWidth: number
+  /** The list's own CSS minimum width, which wins over the width it is given here. */
+  minWidth: number
   viewportHeight: number
   viewportWidth: number
   containerWidth: number
@@ -30,15 +32,18 @@ export function place(measurement: Measurement): SuggestionsPosition {
     measurement.desiredWidth,
     portal ? measurement.viewportWidth : measurement.containerWidth
   )
+  // How wide the list is on screen, which is what has to stay in view.
+  const rendered = Math.max(width, measurement.minWidth)
   const position: SuggestionsPosition = {
     width: width / target.scaleX,
     top: (y - target.y) / target.scaleY,
   }
   if (portal) {
     position.position = 'fixed'
+    // A list wider than the viewport keeps its start in view.
     position.left =
-      (Math.min(measurement.viewportWidth - width, Math.max(0, left)) - target.x) / target.scaleX
-  } else if (!measurement.pinned && left + width > target.x + measurement.containerWidth) {
+      (Math.max(0, Math.min(measurement.viewportWidth - rendered, left)) - target.x) / target.scaleX
+  } else if (!measurement.pinned && left + rendered > target.x + measurement.containerWidth) {
     position.right = 0
   } else {
     position.left = (left - target.x) / target.scaleX
