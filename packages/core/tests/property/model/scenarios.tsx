@@ -157,16 +157,16 @@ const elementsFor = (
   scenario: Scenario,
   dataFor: (childIndex: number) => MentionDataItem[]
 ): ReactElement<MentionComponentProps>[] =>
-  scenario.children.map(
-    (child, index) =>
-      createElement(Mention, {
-        key: index,
-        trigger: child.trigger,
-        data: dataFor(index),
-        ...(child.markup === undefined ? {} : { definition: definitionOf(child) }),
-        ...(child.appendSpaceOnAdd === true ? { appendSpaceOnAdd: true } : {}),
-      }) as ReactElement<MentionComponentProps>
-  )
+  scenario.children.map((child, index) => {
+    // The types can't see it, but every scenario gives a RegExp trigger a markup, so a definition.
+    const props = {
+      trigger: child.trigger,
+      data: dataFor(index),
+      ...(child.markup === undefined ? {} : { definition: definitionOf(child) }),
+      ...(child.appendSpaceOnAdd === true ? { appendSpaceOnAdd: true } : {}),
+    } as MentionComponentProps
+    return createElement(Mention, { key: index, ...props }) as ReactElement<MentionComponentProps>
+  })
 
 const templateCache = new Map<Scenario, MarkupTemplate[]>()
 

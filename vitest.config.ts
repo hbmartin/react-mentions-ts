@@ -9,6 +9,12 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
+    // Type tests: what must and must not compile against the public types.
+    typecheck: {
+      enabled: true,
+      tsconfig: './tsconfig.typetest.json',
+      include: ['packages/*/tests/**/*.test-d.{ts,tsx}'],
+    },
     include: [
       'packages/*/src/**/*.spec.{ts,tsx}',
       'packages/*/tests/**/*.spec.{ts,tsx}',

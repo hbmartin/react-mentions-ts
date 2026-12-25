@@ -144,11 +144,7 @@ export type DisplayTransform = (id: MentionIdentifier, display?: string | null) 
 
 export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
 
-export interface MentionComponentProps<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  definition?: MentionDefinition
-  trigger?: MentionTrigger
+interface MentionSourceProps<Extra extends Record<string, unknown>> {
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
   renderEmpty?: MentionRenderEmpty | null
   renderError?: MentionRenderError | null
@@ -158,6 +154,25 @@ export interface MentionComponentProps<
   debounceMs?: number
   maxSuggestions?: number
   selectionState?: MentionSelectionState
+}
+
+/**
+ * A string trigger has a definition of its own: its kind is the trigger, and it stores
+ * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition`.
+ */
+type MentionTriggerProps =
+  | { trigger?: string; definition?: MentionDefinition }
+  | { trigger?: MentionTrigger; definition: MentionDefinition }
+
+export type MentionComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
+  MentionSourceProps<Extra> & MentionTriggerProps
+
+/** A `Mention`'s props as the input reads them: any trigger, with or without a definition. */
+interface MentionRuleProps<
+  Extra extends Record<string, unknown>,
+> extends MentionSourceProps<Extra> {
+  definition?: MentionDefinition
+  trigger?: MentionTrigger
 }
 
 export interface MentionQueryConfig {
@@ -377,7 +392,7 @@ export type MentionsInputClassNames = Partial<{
 }>
 
 export type MentionChildConfig<Extra extends Record<string, unknown> = Record<string, unknown>> =
-  MentionComponentProps<Extra> & {
+  MentionRuleProps<Extra> & {
     displayTransform: DisplayTransform
     serializer: MentionSerializer
     /** Retained as optional for source-level compatibility; prepared configs always include query metadata. */
