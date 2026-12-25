@@ -23,8 +23,20 @@ export interface Measurement {
 }
 
 export function place(measurement: Measurement): SuggestionsPosition {
-  const { left, bottom, marginLeft, marginTop, listHeight, caretHeight, portal, target } =
-    measurement
+  const {
+    left,
+    bottom,
+    marginLeft,
+    marginTop,
+    listHeight,
+    caretHeight,
+    desiredWidth,
+    viewportWidth,
+    containerWidth,
+    portal,
+    pinned,
+    target,
+  } = measurement
   const above = bottom - listHeight - caretHeight
   const flip =
     measurement.placement === 'above' ||
@@ -32,10 +44,7 @@ export function place(measurement: Measurement): SuggestionsPosition {
       bottom + listHeight > measurement.viewportHeight &&
       above > 0)
   const y = flip ? (portal ? Math.max(0, above) : above) : bottom
-  const width = Math.min(
-    measurement.desiredWidth,
-    portal ? measurement.viewportWidth : measurement.containerWidth
-  )
+  const width = Math.min(desiredWidth, portal ? viewportWidth : containerWidth)
   // How wide the list is on screen, which is what has to stay in view.
   const rendered = Math.max(width, measurement.minWidth)
   const position: SuggestionsPosition = {
@@ -43,20 +52,21 @@ export function place(measurement: Measurement): SuggestionsPosition {
     top: (y - marginTop - target.y) / target.scaleY,
   }
   // Inside its container, a list that would pass the edge ends at it instead.
-  const edge = target.x + measurement.containerWidth
-  const flush = !portal && !measurement.pinned && left + rendered > edge
+  const edge = target.x + containerWidth
+  const flush = !portal && !pinned && left + rendered > edge
   const start = flush ? edge - rendered : left
-  // A portaled list is kept in the viewport. So is a list wider than its container, which no
-  // place in the container fits, or a pinned inline list that passes the viewport. A list wider
-  // than the viewport keeps its start in view.
-  const inView =
-    portal ||
-    rendered > measurement.containerWidth ||
-    (measurement.pinned &&
-      measurement.viewportWidth > 0 &&
-      left + rendered > measurement.viewportWidth)
-      ? Math.max(0, Math.min(measurement.viewportWidth - rendered, start))
-      : start
+  let inView = start
+  if (portal || rendered > containerWidth) {
+    // A portaled list is kept in the viewport. So is a list wider than its container, which no
+    // place in the container fits. A list wider than the viewport keeps its start in view.
+    inView = Math.max(0, Math.min(viewportWidth - rendered, start))
+  } else if (pinned) {
+    // A pinned list that fits its container moves left only by what it is wider than its
+    // control, and only within the container: past that, a panel that scrolls could cut off its
+    // start. A list as wide as its control stays at it, also where both run past the viewport.
+    const end = Math.max(viewportWidth, left + desiredWidth)
+    inView = Math.min(left, Math.max(0, target.x, end - rendered))
+  }
   if (portal) {
     position.position = 'fixed'
   }
