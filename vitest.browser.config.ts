@@ -2,7 +2,8 @@ import { playwright } from '@vitest/browser-playwright'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import type { BrowserCommand } from 'vitest/node'
-import { PROPERTY_ENV_NAMES } from './tests/property/env'
+import { PROPERTY_ENV_NAMES } from './packages/core/tests/property/env'
+import { workspaceAliases } from './scripts/workspaceAliases'
 
 // Browser tests cannot read process.env: forward the property-testing settings
 // (run budgets, replay seeds, known-bug switches) so they reach import.meta.env.
@@ -23,11 +24,12 @@ const insertText: BrowserCommand<[text: string]> = async (context, text) => {
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: workspaceAliases },
   // Pre-bundled up front: optimizing them on first import reloads the page mid-run.
   optimizeDeps: { include: ['fast-check'] },
   test: {
     globals: true,
-    include: ['tests/browser/**/*.test.{ts,tsx}'],
+    include: ['packages/*/tests/browser/**/*.test.{ts,tsx}'],
     testTimeout: 10_000,
     env: propertyEnv,
     browser: {

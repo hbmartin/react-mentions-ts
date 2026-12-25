@@ -4,15 +4,19 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "noEmit": true,
-    "types": ["node", "vitest/globals", "vitest/jsdom", "vitest/browser", "@testing-library/jest-dom"]
+    "types": ["node", "vitest/globals", "vitest/jsdom", "vitest/browser", "@testing-library/jest-dom"],
+    "paths": {
+      "react-mentions-ts-core": ["./packages/core/src/index.ts"],
+      "react-mentions-ts": ["./packages/react-mentions-ts/src/index.ts"]
+    }
   },
   "include": [
-    "src/**/*.spec.ts",
-    "src/**/*.spec.tsx",
+    "packages/*/src/**/*.spec.ts",
+    "packages/*/src/**/*.spec.tsx",
     "scripts/**/*.spec.ts",
     "scripts/**/*.spec.tsx",
-    "tests/**/*.ts",
-    "tests/**/*.tsx",
+    "packages/*/tests/**/*.ts",
+    "packages/*/tests/**/*.tsx",
     "vitest.setup.ts"
   ],
   "exclude": ["dist", "build", "coverage", "node_modules"]

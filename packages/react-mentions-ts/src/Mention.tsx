@@ -1,6 +1,6 @@
 import { use } from 'react'
-import { Mention as CoreMention } from '../index'
-import type { MentionProps } from '../index'
+import { Mention as CoreMention } from 'react-mentions-ts-core'
+import type { MentionProps } from 'react-mentions-ts-core'
 import { ClassMergerContext } from './classMerger'
 import { mentionClassName, mergeSlotClassNames } from './defaultClassNames'
 

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
-import { MentionsText as CoreMentionsText } from '../index'
-import type { MentionsTextProps as CoreMentionsTextProps } from '../index'
+import { MentionsText as CoreMentionsText } from 'react-mentions-ts-core'
+import type { MentionsTextProps as CoreMentionsTextProps } from 'react-mentions-ts-core'
 import { joinClassNames } from './classMerger'
 import type { ClassMerger } from './classMerger'
 import { mentionsTextClassName, mergeSlotClassNames } from './defaultClassNames'

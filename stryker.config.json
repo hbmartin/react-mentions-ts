@@ -3,9 +3,9 @@
   "testRunner": "vitest",
   "plugins": ["@stryker-mutator/vitest-runner"],
   "mutate": [
-    "src/utils/**/*.ts",
-    "!src/utils/**/*.spec.ts",
-    "!src/utils/index.ts"
+    "packages/core/src/utils/**/*.ts",
+    "!packages/core/src/utils/**/*.spec.ts",
+    "!packages/core/src/utils/index.ts"
   ],
   "vitest": {
     "configFile": "vitest.config.ts"

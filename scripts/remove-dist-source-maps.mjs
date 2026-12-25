@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
 
-const distDir = new URL('../dist/', import.meta.url)
-const distPath = fileURLToPath(distDir)
+// Run from a package directory: cleans that package's `dist`.
+const distPath = resolve('dist')
 const sourceMapCommentPattern = /(\r?\n)\/\/# sourceMappingURL=.*\.map\s*$/u
 const outputExtensions = ['.js', '.cjs', '.mjs', '.d.ts', '.d.cts', '.d.mts']
 

@@ -11,7 +11,7 @@ export {
   createPlainTextSerializer,
   makeTriggerRegex,
   getSubstringIndex,
-} from '../index'
+} from 'react-mentions-ts-core'
 export type {
   MentionProps,
   MentionsTextMention,
@@ -41,4 +41,4 @@ export type {
   MentionSelection,
   MentionSelectionState,
   SlotClassName,
-} from '../index'
+} from 'react-mentions-ts-core'

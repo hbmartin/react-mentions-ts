@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { page, userEvent } from 'vitest/browser'
-import { createMarkupSerializer, Mention, MentionsInput } from '../../src/styled'
-import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src/styled'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionsInputChangeEvent, MentionsInputHandle } from 'react-mentions-ts'
 import { renderBrowser } from './render'
 
 const personSerializer = createMarkupSerializer('@[__display__](__id__)')

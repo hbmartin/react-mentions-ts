@@ -20,7 +20,7 @@ import { configs as tsConfigs } from 'typescript-eslint'
 
 export default defineConfig([
   globalIgnores([
-    'dist/**',
+    '**/dist/**',
     'build/**',
     'node_modules/**',
     'coverage/**',

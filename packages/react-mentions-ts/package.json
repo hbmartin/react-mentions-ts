@@ -1,0 +1,96 @@
+{
+  "name": "react-mentions-ts",
+  "version": "7.0.0-next.1",
+  "description": "A React component that enables Facebook/Twitter-style @mentions and tagging in textarea inputs with full TypeScript support.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json",
+    "./styles/tailwind.css": {
+      "types": "./styles/tailwind.css.d.ts",
+      "default": "./styles/tailwind.css"
+    }
+  },
+  "files": [
+    "codemods",
+    "dist",
+    "styles",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "sideEffects": [
+    "./styles/tailwind.css"
+  ],
+  "scripts": {
+    "build": "rimraf dist && tsdown --config ../../tsdown.config.ts && node ../../scripts/remove-dist-source-maps.mjs",
+    "prepack": "node ../../scripts/copy-package-docs.mjs LICENSE README.md CHANGELOG.md"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hbmartin/react-mentions-ts.git"
+  },
+  "keywords": [
+    "react",
+    "mentions",
+    "react-component",
+    "typescript",
+    "textarea",
+    "autocomplete",
+    "suggestions",
+    "tagging",
+    "user-mentions",
+    "input",
+    "social",
+    "mentionable",
+    "triggers",
+    "markup",
+    "contenteditable"
+  ],
+  "browserslist": [
+    "chrome >= 110",
+    "edge >= 110",
+    "firefox >= 115",
+    "safari >= 16.4"
+  ],
+  "author": {
+    "name": "Harold Martin",
+    "email": "harold.martin@gmail.com",
+    "url": "https://www.linkedin.com/in/harold-martin-98526971/"
+  },
+  "license": "BSD-3-Clause",
+  "bugs": {
+    "url": "https://github.com/hbmartin/react-mentions-ts/issues"
+  },
+  "homepage": "https://github.com/hbmartin/react-mentions-ts",
+  "dependencies": {
+    "react-mentions-ts-core": "7.0.0-next.1"
+  },
+  "devDependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "peerDependencies": {
+    "react": ">=19.0.3 <19.1.0 || >=19.1.4 <19.2.0 || >=19.2.3",
+    "react-dom": ">=19.0.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

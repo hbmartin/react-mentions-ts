@@ -11,7 +11,7 @@
     "builtin": true
   },
   "ignorePatterns": [
-    "dist/**",
+    "**/dist/**",
     "build/**",
     "node_modules/**",
     "coverage/**",

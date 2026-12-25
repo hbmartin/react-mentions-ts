@@ -2,9 +2,13 @@
 
 import { spawnSync } from 'node:child_process'
 
-const result = spawnSync('oxlint', ['src', '--format', 'json'], {
-  encoding: 'utf8',
-})
+const result = spawnSync(
+  'oxlint',
+  ['packages/core/src', 'packages/react-mentions-ts/src', '--format', 'json'],
+  {
+    encoding: 'utf8',
+  }
+)
 const exitCode = result.status ?? 1
 
 if (result.error) {

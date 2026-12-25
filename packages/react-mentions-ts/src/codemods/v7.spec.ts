@@ -1,4 +1,4 @@
-import createMarkupSerializer from '../utils/createMarkupSerializer'
+import { createMarkupSerializer } from 'react-mentions-ts-core'
 import { createRequire } from 'node:module'
 import jscodeshift from 'jscodeshift'
 

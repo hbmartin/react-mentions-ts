@@ -1,4 +1,4 @@
-import type { MentionsInputClassNames, SlotClassName } from '../index'
+import type { MentionsInputClassNames, SlotClassName } from 'react-mentions-ts-core'
 import type { ClassMerger } from './classMerger'
 
 /**

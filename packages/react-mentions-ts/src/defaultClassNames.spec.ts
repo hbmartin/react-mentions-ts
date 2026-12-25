@@ -1,5 +1,5 @@
 import { twMerge } from 'tailwind-merge'
-import type { SlotClassName } from '../index'
+import type { SlotClassName } from 'react-mentions-ts-core'
 import { joinClassNames } from './classMerger'
 import { buildClassNames } from './defaultClassNames'
 

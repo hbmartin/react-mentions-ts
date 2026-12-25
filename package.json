@@ -1,52 +1,19 @@
 {
-  "name": "react-mentions-ts",
-  "private": false,
-  "version": "7.0.0-next.0",
-  "description": "A React component that enables Facebook/Twitter-style @mentions and tagging in textarea inputs with full TypeScript support.",
+  "name": "react-mentions-ts-workspace",
+  "private": true,
+  "description": "The workspace that builds react-mentions-ts and react-mentions-ts-core.",
   "type": "module",
   "packageManager": "pnpm@11.9.0",
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.cts",
-  "exports": {
-    ".": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      },
-      "require": {
-        "types": "./dist/index.d.cts",
-        "default": "./dist/index.cjs"
-      }
-    },
-    "./package.json": "./package.json",
-    "./styles/tailwind.css": {
-      "types": "./styles/tailwind.css.d.ts",
-      "default": "./styles/tailwind.css"
-    }
-  },
-  "files": [
-    "codemods",
-    "dist",
-    "styles",
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE",
-    "package.json"
-  ],
-  "sideEffects": [
-    "./styles/tailwind.css"
-  ],
   "scripts": {
-    "clean": "rimraf dist",
-    "build": "pnpm clean && tsdown --config tsdown.config.ts && node ./scripts/remove-dist-source-maps.mjs",
+    "clean": "rimraf packages/*/dist",
+    "build": "pnpm --recursive build",
     "build:demo": "vite build --config demo/vite.config.ts",
     "dupes": "jscpd",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "typecheck:bombadil": "tsc --project bombadil/tsconfig.json",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "oxlint src",
+    "lint": "oxlint packages/*/src",
     "lint:rule-counts": "node ./scripts/oxlint-rule-counts.mjs",
     "lint:all-rules": "node ./scripts/write-oxlint-all-rules.mjs",
     "publint": "npx publint --pack npm",
@@ -63,39 +30,22 @@
     "perf:record": "node ./scripts/perf-notes.mjs record",
     "test": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run",
     "test:browser": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --config vitest.browser.config.ts",
-    "test:browser:property": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --config vitest.browser.config.ts tests/browser/MentionsInput.model.browser.test.tsx",
-    "test:perf": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/MentionsInput.performance.spec.tsx tests/MentionsInputSelectors.performance.spec.ts",
+    "test:browser:property": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --config vitest.browser.config.ts packages/core/tests/browser/MentionsInput.model.browser.test.tsx",
+    "test:perf": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run packages/core/tests/MentionsInput.performance.spec.tsx packages/core/tests/MentionsInputSelectors.performance.spec.ts",
     "test:mutation": "BROWSERSLIST_IGNORE_OLD_DATA=true stryker run",
-    "test:property": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/property",
-    "test:property:deep": "FC_NUM_RUNS=5000 BROWSERSLIST_IGNORE_OLD_DATA=true vitest run tests/property --testTimeout=60000 --maxWorkers=4",
+    "test:property": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run packages/core/tests/property",
+    "test:property:deep": "FC_NUM_RUNS=5000 BROWSERSLIST_IGNORE_OLD_DATA=true vitest run packages/core/tests/property --testTimeout=60000 --maxWorkers=4",
     "test:bombadil": "node ./scripts/bombadil-run.mjs",
     "test:watch": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest",
     "test:coverage": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --coverage",
     "knip": "knip --strict",
     "knip:deps": "knip --dependencies",
-    "fta": "fta src"
+    "fta": "fta packages/core/src"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hbmartin/react-mentions-ts.git"
   },
-  "keywords": [
-    "react",
-    "mentions",
-    "react-component",
-    "typescript",
-    "textarea",
-    "autocomplete",
-    "suggestions",
-    "tagging",
-    "user-mentions",
-    "input",
-    "social",
-    "mentionable",
-    "triggers",
-    "markup",
-    "contenteditable"
-  ],
   "browserslist": [
     "chrome >= 110",
     "edge >= 110",
@@ -108,10 +58,6 @@
     "url": "https://www.linkedin.com/in/harold-martin-98526971/"
   },
   "license": "BSD-3-Clause",
-  "bugs": {
-    "url": "https://github.com/hbmartin/react-mentions-ts/issues"
-  },
-  "homepage": "https://github.com/hbmartin/react-mentions-ts",
   "devDependencies": {
     "@antithesishq/bombadil": "0.9.0",
     "@arethetypeswrong/cli": "^0.18.4",
@@ -176,18 +122,11 @@
     "vite": "^8.1.3",
     "vitest": "^4.1.9"
   },
-  "peerDependencies": {
-    "react": ">=19.0.3 <19.1.0 || >=19.1.4 <19.2.0 || >=19.2.3",
-    "react-dom": ">=19.0.0"
-  },
   "engines": {
     "node": ">=22.12.0"
   },
   "resolutions": {
     "@types/node": "^22"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "jscpd": {
     "threshold": 0,

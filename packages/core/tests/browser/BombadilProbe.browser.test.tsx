@@ -1,5 +1,5 @@
 import { userEvent } from 'vitest/browser'
-import { recordInputEvents } from '../../demo/src/bombadil/StateProbe'
+import { recordInputEvents } from '../../../../demo/src/bombadil/StateProbe'
 import { Mention, MentionsInput } from '../../src'
 import { renderBrowser } from './render'
 

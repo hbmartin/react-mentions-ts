@@ -198,6 +198,28 @@ importers:
         specifier: ^4.1.9
         version: 4.1.11(@types/node@22.20.0)(@vitest/browser-playwright@4.1.11)(@vitest/browser-preview@4.1.11)(@vitest/coverage-v8@4.1.10)(jsdom@29.1.1)(vite@8.4.4(@types/node@22.20.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/core:
+    devDependencies:
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
+
+  packages/react-mentions-ts:
+    dependencies:
+      react-mentions-ts-core:
+        specifier: 7.0.0-next.1
+        version: link:../core
+    devDependencies:
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
+
 packages:
 
   '@adobe/css-tools@4.5.0':

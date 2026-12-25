@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
+import { workspaceAliases } from '../scripts/workspaceAliases'
 
 const WDYR_FLAG = String(process.env.VITE_WDYR ?? '').toLowerCase()
 const enableWhyDidYouRender = WDYR_FLAG === 'true' || WDYR_FLAG === '1'
@@ -49,9 +50,7 @@ export default defineConfig({
   }),
   resolve: {
     dedupe: ['react', 'react-dom'],
-    alias: {
-      'react-mentions-ts': path.resolve(__dirname, '../src/styled/index.ts'),
-    },
+    alias: workspaceAliases,
   },
   server: {
     // Not `localhost`: another server can hold its other address, IPv4 or IPv6, on this port,

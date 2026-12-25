@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
-import { Mention, MentionsInput } from '../../src/styled'
+import { Mention, MentionsInput } from 'react-mentions-ts'
 import { renderBrowser } from './render'
 
 const users = [

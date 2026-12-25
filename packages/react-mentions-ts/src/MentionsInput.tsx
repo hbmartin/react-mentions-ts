@@ -1,6 +1,9 @@
 import type { ReactElement, Ref } from 'react'
-import { MentionsInput as CoreMentionsInput } from '../index'
-import type { MentionsInputHandle, MentionsInputProps as CoreMentionsInputProps } from '../index'
+import { MentionsInput as CoreMentionsInput } from 'react-mentions-ts-core'
+import type {
+  MentionsInputHandle,
+  MentionsInputProps as CoreMentionsInputProps,
+} from 'react-mentions-ts-core'
 import { ClassMergerContext, joinClassNames } from './classMerger'
 import type { ClassMerger } from './classMerger'
 import { buildClassNames, mergeSlotClassNames, rootClassName } from './defaultClassNames'
