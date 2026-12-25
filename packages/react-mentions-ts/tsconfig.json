@@ -3,5 +3,5 @@
   // `paths` that point the package names at their sources, so neither needs a build.
   // `pnpm typecheck` and the build use the configs in the repository root.
   "extends": "../../tsconfig.test.json",
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "tests/**/*"]
 }

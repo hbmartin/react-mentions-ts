@@ -32,10 +32,10 @@ describe('buildClassNames', () => {
       highlighter: undefined,
       highlighterSubstring: undefined,
       highlighterCaret: undefined,
-      inlineSuggestion: '[color:inherit] opacity-80',
+      inlineSuggestion: 'text-rm-foreground opacity-80',
       inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
       inlineSuggestionPrefix: undefined,
-      inlineSuggestionSuffix: 'text-rm-muted-foreground',
+      inlineSuggestionSuffix: undefined,
       suggestions:
         'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
       suggestionsList:
@@ -48,6 +48,17 @@ describe('buildClassNames', () => {
       loadingSpinnerElement:
         'inline-block h-1.5 w-1.5 animate-bounce motion-reduce:animate-none rounded-full bg-current',
     })
+  })
+
+  it('never calls the class merger for slots where both default and app classes are empty', () => {
+    const merge = vi.fn(joinClassNames)
+    const classNames = buildClassNames(merge, { highlighter: '' })
+
+    expect(classNames.highlighter).toBeUndefined()
+    expect(classNames.inlineSuggestionSuffix).toBeUndefined()
+    expect(
+      merge.mock.calls.filter((args) => args.every((arg) => arg === undefined || arg === ''))
+    ).toEqual([])
   })
 
   it('never forwards the focused item class, which it merges into the item class', () => {

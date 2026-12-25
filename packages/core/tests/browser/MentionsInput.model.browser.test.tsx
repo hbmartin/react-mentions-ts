@@ -24,8 +24,8 @@ import {
 import type { EditorModel } from '../property/model/mentionsModel'
 import { SCENARIOS, queryRuleOf, usableItems } from '../property/model/scenarios'
 import type { Scenario } from '../property/model/scenarios'
+import baseCss from '../../styles/base.css?inline'
 import { renderBrowser } from './render'
-import { TAILWIND_LAYOUT_CSS } from './tailwindLayoutCss'
 
 // Model-based test in a real browser (plan, Layer 3). It reuses the jsdom
 // suite's model and invariants and drives the input with real key presses,
@@ -795,7 +795,7 @@ const withFixture = async (
         data-pointer-rest=""
         style={{ position: 'fixed', right: 0, bottom: 0, width: 8, height: 8 }}
       />
-      <style>{TAILWIND_LAYOUT_CSS}</style>
+      <style>{baseCss}</style>
       <style>{FIXTURE_CSS}</style>
       <Harness
         scenario={current.scenario}

@@ -215,6 +215,30 @@ describe('MentionsInput with default classes', () => {
 
     expect(ref.current?.insertText).toEqual(expect.any(Function))
   })
+
+  it('does not re-run mergeClassNames for static slots when value changes with stable classNames', () => {
+    const merge = vi.fn((...parts: Array<string | undefined>) => twMerge(...parts))
+    const stableClassNames = { control: 'bg-white' }
+    const { rerender } = render(
+      <MentionsInput value="a" mergeClassNames={merge} classNames={stableClassNames}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    const initialStaticCalls = merge.mock.calls.filter(([first]) => first?.includes('bg-rm-card'))
+    expect(initialStaticCalls).toHaveLength(1)
+
+    rerender(
+      <MentionsInput value="ab" mergeClassNames={merge} classNames={stableClassNames}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    const afterRerenderStaticCalls = merge.mock.calls.filter(([first]) =>
+      first?.includes('bg-rm-card')
+    )
+    expect(afterRerenderStaticCalls).toHaveLength(1)
+  })
 })
 
 describe('Mention with default classes', () => {
