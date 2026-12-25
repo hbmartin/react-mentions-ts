@@ -16,7 +16,7 @@ The second beta of 7.0.0. The package is now two packages, and neither needs a s
 
 ## 7.0.0-next.0
 
-A beta of 7.0.0, targeting the `next` tag. The split into two packages announced here shipped in 7.0.0-next.1, above. Coming from 6.0.0, read the 6.1.0 section too.
+A beta of 7.0.0, published under the `next` tag. It still needs `class-variance-authority`, `clsx` and `tailwind-merge` as peer dependencies; 7.0.0-next.1, above, removes them. Coming from 6.0.0, read the 6.1.0 section too.
 
 - Use a shared document and control projection for rendering, selection, clipboard edits and suggestions. Triggers see visible text. Stale requests and rows cannot commit a pick after the owner or provider changes.
 - Replace child markup and display props with `MentionDefinition`. Use explicit kinds and preserve existing storage markers. Saved-text helpers take `definitions`. Writers return the markup, occurrence range and decoded ID.
