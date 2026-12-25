@@ -887,6 +887,11 @@ describe('highlighter scroll synchronization', () => {
       .poll(() => document.querySelector<HTMLElement>('[data-slot="suggestions"]'))
       .not.toBeNull()
 
+    const overlay = document.querySelector<HTMLElement>('[data-slot="suggestions"]')!
+    const getOverlayTop = () => Number.parseFloat(overlay.style.top)
+    await expect.poll(getOverlayTop).toBeGreaterThan(0)
+    const unscrolledTop = getOverlayTop()
+
     input.scrollTop = input.scrollHeight
     input.dispatchEvent(new Event('scroll', { bubbles: false }))
     const settledScrollTop = input.scrollTop
@@ -895,13 +900,14 @@ describe('highlighter scroll synchronization', () => {
     await expect
       .poll(() => Math.abs(getHighlighter().scrollTop - settledScrollTop))
       .toBeLessThanOrEqual(1)
+    // React commits a scroll's position in a task of its own, which two frames can beat under load.
+    await expect
+      .poll(() => Math.abs(unscrolledTop - getOverlayTop() - settledScrollTop))
+      .toBeLessThanOrEqual(2)
     for (let frame = 0; frame < 2; frame++) {
       await new Promise(requestAnimationFrame)
     }
-
-    const overlay = document.querySelector<HTMLElement>('[data-slot="suggestions"]')!
-    const settledTop = Number.parseFloat(overlay.style.top)
-    expect(Number.isFinite(settledTop)).toBe(true)
+    const settledTop = getOverlayTop()
 
     const nextValue = `${initialValue}i`
     const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
