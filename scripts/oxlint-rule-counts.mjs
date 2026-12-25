@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
+// The oxlint this repository installs, whatever the PATH holds.
+const oxlint = fileURLToPath(new URL('../node_modules/oxlint/bin/oxlint', import.meta.url))
 const result = spawnSync(
-  'oxlint',
-  ['packages/core/src', 'packages/react-mentions-ts/src', '--format', 'json'],
-  {
-    encoding: 'utf8',
-  }
+  process.execPath,
+  [oxlint, 'packages/core/src', 'packages/react-mentions-ts/src', '--format', 'json'],
+  { encoding: 'utf8' }
 )
 const exitCode = result.status ?? 1
 

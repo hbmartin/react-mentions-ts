@@ -34,10 +34,7 @@ jobs:
             (cd "$package" && npx publint --pack npm)
           done
       - name: Check each package's types
-        run: |
-          for package in packages/core packages/react-mentions-ts; do
-            (cd "$package" && npx attw --pack . --profile node16)
-          done
+        run: pnpm types:lint
       - run: pnpm verify:packed
   browser:
     runs-on: ubuntu-latest

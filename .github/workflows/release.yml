@@ -91,10 +91,7 @@ jobs:
             (cd "$package" && npx publint --pack npm)
           done
       - name: Check types compatibility
-        run: |
-          for package in packages/core packages/react-mentions-ts; do
-            (cd "$package" && npx attw --pack . --profile node16)
-          done
+        run: pnpm types:lint
       - name: Import the packed packages
         run: pnpm verify:packed
       # When the trusted-publishing login fails, a dry run still succeeds and only the verbose log
