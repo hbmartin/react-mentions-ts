@@ -11,6 +11,13 @@ describe('slotClassName helpers', () => {
     expect(resolveSlotClassName(undefined, { singleLine: true })).toBeUndefined()
   })
 
+  it('takes null, which JavaScript apps pass for no class, as no class', () => {
+    const noClass = null as unknown as undefined
+
+    expect(resolveSlotClassName(noClass, { singleLine: true })).toBeUndefined()
+    expect(resolveSlotClassName(() => noClass, { singleLine: true })).toBeUndefined()
+  })
+
   it('joins truthy class names in order and returns undefined when empty', () => {
     expect(joinClassNames('a', undefined, '', 'b')).toBe('a b')
     expect(joinClassNames(undefined, '')).toBeUndefined()
