@@ -36,17 +36,17 @@ describe('MentionsInput with default classes', () => {
     )
 
     expect(slot('root').className).toBe('overflow-y-visible')
-    expect(slot('control').className).toBe('border border-border bg-card')
+    expect(slot('control').className).toBe('border border-rm-border bg-rm-card')
     expect(slot('input')).toHaveClass(
       'w-full',
       'm-0',
       'box-border',
-      'text-foreground',
+      'text-rm-foreground',
       'h-full',
       'overflow-hidden',
       'resize-none'
     )
-    expect(slot('mention').className).toBe('rounded-md bg-primary/20')
+    expect(slot('mention').className).toBe('rounded-md bg-rm-primary/20')
     // A slot with no default class gets no class attribute.
     expect(slot('highlighter')).not.toHaveAttribute('class')
   })
@@ -70,10 +70,14 @@ describe('MentionsInput with default classes', () => {
     )
     await openSuggestions()
 
-    expect(slot('suggestions')).toHaveClass('z-[100]', 'w-full', 'min-w-[16rem]', 'bg-popover')
+    expect(slot('suggestions')).toHaveClass('z-[100]', 'w-full', 'min-w-[16rem]', 'bg-rm-popover')
     expect(slot('suggestions-list')).toHaveClass('max-h-64', 'list-none', 'overflow-y-auto')
     for (const item of screen.getAllByRole('option')) {
-      expect(item).toHaveClass('cursor-pointer', 'select-none', 'data-[focused=true]:text-primary')
+      expect(item).toHaveClass(
+        'cursor-pointer',
+        'select-none',
+        'data-[focused=true]:text-rm-primary'
+      )
       expect(item.firstElementChild).toHaveClass('inline-block')
     }
   })
@@ -89,7 +93,7 @@ describe('MentionsInput with default classes', () => {
       expect(slot('suggestions-status')).toHaveTextContent('No suggestions found')
     })
     expect(slot('suggestions-status').className).toBe(
-      'px-4 py-2.5 text-left text-sm leading-relaxed text-muted-foreground'
+      'px-4 py-2.5 text-left text-sm leading-relaxed text-rm-muted-foreground'
     )
 
     const renderEmpty = () => <span>Nothing here</span>
@@ -115,8 +119,8 @@ describe('MentionsInput with default classes', () => {
       expect(slot('suggestions-status')).toHaveTextContent('Unable to load suggestions')
     })
 
-    expect(slot('suggestions-status')).toHaveClass('px-4', 'text-destructive')
-    expect(slot('suggestions-status')).not.toHaveClass('text-muted-foreground')
+    expect(slot('suggestions-status')).toHaveClass('px-4', 'text-rm-destructive')
+    expect(slot('suggestions-status')).not.toHaveClass('text-rm-muted-foreground')
   })
 
   it('joins the classes of the app after the defaults when no class merger is passed', async () => {
@@ -136,8 +140,10 @@ describe('MentionsInput with default classes', () => {
     await openSuggestions(13)
 
     expect(slot('root').className).toBe('overflow-y-visible overflow-y-auto')
-    expect(slot('control').className).toBe('border border-border bg-card bg-white')
-    expect(slot('mention').className).toBe('rounded-md bg-primary/20 rounded-sm bg-indigo-500/25')
+    expect(slot('control').className).toBe('border border-rm-border bg-rm-card bg-white')
+    expect(slot('mention').className).toBe(
+      'rounded-md bg-rm-primary/20 rounded-sm bg-indigo-500/25'
+    )
     const [focused, unfocused] = screen.getAllByRole('option')
     expect(focused.className.endsWith(' text-slate-600 text-indigo-600')).toBe(true)
     expect(unfocused.className.endsWith(' text-slate-600')).toBe(true)
@@ -162,16 +168,16 @@ describe('MentionsInput with default classes', () => {
     await openSuggestions(13)
 
     expect(slot('root').className).toBe('overflow-y-auto')
-    expect(slot('control').className).toBe('border border-border bg-white')
+    expect(slot('control').className).toBe('border border-rm-border bg-white')
     expect(slot('input')).toHaveClass('h-40', 'overflow-hidden')
     expect(slot('input')).not.toHaveClass('h-full')
     // The class merger given to the input reaches the mentions it renders.
     expect(slot('mention').className).toBe('rounded-sm bg-indigo-500/25')
     const [focused, unfocused] = screen.getAllByRole('option')
     expect(focused).toHaveClass('text-indigo-600')
-    expect(focused).not.toHaveClass('text-slate-600', 'text-muted-foreground')
+    expect(focused).not.toHaveClass('text-slate-600', 'text-rm-muted-foreground')
     expect(unfocused).toHaveClass('text-slate-600')
-    expect(unfocused).not.toHaveClass('text-muted-foreground')
+    expect(unfocused).not.toHaveClass('text-rm-muted-foreground')
   })
 
   it('gives a class function of the app the state of its slot', () => {
@@ -215,7 +221,7 @@ describe('Mention with default classes', () => {
   it('joins its default classes and className when no MentionsInput renders it', () => {
     const { container } = render(<Mention trigger="@" data={[]} display="Ada" className="chip" />)
 
-    expect(container.firstElementChild?.className).toBe('rounded-md bg-primary/20 chip')
+    expect(container.firstElementChild?.className).toBe('rounded-md bg-rm-primary/20 chip')
     expect(container.firstElementChild).toHaveAttribute('data-slot', 'mention')
   })
 })

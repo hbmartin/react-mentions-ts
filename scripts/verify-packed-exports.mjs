@@ -23,7 +23,7 @@ const STYLED = 'react-mentions-ts'
 const STYLING_PACKAGES = ['class-variance-authority', 'clsx', 'tailwind-merge']
 // A default class of the control slot: react-mentions-ts must ship and render it, and the
 // core must not.
-const DEFAULT_CLASS = 'bg-card'
+const DEFAULT_CLASS = 'bg-rm-card'
 
 /** Packs the package in `directory`, unpacks it into the scratch app and returns its manifest. */
 const install = (directory) => {
@@ -162,10 +162,12 @@ for (const name of ${JSON.stringify([CORE, STYLED])}) {
   }
 }
 
-const css = ${JSON.stringify(`${STYLED}/styles/tailwind.css`)}
-for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css)]) {
-  if (!existsSync(path)) {
-    throw new Error(\`\${css} resolves to \${path}, which is not in the tarball\`)
+// Each package's stylesheet: the core's base stylesheet and the Tailwind helper.
+for (const css of ${JSON.stringify([`${CORE}/styles/base.css`, `${STYLED}/styles/tailwind.css`])}) {
+  for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css)]) {
+    if (!existsSync(path)) {
+      throw new Error(\`\${css} resolves to \${path}, which is not in the tarball\`)
+    }
   }
 }
 `
@@ -173,7 +175,7 @@ for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css
 
   execFileSync(process.execPath, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
   console.log(
-    `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, and the stylesheet resolves.`
+    `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, and both stylesheets resolve.`
   )
 } finally {
   rmSync(scratch, { recursive: true, force: true })

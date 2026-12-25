@@ -11,10 +11,10 @@ import { build } from 'vite'
 const root = resolve(import.meta.dirname, '..')
 const reactExternals = ['react', 'react-dom', 'react/jsx-runtime']
 
-// `sideEffects` is what each manifest must declare: nothing in the core, and only the
-// stylesheet in react-mentions-ts, whose JavaScript imports the core.
+// `sideEffects` is what each manifest must declare: only its stylesheet. The JavaScript of
+// both packages is free of side effects, and that of react-mentions-ts imports the core.
 const packages = [
-  { directory: 'packages/core', sideEffects: false },
+  { directory: 'packages/core', sideEffects: ['./styles/base.css'] },
   { directory: 'packages/react-mentions-ts', sideEffects: ['./styles/tailwind.css'] },
 ]
 

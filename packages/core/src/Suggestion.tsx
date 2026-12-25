@@ -89,13 +89,21 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
     const highlights = suggestion.highlights
 
     return highlights === undefined || highlights.length === 0 ? (
-      <span className={displayClassName}>{display}</span>
+      <span className={displayClassName} data-slot="suggestion-display">
+        {display}
+      </span>
     ) : (
-      <span className={displayClassName} key={`highlighted-display-${id}`}>
+      <span
+        className={displayClassName}
+        data-slot="suggestion-display"
+        key={`highlighted-display-${id}`}
+      >
         {highlights.map((highlight, index) => (
           <React.Fragment key={`highlight-${highlight.start}-${highlight.end}`}>
             {display.slice(index > 0 ? highlights[index - 1].end : 0, highlight.start)}
-            <b className={highlightClassName}>{display.slice(highlight.start, highlight.end)}</b>
+            <b className={highlightClassName} data-slot="suggestion-highlight">
+              {display.slice(highlight.start, highlight.end)}
+            </b>
           </React.Fragment>
         ))}
         {display.slice(highlights.at(-1)?.end ?? 0)}

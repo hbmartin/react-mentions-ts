@@ -17,16 +17,23 @@
         "default": "./dist/index.cjs"
       }
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./styles/base.css": {
+      "types": "./styles/base.css.d.ts",
+      "default": "./styles/base.css"
+    }
   },
   "files": [
     "dist",
+    "styles",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
     "package.json"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./styles/base.css"
+  ],
   "scripts": {
     "build": "rimraf dist && tsdown --config ../../tsdown.config.ts && node ../../scripts/remove-dist-source-maps.mjs",
     "prepack": "node ../../scripts/copy-package-docs.mjs LICENSE CHANGELOG.md"

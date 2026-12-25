@@ -323,9 +323,11 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       return null
     }
 
+    // Text gets the status look; an element of the app's own brings its own.
+    const plainText = typeof statusContent === 'string' || typeof statusContent === 'number'
     const statusClassNameResolved = resolveSlotClassName(statusClassName, {
       type: statusType ?? 'empty',
-      plainText: typeof statusContent === 'string' || typeof statusContent === 'number',
+      plainText,
     })
 
     return (
@@ -333,6 +335,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
         className={statusClassNameResolved}
         data-slot="suggestions-status"
         data-status-type={statusType ?? undefined}
+        data-plain-text={plainText ? 'true' : undefined}
         role={statusType === 'error' ? 'alert' : 'status'}
       >
         {statusContent}

@@ -8,25 +8,28 @@ import type { ClassMerger } from './classMerger'
  * The styles the input needs to work at all are not here: the core applies those inline.
  * These set the look, the input's box model (width, height, margin, box-sizing, overflow,
  * resize) and its font.
+ *
+ * Every colour is an `rm-*` theme colour, which `styles/tailwind.css` defines: a `--rm-*`
+ * theme variable, else the app's theme colour of that name, else a neutral colour.
  */
 
 export const rootClassName = 'overflow-y-visible'
-export const mentionClassName = 'rounded-md bg-primary/20'
+export const mentionClassName = 'rounded-md bg-rm-primary/20'
 // Keeps the value's line breaks; a class that sets white-space wins over it with a class merger.
 export const mentionsTextClassName = 'whitespace-pre-wrap'
 
 const inputClassName =
-  'w-full m-0 box-border text-foreground transition placeholder:text-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
+  'w-full m-0 box-border text-rm-foreground transition placeholder:text-rm-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
 const multiLineInputClassName = 'h-full overflow-hidden resize-none'
 
 const suggestionItemClassName =
-  'cursor-pointer select-none text-sm text-muted-foreground transition-colors hover:bg-muted data-[focused=true]:bg-primary/10 data-[focused=true]:text-primary'
+  'cursor-pointer select-none text-sm text-rm-muted-foreground transition-colors hover:bg-rm-muted data-[focused=true]:bg-rm-primary/10 data-[focused=true]:text-rm-primary'
 
 // Only for status content that is plain text: an element of the app's own brings its own look.
 const statusClassName = 'px-4 py-2.5 text-left text-sm leading-relaxed'
 const statusTypeClassNames = {
-  empty: 'text-muted-foreground',
-  error: 'text-destructive',
+  empty: 'text-rm-muted-foreground',
+  error: 'text-rm-destructive',
 }
 
 type StatefulSlot = 'input' | 'suggestionItem' | 'suggestionItemFocused' | 'suggestionsStatus'
@@ -34,23 +37,23 @@ type StaticSlot = Exclude<keyof MentionsInputClassNames, StatefulSlot>
 
 // Every slot whose class is the same in every state, including those with no default class.
 const staticClassNames: Record<StaticSlot, string | undefined> = {
-  control: 'border border-border bg-card',
+  control: 'border border-rm-border bg-rm-card',
   highlighter: undefined,
   highlighterSubstring: undefined,
   highlighterCaret: undefined,
   inlineSuggestion: '[color:inherit] opacity-80',
-  inlineSuggestionText: 'items-baseline text-muted-foreground',
+  inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
   inlineSuggestionPrefix: undefined,
-  inlineSuggestionSuffix: 'text-muted-foreground',
+  inlineSuggestionSuffix: 'text-rm-muted-foreground',
   suggestions:
-    'z-[100] w-full min-w-[16rem] border border-border bg-popover backdrop-blur supports-[backdrop-filter]:bg-popover/95',
+    'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
   suggestionsList:
-    'm-0 max-h-64 list-none divide-y divide-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
+    'm-0 max-h-64 list-none divide-y divide-rm-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
   suggestionDisplay: 'inline-block',
-  suggestionHighlight: 'font-semibold text-primary',
+  suggestionHighlight: 'font-semibold text-rm-primary',
   loadingIndicator: 'flex justify-center py-4',
   loadingSpinner:
-    'flex items-center gap-2 text-primary appearance-none border-0 bg-transparent p-0',
+    'flex items-center gap-2 text-rm-primary appearance-none border-0 bg-transparent p-0',
   loadingSpinnerElement:
     'inline-block h-1.5 w-1.5 animate-bounce motion-reduce:animate-none rounded-full bg-current',
 }

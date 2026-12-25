@@ -9,12 +9,12 @@ const resolve = <State>(className: SlotClassName<State> | undefined, state: Stat
 // The classes each slot had before the package was split, written out so a change to any
 // of them shows here.
 const INPUT = [
-  'w-full m-0 box-border text-foreground transition placeholder:text-muted-foreground',
+  'w-full m-0 box-border text-rm-foreground transition placeholder:text-rm-muted-foreground',
   '[font-family:inherit] [font-size:inherit] [letter-spacing:inherit]',
 ].join(' ')
 const ITEM = [
-  'cursor-pointer select-none text-sm text-muted-foreground transition-colors hover:bg-muted',
-  'data-[focused=true]:bg-primary/10 data-[focused=true]:text-primary',
+  'cursor-pointer select-none text-sm text-rm-muted-foreground transition-colors hover:bg-rm-muted',
+  'data-[focused=true]:bg-rm-primary/10 data-[focused=true]:text-rm-primary',
 ].join(' ')
 const STATUS = 'px-4 py-2.5 text-left text-sm leading-relaxed'
 
@@ -28,23 +28,23 @@ describe('buildClassNames', () => {
     } = buildClassNames(joinClassNames)
 
     expect(staticSlots).toEqual({
-      control: 'border border-border bg-card',
+      control: 'border border-rm-border bg-rm-card',
       highlighter: undefined,
       highlighterSubstring: undefined,
       highlighterCaret: undefined,
       inlineSuggestion: '[color:inherit] opacity-80',
-      inlineSuggestionText: 'items-baseline text-muted-foreground',
+      inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
       inlineSuggestionPrefix: undefined,
-      inlineSuggestionSuffix: 'text-muted-foreground',
+      inlineSuggestionSuffix: 'text-rm-muted-foreground',
       suggestions:
-        'z-[100] w-full min-w-[16rem] border border-border bg-popover backdrop-blur supports-[backdrop-filter]:bg-popover/95',
+        'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
       suggestionsList:
-        'm-0 max-h-64 list-none divide-y divide-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
+        'm-0 max-h-64 list-none divide-y divide-rm-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
       suggestionDisplay: 'inline-block',
-      suggestionHighlight: 'font-semibold text-primary',
+      suggestionHighlight: 'font-semibold text-rm-primary',
       loadingIndicator: 'flex justify-center py-4',
       loadingSpinner:
-        'flex items-center gap-2 text-primary appearance-none border-0 bg-transparent p-0',
+        'flex items-center gap-2 text-rm-primary appearance-none border-0 bg-transparent p-0',
       loadingSpinnerElement:
         'inline-block h-1.5 w-1.5 animate-bounce motion-reduce:animate-none rounded-full bg-current',
     })
@@ -69,10 +69,10 @@ describe('buildClassNames', () => {
     const { suggestionsStatus } = buildClassNames(joinClassNames)
 
     expect(resolve(suggestionsStatus, { type: 'empty', plainText: true })).toBe(
-      `${STATUS} text-muted-foreground`
+      `${STATUS} text-rm-muted-foreground`
     )
     expect(resolve(suggestionsStatus, { type: 'error', plainText: true })).toBe(
-      `${STATUS} text-destructive`
+      `${STATUS} text-rm-destructive`
     )
     expect(resolve(suggestionsStatus, { type: 'empty', plainText: false })).toBeUndefined()
     expect(resolve(suggestionsStatus, { type: 'error', plainText: false })).toBeUndefined()
@@ -88,7 +88,7 @@ describe('buildClassNames', () => {
       suggestionsStatus: 'px-2',
     })
 
-    expect(classNames.control).toBe('border border-border bg-card bg-white')
+    expect(classNames.control).toBe('border border-rm-border bg-rm-card bg-white')
     expect(classNames.highlighter).toBe('px-2 px-4')
     expect(resolve(classNames.input, { singleLine: false })).toBe(
       `${INPUT} h-full overflow-hidden resize-none h-40`
@@ -98,7 +98,7 @@ describe('buildClassNames', () => {
       `${ITEM} text-slate-600 text-indigo-600`
     )
     expect(resolve(classNames.suggestionsStatus, { type: 'empty', plainText: true })).toBe(
-      `${STATUS} text-muted-foreground px-2`
+      `${STATUS} text-rm-muted-foreground px-2`
     )
     expect(resolve(classNames.suggestionsStatus, { type: 'empty', plainText: false })).toBe('px-2')
   })
@@ -113,7 +113,7 @@ describe('buildClassNames', () => {
       suggestionsStatus: 'px-2 text-rose-600',
     })
 
-    expect(classNames.control).toBe('border border-border bg-white')
+    expect(classNames.control).toBe('border border-rm-border bg-white')
     // A slot with no default still goes through the class merger, as it did before the split.
     expect(classNames.highlighter).toBe('px-4')
 
@@ -125,7 +125,7 @@ describe('buildClassNames', () => {
     // The focused class wins over the item class, and the item class over the default.
     const unfocused = resolve(classNames.suggestionItem, { focused: false })?.split(' ')
     expect(unfocused).toContain('text-slate-600')
-    expect(unfocused).not.toContain('text-muted-foreground')
+    expect(unfocused).not.toContain('text-rm-muted-foreground')
     const focused = resolve(classNames.suggestionItem, { focused: true })?.split(' ')
     expect(focused).toContain('text-indigo-600')
     expect(focused).not.toContain('text-slate-600')
@@ -147,7 +147,7 @@ describe('buildClassNames', () => {
     expect(resolve(classNames.input, { singleLine: true })).toBe(`${INPUT} one`)
     expect(resolve(classNames.suggestionItem, { focused: true })).toBe(`${ITEM} on`)
     expect(resolve(classNames.suggestionsStatus, { type: 'error', plainText: true })).toBe(
-      `${STATUS} text-destructive text-error`
+      `${STATUS} text-rm-destructive text-error`
     )
     expect(
       resolve(classNames.suggestionsStatus, { type: 'error', plainText: false })

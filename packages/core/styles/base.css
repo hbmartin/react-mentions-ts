@@ -1,0 +1,185 @@
+/*
+ * react-mentions-ts-core base stylesheet: a plain look for apps that do not use Tailwind.
+ *
+ * Every selector is wrapped in :where(), so it has no specificity and any class or rule of
+ * yours wins, wherever this file is imported. The styles the input needs to work at all are
+ * not here: the components set those inline.
+ *
+ * Colours come from the --rm-* theme variables. Nothing declares them: each use falls back to
+ * a default, so you can set a variable on any ancestor of the element that uses it. The
+ * suggestions are rendered in the page's body unless you pass `suggestionsPortalHost`, so
+ * set their variables on :root or body. The defaults are system colours, which follow the
+ * page's `color-scheme`, and mixes of the surrounding text colour.
+ */
+
+:where([data-slot='control']) {
+  border: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
+  background-color: var(--rm-card, Field);
+}
+
+/* The control draws the border, so the input drops the one a browser gives it. */
+:where([data-slot='input']) {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  color: var(--rm-foreground, FieldText);
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* No overflow is set: a draft longer than the textarea scrolls as any textarea does. */
+:where([data-slot='root'][data-multi-line='true'] [data-slot='input']) {
+  height: 100%;
+  resize: none;
+}
+
+:where([data-slot='input'])::placeholder {
+  color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+}
+
+:where([data-slot='mention']) {
+  border-radius: 0.375rem;
+  background-color: color-mix(in oklab, var(--rm-primary, LinkText) 20%, transparent);
+}
+
+:where([data-slot='inline-suggestion']) {
+  color: inherit;
+  opacity: 0.8;
+}
+
+:where([data-slot='inline-suggestion-text'], [data-slot='inline-suggestion-suffix']) {
+  color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+}
+
+/* No minimum width: the component sets the width and keeps the suggestions in view by it. */
+:where([data-slot='suggestions']) {
+  z-index: 100;
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
+  background-color: var(--rm-popover, Canvas);
+  color: var(--rm-popover-foreground, CanvasText);
+}
+
+/* The height limit is what lets the list scroll, and scrolling is what requests the next page. */
+:where([data-slot='suggestions-list']) {
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scroll-padding-block: 0.25rem;
+}
+
+:where([data-slot='suggestions-list']:focus) {
+  outline: none;
+}
+
+:where([data-slot='suggestions-list'] > :not(:last-child)) {
+  border-bottom: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
+}
+
+:where([data-slot='suggestion-item']) {
+  padding: 0.5rem 1rem;
+  color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+:where([data-slot='suggestion-item']:hover) {
+  background-color: var(--rm-muted, rgb(127 127 127 / 0.15));
+}
+
+:where([data-slot='suggestion-item'][data-focused='true']) {
+  background-color: color-mix(in oklab, var(--rm-primary, LinkText) 10%, transparent);
+  color: var(--rm-primary, LinkText);
+}
+
+:where([data-slot='suggestion-display']) {
+  display: inline-block;
+}
+
+:where([data-slot='suggestion-highlight']) {
+  color: var(--rm-primary, LinkText);
+  font-weight: 600;
+}
+
+/* Only a status that is text: an element of your own brings its own look. */
+:where([data-slot='suggestions-status'][data-plain-text='true']) {
+  padding: 0.625rem 1rem;
+  color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  font-size: 0.875rem;
+  line-height: 1.625;
+  text-align: left;
+}
+
+:where([data-slot='suggestions-status'][data-plain-text='true'][data-status-type='error']) {
+  color: var(--rm-destructive, color-mix(in srgb, red 65%, currentColor));
+}
+
+:where([data-slot='loading-indicator']) {
+  display: flex;
+  justify-content: center;
+  padding-block: 1rem;
+}
+
+:where([data-slot='loading-spinner']) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--rm-primary, LinkText);
+  appearance: none;
+}
+
+:where([data-slot='loading-spinner-element']) {
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background-color: currentColor;
+  animation: rm-bounce 1s infinite;
+}
+
+:where([data-slot='mentions-text']) {
+  white-space: pre-wrap;
+}
+
+/*
+ * A browser without color-mix() (Chrome and Edge 110) drops the declarations above that use
+ * it: muted and error text take the colour of the text around them, and these two tints
+ * become grey so that a mention and the focused suggestion still stand out.
+ */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  :where([data-slot='mention']) {
+    background-color: rgb(127 127 127 / 0.3);
+  }
+
+  :where([data-slot='suggestion-item'][data-focused='true']) {
+    background-color: rgb(127 127 127 / 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where([data-slot='loading-spinner-element']) {
+    animation: none;
+  }
+}
+
+@keyframes rm-bounce {
+  0%,
+  100% {
+    transform: translateY(-25%);
+    animation-timing-function: cubic-bezier(0.8, 0, 1, 1);
+  }
+
+  50% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
+  }
+}
