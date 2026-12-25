@@ -28,11 +28,11 @@ describe('buildClassNames', () => {
     } = buildClassNames(joinClassNames)
 
     expect(staticSlots).toEqual({
-      control: 'border border-rm-border bg-rm-card',
+      control: 'border border-rm-border bg-rm-card text-rm-foreground',
       highlighter: undefined,
       highlighterSubstring: undefined,
       highlighterCaret: undefined,
-      inlineSuggestion: 'text-rm-foreground opacity-80',
+      inlineSuggestion: 'opacity-80',
       inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
       inlineSuggestionPrefix: undefined,
       inlineSuggestionSuffix: undefined,
@@ -99,7 +99,9 @@ describe('buildClassNames', () => {
       suggestionsStatus: 'px-2',
     })
 
-    expect(classNames.control).toBe('border border-rm-border bg-rm-card bg-white')
+    expect(classNames.control).toBe(
+      'border border-rm-border bg-rm-card text-rm-foreground bg-white'
+    )
     expect(classNames.highlighter).toBe('px-2 px-4')
     expect(resolve(classNames.input, { singleLine: false })).toBe(
       `${INPUT} h-full overflow-hidden resize-none h-40`
@@ -124,7 +126,7 @@ describe('buildClassNames', () => {
       suggestionsStatus: 'px-2 text-rose-600',
     })
 
-    expect(classNames.control).toBe('border border-rm-border bg-white')
+    expect(classNames.control).toBe('border border-rm-border text-rm-foreground bg-white')
     // A slot with no default still goes through the class merger, as it did before the split.
     expect(classNames.highlighter).toBe('px-4')
 

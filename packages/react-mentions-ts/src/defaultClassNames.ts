@@ -37,11 +37,12 @@ type StaticSlot = Exclude<keyof MentionsInputClassNames, StatefulSlot>
 
 // Every slot whose class is the same in every state, including those with no default class.
 const staticClassNames: Record<StaticSlot, string | undefined> = {
-  control: 'border border-rm-border bg-rm-card',
+  // The inline suggestion inherits this text colour, so one an app sets here reaches it.
+  control: 'border border-rm-border bg-rm-card text-rm-foreground',
   highlighter: undefined,
   highlighterSubstring: undefined,
   highlighterCaret: undefined,
-  inlineSuggestion: 'text-rm-foreground opacity-80',
+  inlineSuggestion: 'opacity-80',
   inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
   inlineSuggestionPrefix: undefined,
   inlineSuggestionSuffix: undefined,
