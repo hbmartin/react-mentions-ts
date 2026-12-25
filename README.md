@@ -632,7 +632,7 @@ Maintainer follow-up opportunities are `LoadingIndicator`, `SuggestionsOverlay`,
 
 ### Tailwind CSS
 
-The built-in classes need Tailwind 4; Tailwind 3 is not supported. A minimal setup looks like:
+The built-in classes need Tailwind 4.0.15 or later; Tailwind 3 is not supported. A minimal setup looks like:
 
 ```css
 /* src/index.css (or your global stylesheet) */
@@ -672,6 +672,8 @@ A variable you do not set falls back to the color of the same name in your Tailw
 `Field`, `FieldText`, `Canvas`, `CanvasText` and `LinkText` are CSS system colors. They follow the page's `color-scheme`, so a page that declares `color-scheme: light dark` gets a dark input in dark mode with no variable set.
 
 A theme that has a `background` and a `foreground` but no `card`, `popover` or `primary` lends those two before the neutral colors. If your theme defines only some of the other colors and the mix reads badly, set the variable for the rest.
+
+Before Tailwind 4.0.15, a color from your theme is built in by its value, so a rule that changes it later, such as `.dark { --color-card: … }`, is not followed. A theme that defines its colors with `@theme inline` and variables of its own, as shadcn/ui does, is followed on every Tailwind 4.
 
 The variables are read on the element that uses them and are not declared on `:root`, so you can set one on any ancestor, for example on a `.dark` container. The suggestions are rendered in `document.body` unless you pass `suggestionsPortalHost`, so they read their variables from there: set those on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render the suggestions next to the input.
 
@@ -899,7 +901,7 @@ Before, each class you passed was merged with the defaults by tailwind-merge, so
 
 Slots you pass no class for no longer render an empty `class` attribute. The `input`, `suggestionItem` and `suggestionsStatus` entries of `MentionsInputClassNames` may now be functions, so code that reads them as strings needs a `typeof` check.
 
-The default classes now take their colors from [theme variables](#theme-variables), and the color classes are renamed for it: `bg-card` is `bg-rm-card`, `border-border` is `border-rm-border`, and so on. `react-mentions-ts/styles/tailwind.css` defines those colors, so import it if you pointed Tailwind at the package with an `@source` of your own. With a theme that has `card`, `border`, `popover`, `primary`, `muted`, `muted-foreground`, `foreground` and `destructive`, the input looks as it did. Where the theme lacks one, the input now gets a neutral color in place of none.
+The default classes now take their colors from [theme variables](#theme-variables), and the color classes are renamed for it: `bg-card` is `bg-rm-card`, `border-border` is `border-rm-border`, and so on. `react-mentions-ts/styles/tailwind.css` defines those colors, so import it if you pointed Tailwind at the package with an `@source` of your own. With a theme that has `card`, `border`, `popover`, `primary`, `muted`, `muted-foreground`, `foreground` and `destructive`, the input looks as it did, with one exception: the suggestions now set their text color, to your theme's `popover-foreground` or else its `foreground`, where they inherited the page's. It shows in content of yours that sets no color, such as a status element. Where the theme lacks a color, the input now gets a neutral one in place of none.
 
 If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](packages/core/README.md), which adds no classes and has an optional [base stylesheet](packages/core/README.md#the-base-stylesheet) for a plain look.
 
