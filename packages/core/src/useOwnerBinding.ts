@@ -94,7 +94,8 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
     committed.current = { view: frame.view, selection: actual }
     try {
       // The owner answered an edit with a value of its own, and the caret is not where the
-      // edit left it. A bundler removes this block from a production build.
+      // edit left it. An emptied field, as after a submit, has one place for a caret. A
+      // bundler removes this block from a production build.
       if (
         process.env.NODE_ENV !== 'production' &&
         !warned.current &&
@@ -102,6 +103,7 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
         actual &&
         observed?.target === input &&
         observed.base === replaced &&
+        doc.value !== '' &&
         doc.value !== observed.change.doc.value &&
         doc.value !== observed.base.doc.value &&
         (actual.start !== observed.change.selection.start ||

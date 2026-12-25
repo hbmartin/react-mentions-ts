@@ -94,6 +94,7 @@ describe('the development warning for a dropped caret', () => {
     ['accepts the edit', 1, (value: string) => value, 'axb'],
     ['keeps the old value', 1, () => null, 'ab'],
     ['transforms it where the caret stays', 2, upperCase, 'ABX'],
+    ['empties the field', 1, () => '', ''],
   ] as const)('stays silent when the owner %s', (_name, at, transform, shown) => {
     expect(type(at, transform).input.value).toBe(shown)
     expect(warn).not.toHaveBeenCalled()
