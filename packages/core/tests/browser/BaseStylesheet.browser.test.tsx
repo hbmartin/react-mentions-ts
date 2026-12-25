@@ -135,6 +135,26 @@ describe('the base stylesheet, with no other CSS on the page', () => {
     expect(getComputedStyle(slot('suggestions-list')).maxHeight).toBe('80px')
   })
 
+  it('lets a draft longer than the textarea scroll, and the highlighter with it', async () => {
+    addStylesheet(baseCss)
+    await renderBrowser(<Fixture />)
+    await userEvent.type(
+      page.getByRole('combobox', { name: 'Composer' }),
+      'one{Enter}two{Enter}three{Enter}four{Enter}five{Enter}six'
+    )
+
+    const input = slot('input')
+    const highlighter = slot('highlighter')
+    // `hidden` would clip the draft and leave a wheel or a finger no way to scroll it back.
+    expect(getComputedStyle(input).overflowY).toBe('auto')
+    expect(input.scrollHeight).toBeGreaterThan(input.clientHeight)
+    expect(input.scrollTop).toBeGreaterThan(0)
+    await expect.poll(() => highlighter.scrollTop).toBe(input.scrollTop)
+
+    input.scrollTop = 0
+    await expect.poll(() => highlighter.scrollTop).toBe(0)
+  })
+
   it('lets the list scroll, so that scrolling to its end requests the next page', async () => {
     const pages = {
       first: Array.from({ length: 30 }, (_, index) => ({

@@ -28,9 +28,9 @@
   letter-spacing: inherit;
 }
 
+/* No overflow is set: a draft longer than the textarea scrolls as any textarea does. */
 :where([data-slot='root'][data-multi-line='true'] [data-slot='input']) {
   height: 100%;
-  overflow: hidden;
   resize: none;
 }
 
