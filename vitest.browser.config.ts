@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import type { BrowserCommand } from 'vitest/node'
 import { PROPERTY_ENV_NAMES } from './packages/core/tests/property/env'
-import { workspaceAliases } from './scripts/workspaceAliases'
+import { workspaceResolve } from './scripts/workspaceResolve'
 
 // Browser tests cannot read process.env: forward the property-testing settings
 // (run budgets, replay seeds, known-bug switches) so they reach import.meta.env.
@@ -24,7 +24,7 @@ const insertText: BrowserCommand<[text: string]> = async (context, text) => {
 
 export default defineConfig({
   plugins: [react()],
-  resolve: { alias: workspaceAliases },
+  resolve: workspaceResolve,
   // Pre-bundled up front: optimizing them on first import reloads the page mid-run.
   optimizeDeps: { include: ['fast-check'] },
   test: {

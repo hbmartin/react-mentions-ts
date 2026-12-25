@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - name: Run Stryker on src/utils
+      - name: Run Stryker on the core's utils
         run: pnpm test:mutation
       - name: Upload mutation report
         if: always()

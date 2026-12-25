@@ -1,7 +1,8 @@
-// Packs the package as npm would publish it, installs the tarball into a scratch app and
-// imports what the README tells apps to import. Catches a file missing from `files` or a
-// path missing from the exports map, which the in-repo build cannot see, and anything that
-// breaks when an app loads both the ESM and the CommonJS build.
+// Packs both packages as npm would publish them, installs the tarballs into a scratch app and
+// imports what the READMEs tell apps to import. Catches a file missing from `files` or a
+// path missing from an exports map, which the in-repo build cannot see, and anything that
+// breaks when an app loads both the ESM and the CommonJS build. The scratch app has React
+// and nothing else, so an import also fails if a build still needs a styling package.
 import { execFileSync } from 'node:child_process'
 import {
   existsSync,
@@ -16,30 +17,83 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
-const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const scratch = mkdtempSync(join(tmpdir(), 'verify-packed-exports-'))
+const CORE = 'react-mentions-ts-core'
+const STYLED = 'react-mentions-ts'
+const STYLING_PACKAGES = ['class-variance-authority', 'clsx', 'tailwind-merge']
+// A default class of the control slot: react-mentions-ts must ship and render it, and the
+// core must not.
+const DEFAULT_CLASS = 'bg-card'
 
-try {
+/** Packs the package in `directory`, unpacks it into the scratch app and returns its manifest. */
+const install = (directory) => {
   // npm and tar come from the PATH the developer or the CI runner set up.
   const packArgs = ['pack', '--json', '--pack-destination', scratch]
-  const packOptions = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
+  const packOptions = {
+    cwd: join(root, directory),
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }
   const packOutput = execFileSync('npm', packArgs, packOptions) // NOSONAR
   // npm 12 keys the report by package name; earlier versions print an array.
-  const [{ filename }] = Object.values(JSON.parse(packOutput))
+  const [{ filename, name }] = Object.values(JSON.parse(packOutput))
 
-  const installed = join(scratch, 'node_modules', packageJson.name)
+  const installed = join(scratch, 'node_modules', name)
   mkdirSync(installed, { recursive: true })
   const untarArgs = ['-xzf', join(scratch, filename), '-C', installed, '--strip-components=1']
   execFileSync('tar', untarArgs) // NOSONAR
 
+  return { filename, manifest: JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) }
+}
+
+const inDist = (name, text) =>
+  ['index.js', 'index.cjs'].every((file) =>
+    readFileSync(join(scratch, 'node_modules', name, 'dist', file), 'utf8').includes(text)
+  )
+
+try {
+  const core = install('packages/core')
+  const styled = install('packages/react-mentions-ts')
+  const manifests = [core.manifest, styled.manifest]
+
+  const versions = [
+    core.manifest.version,
+    styled.manifest.version,
+    styled.manifest.dependencies?.[CORE],
+  ]
+  if (new Set(versions).size !== 1) {
+    throw new Error(
+      `${CORE} is ${versions[0]} and ${STYLED} is ${versions[1]}, which depends on ${CORE} ${versions[2]}; all three must be the same exact version.`
+    )
+  }
+
+  for (const manifest of manifests) {
+    const listed = STYLING_PACKAGES.filter((name) =>
+      ['dependencies', 'peerDependencies', 'optionalDependencies'].some(
+        (field) => manifest[field]?.[name] !== undefined
+      )
+    )
+    if (listed.length > 0) {
+      throw new Error(`${manifest.name} lists ${listed.join(', ')}`)
+    }
+  }
+
+  if (!inDist(STYLED, DEFAULT_CLASS)) {
+    throw new Error(`${STYLED}/dist is missing the default classes, which Tailwind reads from it`)
+  }
+  if (inDist(CORE, DEFAULT_CLASS)) {
+    throw new Error(`${CORE}/dist contains a default class; the core must add no classes`)
+  }
+
   // The README has apps run this file from node_modules, so an import check would miss it.
   const codemod = 'codemods/v7.cjs'
-  if (!existsSync(join(installed, codemod))) {
-    throw new Error(`${codemod} is not in the tarball`)
+  if (!existsSync(join(scratch, 'node_modules', STYLED, codemod))) {
+    throw new Error(`${codemod} is not in the ${STYLED} tarball`)
   }
 
   // Peers come from this repository's install, so the check needs no network.
-  for (const peer of Object.keys(packageJson.peerDependencies ?? {})) {
+  const peers = new Set(manifests.flatMap((manifest) => Object.keys(manifest.peerDependencies)))
+  for (const peer of peers) {
     const target = join(root, 'node_modules', peer)
     if (!existsSync(target)) {
       throw new Error(`Peer dependency ${peer} is not installed; run pnpm install first.`)
@@ -59,47 +113,56 @@ import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-const name = ${JSON.stringify(packageJson.name)}
-const expected = ['MentionsInput', 'Mention', 'createMarkupSerializer', 'createPlainTextSerializer']
+const expected = ['MentionsInput', 'Mention', 'MentionsText', 'createMarkupSerializer', 'createPlainTextSerializer']
 const require = createRequire(import.meta.url)
 
-const esm = await import(name)
-const cjs = require(name)
-for (const [format, exports] of [['import', esm], ['require', cjs]]) {
-  const missing = expected.filter((key) => exports[key] === undefined)
-  if (missing.length > 0) {
-    throw new Error(\`\${format}('\${name}') is missing \${missing.join(', ')}\`)
+for (const name of ${JSON.stringify([CORE, STYLED])}) {
+  const esm = await import(name)
+  const cjs = require(name)
+  for (const [format, exports] of [['import', esm], ['require', cjs]]) {
+    const missing = expected.filter((key) => exports[key] === undefined)
+    if (missing.length > 0) {
+      throw new Error(\`\${format}('\${name}') is missing \${missing.join(', ')}\`)
+    }
+  }
+
+  // The other build's serializer must read the explicitly preserved v6 duplicate suffix.
+  for (const [inputFormat, input, serializerFormat, serializers] of [
+    ['import', esm, 'require', cjs],
+    ['require', cjs, 'import', esm],
+  ]) {
+    const html = renderToStaticMarkup(
+      createElement(
+        input.MentionsInput,
+        { value: '@[Ada](ada)|0', onMentionsChange: () => {} },
+        createElement(input.Mention, {
+          trigger: '@',
+          data: [],
+          definition:{kind:'person', serializer: serializers.createMarkupSerializer('@[__display__](__id__)|0', {
+            idPattern: /[a-z]+/,
+          })},
+        }),
+        createElement(input.Mention, {trigger:'@',data:[],definition:{kind:'team',serializer:serializers.createMarkupSerializer('@[__display__](__id__)|1')}})
+      )
+    )
+    const shown = /<textarea[^>]*>([^<]*)<\\/textarea>/.exec(html)?.[1]
+    if (shown !== 'Ada') {
+      throw new Error(
+        \`\${inputFormat}('\${name}') MentionsInput shows \${JSON.stringify(shown)} with a \${serializerFormat}('\${name}') serializer; expected "Ada".\`
+      )
+    }
+
+    // Only react-mentions-ts adds classes.
+    const hasDefaultClass = html.includes(${JSON.stringify(DEFAULT_CLASS)})
+    if (hasDefaultClass !== (name === ${JSON.stringify(STYLED)})) {
+      throw new Error(
+        \`\${inputFormat}('\${name}') MentionsInput \${hasDefaultClass ? 'renders' : 'does not render'} default classes\`
+      )
+    }
   }
 }
 
-// The other build's serializer must read the explicitly preserved v6 duplicate suffix.
-for (const [inputFormat, input, serializerFormat, serializers] of [
-  ['import', esm, 'require', cjs],
-  ['require', cjs, 'import', esm],
-]) {
-  const html = renderToStaticMarkup(
-    createElement(
-      input.MentionsInput,
-      { value: '@[Ada](ada)|0', onMentionsChange: () => {} },
-      createElement(input.Mention, {
-        trigger: '@',
-        data: [],
-        definition:{kind:'person', serializer: serializers.createMarkupSerializer('@[__display__](__id__)|0', {
-          idPattern: /[a-z]+/,
-        })},
-      }),
-      createElement(input.Mention, {trigger:'@',data:[],definition:{kind:'team',serializer:serializers.createMarkupSerializer('@[__display__](__id__)|1')}})
-    )
-  )
-  const shown = /<textarea[^>]*>([^<]*)<\\/textarea>/.exec(html)?.[1]
-  if (shown !== 'Ada') {
-    throw new Error(
-      \`\${inputFormat}('\${name}') MentionsInput shows \${JSON.stringify(shown)} with a \${serializerFormat}('\${name}') serializer; expected "Ada".\`
-    )
-  }
-}
-
-const css = \`\${name}/styles/tailwind.css\`
+const css = ${JSON.stringify(`${STYLED}/styles/tailwind.css`)}
 for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css)]) {
   if (!existsSync(path)) {
     throw new Error(\`\${css} resolves to \${path}, which is not in the tarball\`)
@@ -110,7 +173,7 @@ for (const path of [fileURLToPath(import.meta.resolve(css)), require.resolve(css
 
   execFileSync(process.execPath, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
   console.log(
-    `${filename}: the package and its stylesheet import from the packed tarball, and its ESM and CommonJS builds work together.`
+    `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, and the stylesheet resolves.`
   )
 } finally {
   rmSync(scratch, { recursive: true, force: true })

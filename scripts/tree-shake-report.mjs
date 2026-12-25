@@ -1,29 +1,29 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 
-const root = process.cwd()
-const packageJsonPath = resolve(root, 'package.json')
-const distEntry = resolve(root, 'dist/index.js')
+const root = resolve(import.meta.dirname, '..')
 const reactExternals = ['react', 'react-dom', 'react/jsx-runtime']
 
-const ownFeatureMarkers = [
-  { label: 'LoadingIndicator', value: 'function LoadingIndicator' },
-  { label: 'SuggestionsOverlay', value: 'function SuggestionsOverlay' },
-  { label: 'inline suggestion UI', value: 'inline-suggestion-live-region' },
-  { label: 'inline suggestion fallback', value: 'No inline suggestions available' },
+// `sideEffects` is what each manifest must declare: nothing in the core, and only the
+// stylesheet in react-mentions-ts, whose JavaScript imports the core.
+const packages = [
+  { directory: 'packages/core', sideEffects: false },
+  { directory: 'packages/react-mentions-ts', sideEffects: ['./styles/tailwind.css'] },
 ]
 
-const splitCandidateRegions = [
-  'src/LoadingIndicator.tsx',
-  'src/SuggestionsOverlay.tsx',
-  'src/MentionsInputInlineSuggestion.tsx',
-  'src/MentionsInputSelectors.ts',
+// Strings rather than function names, because the builds are minified.
+const ownFeatureMarkers = [
+  { label: 'LoadingIndicator', value: 'Loading suggestions' },
+  { label: 'SuggestionsOverlay', value: 'suggestions-list' },
+  { label: 'inline suggestion UI', value: 'inline-suggestion-live-region' },
+  { label: 'inline suggestion fallback', value: 'No inline suggestions available' },
 ]
 
 const formatBytes = (bytes) => {
@@ -39,27 +39,28 @@ const fail = (message) => {
   process.exit(1)
 }
 
-const readPackReport = () => {
+const readPackReport = (cwd) => {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json'], {
-    cwd: root,
+    cwd,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  const parsed = JSON.parse(output)
+  // npm 12 keys the report by package name; earlier versions print an array.
+  const [report] = Object.values(JSON.parse(output))
 
-  if (!Array.isArray(parsed) || parsed.length === 0) {
+  if (report === undefined) {
     fail('npm pack --dry-run --json returned no package entries')
   }
 
-  return parsed[0]
+  return report
 }
 
 const writeFixtureBundle = async ({ fixture, outDir }) => {
   const entry = join(outDir, `${fixture.name}.js`)
   const bundleDir = join(outDir, fixture.name)
 
-  await writeFile(entry, fixture.source)
   await mkdir(bundleDir, { recursive: true })
+  await writeFile(entry, fixture.source)
   await build({
     logLevel: 'silent',
     build: {
@@ -89,37 +90,20 @@ const inspectMarkers = (bundle) =>
 const describeMarkers = (markers) =>
   markers.map((marker) => `${marker.label}: ${marker.present ? 'present' : 'absent'}`).join(', ')
 
-const getRegionSize = (bundle, region) => {
-  const marker = `//#region ${region}`
-  const start = bundle.indexOf(marker)
+const reportPackage = async ({ directory, sideEffects }, tmp) => {
+  const packageDir = resolve(root, directory)
+  const packageJson = await readJson(join(packageDir, 'package.json'))
+  const distEntry = join(packageDir, 'dist/index.js')
 
-  if (start === -1) {
-    return null
+  if (JSON.stringify(packageJson.sideEffects) !== JSON.stringify(sideEffects)) {
+    fail(`${directory}/package.json must declare "sideEffects": ${JSON.stringify(sideEffects)}`)
   }
 
-  const nextRegion = bundle.indexOf('//#region ', start + marker.length)
-  const end = nextRegion === -1 ? bundle.length : nextRegion
-
-  return end - start
-}
-
-const main = async () => {
-  const packageJson = await readJson(packageJsonPath)
-
-  if (packageJson.sideEffects !== false) {
-    fail('package.json must declare "sideEffects": false')
-  }
-
-  let distBundle
-
-  try {
-    distBundle = await readFile(distEntry, 'utf8')
-  } catch (error) {
+  if (!existsSync(distEntry)) {
     fail(`missing ${distEntry}; run pnpm build before this report`)
   }
 
-  const packReport = readPackReport()
-  const tmp = await mkdtemp(join(tmpdir(), 'react-mentions-ts-tree-shake-'))
+  const packReport = readPackReport(packageDir)
   const distEntrySpecifier = pathToFileURL(distEntry).href
   const fixtures = [
     {
@@ -137,72 +121,69 @@ console.log(Mention, MentionsInput)
 `,
     },
   ]
+  const results = []
+
+  for (const fixture of fixtures) {
+    const bundle = await writeFixtureBundle({
+      fixture,
+      outDir: join(tmp, packageJson.name),
+    })
+
+    results.push({
+      ...fixture,
+      size: Buffer.byteLength(bundle),
+      markers: inspectMarkers(bundle),
+    })
+  }
+
+  const [mentionOnly, mentionsInput] = results
+  const leakedMarkers = mentionOnly.markers.filter((marker) => marker.present)
+
+  if (leakedMarkers.length > 0) {
+    fail(
+      `${packageJson.name}: Mention + utility fixture retained unused feature markers: ${leakedMarkers
+        .map((marker) => marker.label)
+        .join(', ')}`
+    )
+  }
+
+  const missingStaticMarkers = mentionsInput.markers.filter((marker) => !marker.present)
+
+  if (missingStaticMarkers.length > 0) {
+    fail(
+      `${packageJson.name}: MentionsInput fixture no longer contains expected static feature markers: ${missingStaticMarkers
+        .map((marker) => marker.label)
+        .join(', ')}`
+    )
+  }
+
+  console.log(packageJson.name)
+  console.log(`sideEffects: ${JSON.stringify(packageJson.sideEffects)}`)
+  console.log(
+    `npm pack: ${packReport.filename}; packed ${formatBytes(packReport.size)}; unpacked ${formatBytes(packReport.unpackedSize)}; files ${packReport.entryCount}`
+  )
+  console.log('Consumer fixture bundles:')
+
+  for (const result of results) {
+    console.log(
+      `- ${result.description}: ${formatBytes(result.size)} (${describeMarkers(result.markers)})`
+    )
+  }
+
+  console.log('')
+}
+
+const main = async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'react-mentions-ts-tree-shake-'))
 
   try {
-    const results = []
-
-    for (const fixture of fixtures) {
-      const bundle = await writeFixtureBundle({ fixture, outDir: tmp })
-
-      results.push({
-        ...fixture,
-        size: Buffer.byteLength(bundle),
-        markers: inspectMarkers(bundle),
-      })
-    }
-
-    const mentionOnly = results.find((result) => result.name === 'mention-utility-only')
-    const mentionsInput = results.find((result) => result.name === 'mentions-input')
-
-    if (!mentionOnly || !mentionsInput) {
-      fail('fixture report was incomplete')
-    }
-
-    const leakedMarkers = mentionOnly.markers.filter((marker) => marker.present)
-
-    if (leakedMarkers.length > 0) {
-      fail(
-        `Mention + utility fixture retained unused feature markers: ${leakedMarkers
-          .map((marker) => marker.label)
-          .join(', ')}`
-      )
-    }
-
-    const missingStaticMarkers = mentionsInput.markers.filter((marker) => !marker.present)
-
-    if (missingStaticMarkers.length > 0) {
-      fail(
-        `MentionsInput fixture no longer contains expected static feature markers: ${missingStaticMarkers
-          .map((marker) => marker.label)
-          .join(', ')}`
-      )
-    }
-
     console.log('SideEffects tree-shake report')
-    console.log(`sideEffects: ${String(packageJson.sideEffects)}`)
-    console.log(
-      `npm pack: ${packReport.filename}; packed ${formatBytes(packReport.size)}; unpacked ${formatBytes(packReport.unpackedSize)}; files ${packReport.entryCount}`
-    )
     console.log('')
-    console.log('Consumer fixture bundles:')
 
-    for (const result of results) {
-      console.log(
-        `- ${result.description}: ${formatBytes(result.size)} (${describeMarkers(result.markers)})`
-      )
+    for (const entry of packages) {
+      await reportPackage(entry, tmp)
     }
 
-    console.log('')
-    console.log('Current split candidates inside dist/index.js:')
-
-    for (const region of splitCandidateRegions) {
-      const size = getRegionSize(distBundle, region)
-      const formattedSize = size === null ? 'not found' : formatBytes(size)
-
-      console.log(`- ${region}: ${formattedSize}`)
-    }
-
-    console.log('')
     console.log(
       'MentionsInput still statically imports overlay, loading, and inline-suggestion code; consumers that only import Mention/utilities can shake those branches.'
     )

@@ -28,8 +28,16 @@ jobs:
           format: lcov
           flag-name: unit-tests
       - run: pnpm build
-      - run: npx publint --pack npm
-      - run: npx attw --pack . --profile node16
+      - name: Check each package's exports
+        run: |
+          for package in packages/core packages/react-mentions-ts; do
+            (cd "$package" && npx publint --pack npm)
+          done
+      - name: Check each package's types
+        run: |
+          for package in packages/core packages/react-mentions-ts; do
+            (cd "$package" && npx attw --pack . --profile node16)
+          done
       - run: pnpm verify:packed
   browser:
     runs-on: ubuntu-latest

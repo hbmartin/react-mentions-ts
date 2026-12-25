@@ -1,10 +1,10 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
-import { workspaceAliases } from './scripts/workspaceAliases'
+import { workspaceResolve } from './scripts/workspaceResolve'
 
 export default defineConfig({
   plugins: [react()],
-  resolve: { alias: workspaceAliases },
+  resolve: workspaceResolve,
   test: {
     globals: true,
     environment: 'jsdom',
