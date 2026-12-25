@@ -15,7 +15,7 @@ Hey @[Walter White](walter), are you there?
 
 The `__display__` placeholder stores the visible text and `__id__` stores the mention identifier. When rendered, the user sees plain text (`Hey @Walter White, are you there?`) while the underlying value preserves the structured mention data.
 
-For a custom format, create a `MentionDefinition` with a stable kind, serializer and optional `displayTransform`. Reuse the same definition in the editor and when displaying stored values.
+For a custom format, create a `MentionDefinition` with a stable kind, serializer and optional `displayTransform`. Reuse the same definition in the editor and when displaying stored values. To change only what a mention shows, a `Mention` can take a definition without a serializer, such as `{ kind: 'person', displayTransform }`, and keep the format its trigger stores.
 
 ## Uncontrolled mode & forms
 

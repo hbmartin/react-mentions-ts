@@ -23,7 +23,9 @@ function sameDefinitions<Extra extends Record<string, unknown>>(
     return (
       other !== undefined &&
       rule.displayTransform === other.displayTransform &&
-      rule.definition?.serializer === other.definition?.serializer
+      rule.definition?.serializer === other.definition?.serializer &&
+      // Without a serializer of its own, a rule stores what its trigger does.
+      (rule.definition?.serializer !== undefined || String(rule.trigger) === String(other.trigger))
     )
   })
 }

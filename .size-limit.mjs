@@ -1,9 +1,11 @@
-// What an app's bundle gains from an import: everything the package loads except React,
-// which every app already has. For react-mentions-ts that includes the core it depends on.
-// Limits are set just above the current build.
-const leaveOutReact = (esbuildConfig) => ({
+// What an app's production bundle gains from an import: everything the package loads except
+// React, which every app already has. For react-mentions-ts that includes the core it depends
+// on. It is bundled as an app's bundler does for production, which removes the warnings meant
+// for development. Limits are set just above the current build.
+const asAnAppBundlesIt = (esbuildConfig) => ({
   ...esbuildConfig,
   external: ['react', 'react-dom'],
+  define: { ...esbuildConfig.define, 'process.env.NODE_ENV': '"production"' },
 })
 
 const entries = (name, directory, limits) => [
@@ -11,7 +13,7 @@ const entries = (name, directory, limits) => [
     name: `${name}: MentionsInput and Mention`,
     path: `packages/${directory}/dist/index.js`,
     import: '{ MentionsInput, Mention }',
-    modifyEsbuildConfig: leaveOutReact,
+    modifyEsbuildConfig: asAnAppBundlesIt,
     limit: limits.components,
     gzip: true,
   },
@@ -19,7 +21,7 @@ const entries = (name, directory, limits) => [
     name: `${name}: every export`,
     path: `packages/${directory}/dist/index.js`,
     import: '*',
-    modifyEsbuildConfig: leaveOutReact,
+    modifyEsbuildConfig: asAnAppBundlesIt,
     limit: limits.everything,
     gzip: true,
   },
@@ -27,8 +29,8 @@ const entries = (name, directory, limits) => [
 
 export default [
   ...entries('react-mentions-ts', 'react-mentions-ts', {
-    components: '28.1 kB',
-    everything: '29.1 kB',
+    components: '28.3 kB',
+    everything: '29.3 kB',
   }),
-  ...entries('react-mentions-ts-core', 'core', { components: '26.6 kB', everything: '27.5 kB' }),
+  ...entries('react-mentions-ts-core', 'core', { components: '26.8 kB', everything: '27.7 kB' }),
 ]

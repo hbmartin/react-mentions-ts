@@ -8,6 +8,13 @@ import type { SetMentionsInputState } from './MentionsInputState'
 import { isFocused } from './utils/shadowRoot'
 import { useEventCallback } from './utils/useEventCallback'
 
+const DROPPED_CARET_WARNING =
+  'MentionsInput: after onMentionsChange, `value` was set to something other than ' +
+  '`change.value` or the previous value, so the caret was not restored and is where the ' +
+  'browser left it. Store `change.value` as it is and transform it later, for example on blur ' +
+  'or submit, or set the selection yourself after the update. Shown once per input, in ' +
+  'development only. See https://github.com/hbmartin/react-mentions-ts#onmentionschange-payload'
+
 export function useOwnerBinding<Extra extends Record<string, unknown>>(
   doc: Document,
   singleLine: boolean,
@@ -17,7 +24,9 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
 ) {
   const committed = useRef<BoundFrame | null>(null)
   const pending = useRef<Pending | null>(null)
+  const warned = useRef(false)
   const observed = pending.current
+  const replaced = committed.current?.view
   const range =
     state.selectionStart === null || state.selectionEnd === null
       ? null
@@ -83,6 +92,29 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
     // layout effects can use this selection immediately, before a rerender.
     const actual = focused ? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0) : null
     committed.current = { view: frame.view, selection: actual }
+    try {
+      // The owner answered an edit with a value of its own, and the caret is not where the
+      // edit left it. An emptied field, as after a submit, has one place for a caret. A
+      // bundler removes this block from a production build.
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        !warned.current &&
+        type === 'replace' &&
+        actual &&
+        observed?.target === input &&
+        observed.base === replaced &&
+        doc.value !== '' &&
+        doc.value !== observed.change.doc.value &&
+        doc.value !== observed.base.doc.value &&
+        (actual.start !== observed.change.selection.start ||
+          actual.end !== observed.change.selection.end)
+      ) {
+        warned.current = true
+        console.warn(DROPPED_CARET_WARNING)
+      }
+    } catch {
+      // No bundler and no `process`: nothing says this is development.
+    }
     if (
       actual?.start !== frame.selection?.start ||
       actual?.end !== frame.selection?.end ||

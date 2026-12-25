@@ -48,6 +48,75 @@ it.each(['echo', 'reject', 'transform'] as const)(
   }
 )
 
+describe('the development warning for a dropped caret', () => {
+  function type(at: number, transform: (value: string) => string | null) {
+    const ref = createRef<MentionsInputHandle>()
+    function Controlled() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => setValue((old) => transform(change.value) ?? old)}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Controlled />)
+    const input = caret(at)
+    act(() => ref.current?.insertText('x'))
+    return { input, insert: (text: string) => act(() => ref.current?.insertText(text)) }
+  }
+  const upperCase = (value: string) => value.toUpperCase()
+  let warn: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    warn.mockRestore()
+  })
+
+  it('warns once when the owner transforms an edit and the caret moves', () => {
+    const { input, insert } = type(1, upperCase)
+    expect(input.value).toBe('AXB')
+    expect(input.selectionStart).toBe(3)
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the caret was not restored'))
+    caret(1)
+    insert('y')
+    expect(input.value).toBe('AYXB')
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['accepts the edit', 1, (value: string) => value, 'axb'],
+    ['keeps the old value', 1, () => null, 'ab'],
+    ['transforms it where the caret stays', 2, upperCase, 'ABX'],
+    ['empties the field', 1, () => '', ''],
+  ] as const)('stays silent when the owner %s', (_name, at, transform, shown) => {
+    expect(type(at, transform).input.value).toBe(shown)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent in production', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    expect(type(1, upperCase).input.value).toBe('AXB')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent, and keeps working, where there is no process', () => {
+    vi.stubGlobal('process', undefined)
+    try {
+      expect(type(1, upperCase).input.value).toBe('AXB')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
 it('treats a delayed echo as an external value and discards the original caret', () => {
   const ref = createRef<MentionsInputHandle>()
   const changes = vi.fn()
@@ -94,6 +163,60 @@ it('reports the chosen data, decoded occurrence and exact atomic removal in sepa
     removedAtomic: changes[0].mentions,
   })
   expect(changes).toHaveLength(2)
+})
+
+interface Person extends Record<string, unknown> {
+  team: string
+  lead: { name: string }
+}
+const lead = { name: 'Grace' }
+const staff = [{ id: 7, display: 'Ada', team: 'core', lead }]
+it.each([
+  ['a list', staff],
+  ['a function', () => staff],
+  ['a promise', async () => ({ items: staff, hasMore: false })],
+] as const)('gives a pick the item its data supplied, from %s', async (_name, data) => {
+  const changes: MentionsInputChangeEvent<Person>[] = []
+  const serializer = createMarkupSerializer('@[__display__](__id__)')
+  const insert = vi.spyOn(serializer, 'insert')
+  render(
+    <MentionsInput<Person> defaultValue="@a" onMentionsChange={(event) => changes.push(event)}>
+      <Mention<Person> definition={{ kind: 'person', serializer }} data={data} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  await screen.findByRole('option')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  const { cause } = changes[0]
+  if (cause.type !== 'pick') throw new Error('Expected a pick')
+  // The app's item, with the display it was listed under and without the list's own field.
+  expect(cause.choice).toEqual({ id: 7, display: 'Ada', team: 'core', lead })
+  expect(cause.choice.lead).toBe(lead)
+  expect(cause.choice).not.toBe(staff[0])
+  // A serializer still gets the id and display alone.
+  expect(insert).toHaveBeenCalledExactlyOnceWith({ id: 7, display: 'Ada' })
+})
+
+it('stores a pick as its trigger does when the definition leaves the serializer out', async () => {
+  const changes: MentionsInputChangeEvent[] = []
+  const tag = {
+    kind: 'tag',
+    displayTransform: (_id: string | number, display?: string | null) => `#${String(display)}`,
+  }
+  render(
+    <MentionsInput defaultValue="#a" onMentionsChange={(event) => changes.push(event)}>
+      <Mention trigger="#" definition={tag} data={people} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  await screen.findByRole('option')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(changes[0]).toMatchObject({
+    value: '#[Ada](7)',
+    plainTextValue: '#Ada',
+    cause: { type: 'pick', mention: { kind: 'tag', id: '7' } },
+  })
+  expect(input.value).toBe('#Ada')
 })
 
 it('closes on Escape before loading completes, ignores selection echoes and allows a real move', async () => {

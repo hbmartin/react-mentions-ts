@@ -215,6 +215,7 @@ describe('MentionsInputChildren', () => {
         </>
       )
     ).toThrow(/distinct/)
+    // @ts-expect-error A JavaScript caller can still leave the definition out.
     expect(() => prepareMentionsInputChildren(<Mention trigger={/(@(.*))$/} data={[]} />)).toThrow(
       /definition/
     )

@@ -69,6 +69,8 @@ const readConfigFromChildren = <Extra extends Record<string, unknown> = Record<s
   mentionChildren: ReadonlyArray<ReactElement<MentionComponentProps<Extra>>>
 ): PreparedMentionChildConfig<Extra>[] => {
   const seen = new Set<string>()
+  // The formats taken from triggers, each with the kind that stores it.
+  const derived = new Map<string, string>()
   return mentionChildren.map(({ props }) => {
     const trigger = props.trigger ?? DEFAULT_MENTION_PROPS.trigger
     const definition = props.definition
@@ -81,8 +83,19 @@ const readConfigFromChildren = <Extra extends Record<string, unknown> = Record<s
     }
     seen.add(kind)
     const displayTransform = definition?.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform
-    const serializer =
-      definition?.serializer ?? createMarkupSerializer(generateMarkupForTrigger(trigger))
+    let serializer = definition?.serializer
+    if (!serializer) {
+      // Two mentions stored alike read back as one kind, and picks of the other are refused.
+      const template = generateMarkupForTrigger(trigger)
+      const other = derived.get(template)
+      if (other !== undefined) {
+        throw new TypeError(
+          `Mentions ${JSON.stringify(other)} and ${JSON.stringify(kind)} have no serializer and would be stored alike: give one a definition with a serializer`
+        )
+      }
+      derived.set(template, kind)
+      serializer = createMarkupSerializer(template)
+    }
     return {
       ...DEFAULT_MENTION_PROPS,
       ...props,

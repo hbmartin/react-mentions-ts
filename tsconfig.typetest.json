@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.test.json",
+  "include": ["packages/*/tests/**/*.test-d.ts", "packages/*/tests/**/*.test-d.tsx"]
+}
