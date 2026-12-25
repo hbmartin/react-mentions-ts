@@ -12,9 +12,11 @@
  * page's `color-scheme`, and mixes of the surrounding text colour.
  */
 
+/* The inline suggestion inherits this text colour; the input sets its own below. */
 :where([data-slot='control']) {
   border: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
   background-color: var(--rm-card, Field);
+  color: var(--rm-foreground, FieldText);
 }
 
 /* The control draws the border, so the input drops the one a browser gives it. */
@@ -45,7 +47,6 @@
 }
 
 :where([data-slot='inline-suggestion']) {
-  color: var(--rm-foreground, FieldText);
   opacity: 0.8;
 }
 

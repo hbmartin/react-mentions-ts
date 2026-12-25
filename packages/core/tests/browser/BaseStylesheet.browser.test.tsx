@@ -245,6 +245,23 @@ describe('the base stylesheet, with no other CSS on the page', () => {
     expect(suffixColor).toBe(textColor)
   })
 
+  it('gives inline suggestions the text colour a class sets on the control', async () => {
+    addStylesheet(baseCss)
+    addStylesheet('.dark-control { background: rgb(15, 23, 42); color: rgb(255, 255, 255); }')
+    await renderBrowser(
+      <Fixture suggestionsDisplay="inline" classNames={{ control: 'dark-control' }} />
+    )
+    await userEvent.type(page.getByRole('combobox', { name: 'Composer' }), '@Wal')
+    await expect
+      .poll(() => document.querySelector('[data-slot="inline-suggestion-suffix"]'))
+      .not.toBeNull()
+
+    expect(getComputedStyle(slot('inline-suggestion')).color).toBe('rgb(255, 255, 255)')
+    expect(getComputedStyle(slot('inline-suggestion-suffix')).color).toMatch(
+      /^(?:color\(srgb 1 1 1 \/ 0\.6\)|rgba\(255, 255, 255, 0\.6\))$/
+    )
+  })
+
   it('styles plain-text empty and error statuses, leaves custom elements alone, and preserves MentionsText line breaks', async () => {
     addStylesheet(baseCss)
     const { rerender } = await renderBrowser(<Fixture data={[]} renderEmpty={() => 'Nothing'} />)
