@@ -23,7 +23,7 @@ const STYLED = 'react-mentions-ts'
 const STYLING_PACKAGES = ['class-variance-authority', 'clsx', 'tailwind-merge']
 // A default class of the control slot: react-mentions-ts must ship and render it, and the
 // core must not.
-const DEFAULT_CLASS = 'bg-card'
+const DEFAULT_CLASS = 'bg-rm-card'
 
 /** Packs the package in `directory`, unpacks it into the scratch app and returns its manifest. */
 const install = (directory) => {

@@ -11,6 +11,10 @@
           extend: {
             colors: {
               primary: '#6366f1', // indigo-500
+              // The default classes name `rm-*` colours, which react-mentions-ts/styles/tailwind.css
+              // defines for Tailwind 4. This page runs the Tailwind 3 CDN build, which cannot read
+              // that file, so it defines the one colour whose default classes the demo relies on.
+              'rm-primary': '#6366f1',
             },
             fontFamily: {
               display: ['"Inter var"', 'Inter', 'system-ui', 'sans-serif'],

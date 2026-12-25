@@ -1,2 +1,41 @@
 /* React Mentions TS Tailwind helper */
 @source "../dist";
+
+/*
+ * The colours of the default classes. Each one is, in order: the --rm-* theme variable, which
+ * you can set on any ancestor of the element that uses it; the colour of the same name in
+ * your Tailwind theme; a neutral colour that follows the page's `color-scheme`.
+ *
+ * A theme with a `background` and a `foreground` but no `card`, `popover` or `primary` lends
+ * those two before the neutral colours, which may not suit them: a neutral white card would
+ * hide a dark theme's light text.
+ *
+ * The block is `inline`, so each utility reads its --rm-* variable on the element itself and
+ * nothing is declared on :root, where a variable set further down would be ignored.
+ */
+@theme inline {
+  --color-rm-card: var(--rm-card, --theme(--color-card, --theme(--color-background, Field)));
+  --color-rm-foreground: var(--rm-foreground, --theme(--color-foreground, FieldText));
+  --color-rm-border: var(--rm-border, --theme(--color-border, rgb(127 127 127 / 0.4)));
+  --color-rm-popover: var(
+    --rm-popover,
+    --theme(--color-popover, --theme(--color-background, Canvas))
+  );
+  --color-rm-popover-foreground: var(
+    --rm-popover-foreground,
+    --theme(--color-popover-foreground, --theme(--color-foreground, CanvasText))
+  );
+  --color-rm-muted: var(--rm-muted, --theme(--color-muted, rgb(127 127 127 / 0.15)));
+  --color-rm-muted-foreground: var(
+    --rm-muted-foreground,
+    --theme(--color-muted-foreground, color-mix(in srgb, currentColor 60%, transparent))
+  );
+  --color-rm-primary: var(
+    --rm-primary,
+    --theme(--color-primary, --theme(--color-foreground, LinkText))
+  );
+  --color-rm-destructive: var(
+    --rm-destructive,
+    --theme(--color-destructive, color-mix(in srgb, red 65%, currentColor))
+  );
+}
