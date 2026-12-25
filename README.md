@@ -49,9 +49,7 @@ A React component that enables Facebook/Twitter-style @mentions and tagging in t
 
 ## Installation
 
-> **These docs describe the v7 beta.** For stable 6.0.0, install `react-mentions-ts` without a tag and follow [its README](https://github.com/hbmartin/react-mentions-ts/blob/6.0.0/README.md).
-
-Check `npm view react-mentions-ts@next version` first. If it still reports 6.x, wait for the v7 beta release. Once it reports 7.x, use one of these commands.
+> **These docs describe the v7 beta**, which is on npm under the `next` tag. For stable 6.0.0, install `react-mentions-ts` without a tag and follow [its README](https://github.com/hbmartin/react-mentions-ts/blob/6.0.0/README.md).
 
 ```bash
 # npm
