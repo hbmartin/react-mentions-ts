@@ -88,7 +88,7 @@ jobs:
       - name: Verify package exports
         run: |
           for package in packages/core packages/react-mentions-ts; do
-            (cd "$package" && npx publint --pack npm)
+            (cd "$package" && npx --no-install publint --pack npm)
           done
       - name: Check types compatibility
         run: pnpm types:lint
@@ -123,6 +123,7 @@ jobs:
           # failed after publishing the core can be run again: a version npm already has is
           # skipped, but only if its tarball has the hash of the one this run built. Any other
           # tarball under that name and version stops the release.
+          set -o pipefail
           VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
           for package in packages/core packages/react-mentions-ts; do
             NAME=$(node -p "require('./$package/package.json').name")

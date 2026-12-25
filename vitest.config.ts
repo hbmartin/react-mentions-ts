@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
-import { workspaceResolve } from './scripts/workspaceResolve'
+import { workspaceResolve } from './scripts/workspaceResolve.ts'
 
 export default defineConfig({
   plugins: [react()],

@@ -26,10 +26,10 @@ From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx`
 
 ### Two packages
 
-| Package                                                                                                       | What it is                                                                                |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `react-mentions-ts`                                                                                           | The components with default Tailwind classes. Use it if your app uses Tailwind 4.         |
-| [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) | The same components with no classes of their own. Use it if you style the input yourself. |
+| Package                                                                                                       | What it is                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `react-mentions-ts`                                                                                           | The components with default Tailwind classes. Use it if your app uses Tailwind 4.0.15 or later.                                                                                                                                      |
+| [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) | The same components with no classes of their own, plus an optional [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet). Use it if you style the input yourself. |
 
 Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. These docs describe `react-mentions-ts`.
 

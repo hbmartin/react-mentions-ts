@@ -40,7 +40,7 @@ A React component that enables Facebook/Twitter-style @mentions and tagging in t
 - **Async Data Loading** — real-time filtering with debouncing, `AbortSignal` cancellation, and cursor pagination
 - **Caret Aware** — detect when the caret overlaps mentions and style them via `data-mention-selection`
 - **Inline Autocomplete** — ghost-text hints accepted with Tab, Enter, or arrow keys
-- **Tailwind v4 Ready** — default Tailwind CSS v4 classes on every part, or no classes at all with [`react-mentions-ts-core`](packages/core/README.md)
+- **Tailwind v4 Ready** — default Tailwind CSS v4 classes on every part, or no classes at all with [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md)
 - **TypeScript First** — written in TypeScript with complete type definitions
 - **Clipboard Fidelity** — copy/cut/paste preserves mentions via `text/react-mentions` and `text/html` clipboard payloads, even across apps
 - **Accessible** — built with ARIA labels and keyboard navigation
@@ -64,16 +64,16 @@ pnpm add react-mentions-ts@next
 
 ### Peer dependencies
 
-The peer dependencies are `react` and `react-dom`. Check [`package.json`](packages/react-mentions-ts/package.json) for the version ranges.
+The peer dependencies are `react` and `react-dom`. Check [`package.json`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/react-mentions-ts/package.json) for the version ranges.
 
 From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](#overriding-the-default-classes).
 
 ### Two packages
 
-| Package                                             | What it is                                                                                |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `react-mentions-ts`                                 | The components with default Tailwind classes. Use it if your app uses Tailwind 4.         |
-| [`react-mentions-ts-core`](packages/core/README.md) | The same components with no classes of their own. Use it if you style the input yourself. |
+| Package                                                                                                       | What it is                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `react-mentions-ts`                                                                                           | The components with default Tailwind classes. Use it if your app uses Tailwind 4.0.15 or later.                                                                                                                                      |
+| [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) | The same components with no classes of their own, plus an optional [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet). Use it if you style the input yourself. |
 
 Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. This README describes `react-mentions-ts`.
 
@@ -166,28 +166,29 @@ See [Styling](#styling) for the Tailwind setup (optional; the component also wor
 
 The `MentionsInput` component supports the following props:
 
-| Prop name                  | Type                                        | Default value  | Description                                                                                                                                                                                                            |
-| -------------------------- | ------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| value                      | string                                      | `''`           | The value containing markup for mentions (omit for uncontrolled usage)                                                                                                                                                 |
-| defaultValue               | string                                      | `''`           | Initial markup value for uncontrolled usage; ignored when `value` is provided                                                                                                                                          |
-| name                       | string                                      | `undefined`    | Renders a hidden input with this name carrying the markup value, for native `<form>` submissions and form actions                                                                                                      |
-| onMentionsChange           | function (change: MentionsInputChangeEvent) | `undefined`    | Synchronous markup proposal for one edit.                                                                                                                                                                              |
-| onMentionSelectionChange   | function (selection, context)               | `undefined`    | Called whenever the caret or selection overlaps one or more mentions; receives an ordered array of `MentionSelection` entries and a metadata context containing the current value, plain text, and mention identifiers |
-| onKeyDown                  | function (event)                            | empty function | A callback that is invoked when the user presses a key in the mentions input                                                                                                                                           |
-| singleLine                 | boolean                                     | `false`        | Renders a single line text input instead of a textarea, if set to `true`                                                                                                                                               |
-| autoResize                 | boolean                                     | `false`        | When `true`, resizes the textarea to match its scroll height after each input change (ignored when `singleLine` is `true`)                                                                                             |
-| anchorMode                 | `'caret' \| 'left'`                         | `'caret'`      | Controls whether the overlay follows the caret (`'caret'`) or pins to the control's leading edge (`'left'`)                                                                                                            |
-| onMentionBlur              | function (event, clickedSuggestion)         | `undefined`    | Receives an extra `clickedSuggestion` flag when focus left via the suggestions list                                                                                                                                    |
-| suggestionsPortalHost      | DOM Element                                 | undefined      | Render suggestions into the DOM in the supplied host element.                                                                                                                                                          |
-| inputRef                   | React ref                                   | undefined      | Accepts a React ref to forward to the underlying input element                                                                                                                                                         |
-| suggestionsPlacement       | `'auto' \| 'above' \| 'below'`              | `'below'`      | Controls where the suggestion list renders relative to the caret (`'auto'` flips when space is limited)                                                                                                                |
-| a11ySuggestionsListLabel   | string                                      | `''`           | This label would be exposed to screen readers when suggestion popup appears                                                                                                                                            |
-| customSuggestionsContainer | function(children)                          | empty function | Allows customizing the container of the suggestions                                                                                                                                                                    |
-| inputComponent             | React component                             | undefined      | Allows the use of a custom input component                                                                                                                                                                             |
-| suggestionsDisplay         | `'overlay' \| 'inline'`                     | `'overlay'`    | Choose between the traditional suggestions overlay and inline autocomplete hints                                                                                                                                       |
-| rejectedPickKey            | `'consume' \| 'native'`                     | `'consume'`    | What Enter, Tab or inline ArrowRight does when its pick can't be stored. `'native'`, or a modifier key held, lets the key act as with no list open. The list stays closed until the text or caret changes              |
-| spellCheck                 | boolean                                     | `false`        | Controls browser spell checking on the underlying input (disabled by default)                                                                                                                                          |
-| onSelect                   | function (event)                            | empty function | A callback that is invoked when the user selects a portion of the text in the input                                                                                                                                    |
+| Prop name                  | Type                                        | Default value    | Description                                                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| value                      | string                                      | `''`             | The value containing markup for mentions (omit for uncontrolled usage)                                                                                                                                                 |
+| defaultValue               | string                                      | `''`             | Initial markup value for uncontrolled usage; ignored when `value` is provided                                                                                                                                          |
+| name                       | string                                      | `undefined`      | Renders a hidden input with this name carrying the markup value, for native `<form>` submissions and form actions                                                                                                      |
+| onMentionsChange           | function (change: MentionsInputChangeEvent) | `undefined`      | Synchronous markup proposal for one edit.                                                                                                                                                                              |
+| onMentionSelectionChange   | function (selection, context)               | `undefined`      | Called whenever the caret or selection overlaps one or more mentions; receives an ordered array of `MentionSelection` entries and a metadata context containing the current value, plain text, and mention identifiers |
+| onKeyDown                  | function (event)                            | empty function   | A callback that is invoked when the user presses a key in the mentions input                                                                                                                                           |
+| singleLine                 | boolean                                     | `false`          | Renders a single line text input instead of a textarea, if set to `true`                                                                                                                                               |
+| autoResize                 | boolean                                     | `false`          | When `true`, resizes the textarea to match its scroll height after each input change (ignored when `singleLine` is `true`)                                                                                             |
+| anchorMode                 | `'caret' \| 'left'`                         | `'caret'`        | Controls whether the overlay follows the caret (`'caret'`) or pins to the control's leading edge (`'left'`)                                                                                                            |
+| onMentionBlur              | function (event, clickedSuggestion)         | `undefined`      | Receives an extra `clickedSuggestion` flag when focus left via the suggestions list                                                                                                                                    |
+| suggestionsPortalHost      | DOM Element                                 | undefined        | Render suggestions into the DOM in the supplied host element.                                                                                                                                                          |
+| inputRef                   | React ref                                   | undefined        | Accepts a React ref to forward to the underlying input element                                                                                                                                                         |
+| suggestionsPlacement       | `'auto' \| 'above' \| 'below'`              | `'below'`        | Controls where the suggestion list renders relative to the caret (`'auto'` flips when space is limited)                                                                                                                |
+| a11ySuggestionsListLabel   | string                                      | `''`             | This label would be exposed to screen readers when suggestion popup appears                                                                                                                                            |
+| customSuggestionsContainer | function(children)                          | empty function   | Allows customizing the container of the suggestions                                                                                                                                                                    |
+| inputComponent             | React component                             | undefined        | Allows the use of a custom input component                                                                                                                                                                             |
+| suggestionsDisplay         | `'overlay' \| 'inline'`                     | `'overlay'`      | Choose between the traditional suggestions overlay and inline autocomplete hints                                                                                                                                       |
+| rejectedPickKey            | `'consume' \| 'native'`                     | `'consume'`      | What Enter, Tab or inline ArrowRight does when its pick can't be stored. `'native'`, or a modifier key held, lets the key act as with no list open. The list stays closed until the text or caret changes              |
+| spellCheck                 | boolean                                     | `false`          | Controls browser spell checking on the underlying input (disabled by default)                                                                                                                                          |
+| onSelect                   | function (event)                            | empty function   | A callback that is invoked when the user selects a portion of the text in the input                                                                                                                                    |
+| mergeClassNames            | `ClassMerger`                               | `joinClassNames` | Combines each slot's default classes with the classes you pass (for this input and its `Mention`s); pass `twMerge` from `tailwind-merge` so conflicting overrides win (`react-mentions-ts` only)                       |
 
 #### onMentionsChange payload
 
@@ -263,7 +264,7 @@ Each data source is configured using a `Mention` component, which has the follow
 
 ### Async Data Loading
 
-If a function is passed as the `data` prop, it receives the current search query plus a [`MentionSearchContext`](packages/core/src/types.ts) containing an `AbortSignal`, and should return a promise that resolves with the list of suggestions. When the user keeps typing, the previous request is aborted and its results are ignored automatically.
+If a function is passed as the `data` prop, it receives the current search query plus a [`MentionSearchContext`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/src/types.ts) containing an `AbortSignal`, and should return a promise that resolves with the list of suggestions. When the user keeps typing, the previous request is aborted and its results are ignored automatically.
 
 ```tsx
 import type { MentionSearchContext } from 'react-mentions-ts'
@@ -628,7 +629,7 @@ Maintainer follow-up opportunities are `LoadingIndicator`, `SuggestionsOverlay`,
 
 ## Styling
 
-`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles, and it has an optional stylesheet with a plain look to start from.
+`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles, and it has an optional stylesheet with a plain look to start from.
 
 ### Tailwind CSS
 
@@ -677,7 +678,7 @@ Before Tailwind 4.0.15, a color from your theme is built in by its value, so a r
 
 The variables are read on the element that uses them and are not declared on `:root`, so you can set one on any ancestor, for example on a `.dark` container. The suggestions are rendered in `document.body` unless you pass `suggestionsPortalHost`, so they read their variables from there: set those on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render the suggestions next to the input.
 
-The [base stylesheet](packages/core/README.md#the-base-stylesheet) of `react-mentions-ts-core` uses the same variables and the same neutral colors.
+The [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet) of `react-mentions-ts-core` uses the same variables and the same neutral colors.
 
 ### CSS Class Names
 
@@ -791,7 +792,7 @@ See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentio
 
 Expected screen-reader behavior: typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with a modifier key held, except Shift+Tab, which moves focus back; Escape closes the list.
 
-One deliberate deviation: in multiline mode the ARIA-in-HTML spec disallows an explicit role on `<textarea>`, but the combobox role is required for the `aria-expanded`/`aria-controls`/`aria-activedescendant` wiring above and is well supported by screen readers (axe-core rates it minor). Single-line mode (`singleLine`) renders an `<input type="text">` and is fully conformant. These invariants are enforced by the axe-core suite in [`packages/core/tests/MentionsInputA11y.spec.tsx`](packages/core/tests/MentionsInputA11y.spec.tsx).
+One deliberate deviation: in multiline mode the ARIA-in-HTML spec disallows an explicit role on `<textarea>`, but the combobox role is required for the `aria-expanded`/`aria-controls`/`aria-activedescendant` wiring above and is well supported by screen readers (axe-core rates it minor). Single-line mode (`singleLine`) renders an `<input type="text">` and is fully conformant. These invariants are enforced by the axe-core suite in [`packages/core/tests/MentionsInputA11y.spec.tsx`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/tests/MentionsInputA11y.spec.tsx).
 
 ## Testing
 
@@ -831,7 +832,7 @@ The default template `@[__display__](__id__)` uses `)` as a terminator. Either s
 You must forward the `signal` from `MentionSearchContext` into `fetch` (or your HTTP client's equivalent). Without it, stale responses will race and overwrite the active query's results.
 
 **Does native undo (Ctrl+Z / Cmd+Z) work?**
-Partially — and this is a platform limitation of DOM inputs, not something the library can override. Undo works per keystroke for plain typing, but whenever the value is rewritten programmatically (selecting a suggestion, `insertText()`, or an external `value` change), the browser invalidates the textarea's undo stack, so Ctrl+Z right after inserting a mention is a no-op. What the library does guarantee — enforced by the browser suite in [`packages/core/tests/browser/MentionsInputUndo.browser.test.tsx`](packages/core/tests/browser/MentionsInputUndo.browser.test.tsx) — is that undo/redo can never desynchronize the markup value from the visible text or leave a partially-deleted mention. If your app needs full undo/redo across mention insertions, keep a history of markup values in your own state and restore them via the `value` prop.
+Partially — and this is a platform limitation of DOM inputs, not something the library can override. Undo works per keystroke for plain typing, but whenever the value is rewritten programmatically (selecting a suggestion, `insertText()`, or an external `value` change), the browser invalidates the textarea's undo stack, so Ctrl+Z right after inserting a mention is a no-op. What the library does guarantee — enforced by the browser suite in [`packages/core/tests/browser/MentionsInputUndo.browser.test.tsx`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/tests/browser/MentionsInputUndo.browser.test.tsx) — is that undo/redo can never desynchronize the markup value from the visible text or leave a partially-deleted mention. If your app needs full undo/redo across mention insertions, keep a history of markup values in your own state and restore them via the `value` prop.
 
 **What happens to mentions on copy & paste?**
 Copying or cutting a selection writes three clipboard flavors: `text/plain` (the visible text), `text/react-mentions` (the raw markup), and `text/html` (mentions as `<strong data-mention-id>` elements, with the raw markup carried on a wrapper attribute). Pasting into another `MentionsInput` restores full mention structure — via the custom type when available, or the HTML payload when an app strips custom clipboard types. Pasting into other applications gets the plain text or styled HTML. This also works inside a shadow root.
@@ -903,15 +904,15 @@ Slots you pass no class for no longer render an empty `class` attribute. The `in
 
 The default classes now take their colors from [theme variables](#theme-variables), and the color classes are renamed for it: `bg-card` is `bg-rm-card`, `border-border` is `border-rm-border`, and so on. `react-mentions-ts/styles/tailwind.css` defines those colors, so import it if you pointed Tailwind at the package with an `@source` of your own. With a theme that has `card`, `border`, `popover`, `primary`, `muted`, `muted-foreground`, `foreground` and `destructive`, the input looks as it did, with one exception: the suggestions now set their text color, to your theme's `popover-foreground` or else its `foreground`, where they inherited the page's. It shows in content of yours that sets no color, such as a status element. Where the theme lacks a color, the input now gets a neutral one in place of none.
 
-If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](packages/core/README.md), which adds no classes and has an optional [base stylesheet](packages/core/README.md#the-base-stylesheet) for a plain look.
+If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md), which adds no classes and has an optional [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet) for a plain look.
 
 ## Contributing
 
-Pull requests, bug reports, and feature suggestions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup (Node 22+, Corepack, `pnpm install`), test instructions, and the PR checklist. All contributors are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Pull requests, bug reports, and feature suggestions are welcome. See [CONTRIBUTING.md](https://github.com/hbmartin/react-mentions-ts/blob/master/CONTRIBUTING.md) for development setup (Node 22+, Corepack, `pnpm install`), test instructions, and the PR checklist. All contributors are expected to follow the [Code of Conduct](https://github.com/hbmartin/react-mentions-ts/blob/master/CODE_OF_CONDUCT.md).
 
 ## License
 
-[BSD-3-Clause](LICENSE)
+[BSD-3-Clause](https://github.com/hbmartin/react-mentions-ts/blob/master/LICENSE)
 
 ## Acknowledgments
 
