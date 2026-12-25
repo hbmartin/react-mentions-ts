@@ -45,6 +45,17 @@ Props, serializers, async data, `MentionsText` and the rest of the API are the s
 
 The input works with no stylesheet at all. The styles that keep mentions aligned with the text, and the screen-reader-only text, are inline styles that the components set themselves. Everything else is yours: the box model, fonts, colours, borders and spacing.
 
+One feature depends on your CSS: [cursor pages](https://github.com/hbmartin/react-mentions-ts#async-data-loading). The next page is requested when the suggestions list scrolls near its end, so a list that shows paged data needs a height limit and its own scrolling:
+
+```css
+[data-slot='suggestions-list'] {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+```
+
+Without them the list grows to fit the first page, never scrolls, and no further page is requested.
+
 ### Slots
 
 Each part of the input is a slot. A slot carries a `data-slot` attribute, and takes a class from `className` (the root, and each `Mention`) or from the matching key of `classNames`. A slot you pass no class for renders no `class` attribute.
