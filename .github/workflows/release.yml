@@ -119,16 +119,22 @@ jobs:
         env:
           DIST_TAG: ${{ steps.version.outputs.dist-tag }}
         run: |
-          # The core goes first: react-mentions-ts depends on this exact version of it. A package
-          # whose version is already on npm is skipped, so a run that failed after publishing the
-          # core can be run again.
+          # The core goes first: react-mentions-ts depends on this exact version of it. A run that
+          # failed after publishing the core can be run again: a version npm already has is
+          # skipped, but only if its tarball has the hash of the one this run built. Any other
+          # tarball under that name and version stops the release.
           VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
           for package in packages/core packages/react-mentions-ts; do
             NAME=$(node -p "require('./$package/package.json').name")
+            BUILT=$(cd "$package" && npm pack --dry-run --json | node -p "Object.values(JSON.parse(require('fs').readFileSync(0, 'utf8')))[0].integrity")
             # Prints nothing, and may fail, for a version or a package that npm does not have.
-            PUBLISHED=$(npm view "$NAME@$VERSION" version 2>/dev/null || true)
-            if [[ "$PUBLISHED" == "$VERSION" ]]; then
-              echo "$NAME@$VERSION is already on npm; skipping it."
+            PUBLISHED=$(npm view "$NAME@$VERSION" dist.integrity 2>/dev/null || true)
+            if [[ -n "$PUBLISHED" ]]; then
+              if [[ "$PUBLISHED" != "$BUILT" ]]; then
+                echo "::error::$NAME@$VERSION is already on npm, and its tarball is not the one this run built. Nothing more was published."
+                exit 1
+              fi
+              echo "$NAME@$VERSION is already on npm with the tarball this run built; skipping it."
               continue
             fi
             (cd "$package" && npm publish --tag "$DIST_TAG" --access public --provenance)
