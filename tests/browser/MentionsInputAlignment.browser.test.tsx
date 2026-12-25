@@ -923,6 +923,11 @@ describe('highlighter scroll synchronization', () => {
       queuedFrames.delete(id)
     }
 
+    // Chrome restores the scroll itself without a scroll event, but a script's own writes to
+    // scrollTop fire one on the next frame. Its handler would place the suggestions too and hide
+    // a missing commit-time flush, so keep that event from the component for the rest of the test.
+    input.addEventListener('scroll', (event) => event.stopImmediatePropagation(), { capture: true })
+
     try {
       // Simulate Chrome dipping textarea scroll during the input event and restoring it immediately
       // afterwards with no scroll event.
