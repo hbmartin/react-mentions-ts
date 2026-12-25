@@ -53,7 +53,7 @@ For a plain look to start from, import the optional base stylesheet:
 import 'react-mentions-ts-core/styles/base.css'
 ```
 
-It draws a bordered control, an opaque list of suggestions that scrolls, a focused row that stands out, tinted mentions, the status line and the loading dots. It sets no font family: the input and the suggestions inherit yours.
+It draws a bordered control, an opaque list of suggestions that scrolls and is at least 16rem wide, a focused row that stands out, tinted mentions, the status line and the loading dots. It sets no font family: the input and the suggestions inherit yours.
 
 Every selector in it is wrapped in `:where()`, so it has no specificity: a single class or rule of yours wins over it, whichever of the two is loaded first. If your own CSS is in cascade layers, import the stylesheet into your first layer, because CSS outside layers wins over CSS inside them:
 
