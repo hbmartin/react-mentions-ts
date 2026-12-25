@@ -3,13 +3,30 @@
   "rules": {
     "files": "off"
   },
+  "ignore": ["packages/*/dist/**"],
+  "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
       "vite": false,
-      "entry": ["demo/src/main.tsx", "demo/src/bombadil/main.tsx", "scripts/*.{mjs,ts}", "bombadil/*.ts"]
+      "entry": [
+        "demo/src/main.tsx",
+        "demo/src/bombadil/main.tsx",
+        "scripts/*.{mjs,ts}",
+        "bombadil/*.ts"
+      ]
     },
     "packages/core": {
-      "ignoreDependencies": ["react-mentions-ts"]
+      "entry": [
+        "src/**/*.spec.{ts,tsx}",
+        "tests/**/*.spec.{ts,tsx}",
+        "tests/browser/**/*.test.{ts,tsx}"
+      ]
+    },
+    "packages/react-mentions-ts": {
+      "entry": [
+        "src/**/*.spec.{ts,tsx}",
+        "tests/browser/**/*.test.{ts,tsx}"
+      ]
     }
   }
 }

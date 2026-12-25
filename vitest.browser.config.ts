@@ -2,8 +2,8 @@ import { playwright } from '@vitest/browser-playwright'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import type { BrowserCommand } from 'vitest/node'
-import { PROPERTY_ENV_NAMES } from './packages/core/tests/property/env'
-import { workspaceResolve } from './scripts/workspaceResolve'
+import { PROPERTY_ENV_NAMES } from './packages/core/tests/property/env.ts'
+import { workspaceResolve } from './scripts/workspaceResolve.ts'
 
 // Browser tests cannot read process.env: forward the property-testing settings
 // (run budgets, replay seeds, known-bug switches) so they reach import.meta.env.

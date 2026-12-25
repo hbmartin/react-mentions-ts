@@ -36,7 +36,8 @@
   ],
   "scripts": {
     "build": "rimraf dist && tsdown --config ../../tsdown.config.ts && node ../../scripts/remove-dist-source-maps.mjs",
-    "prepack": "node ../../scripts/copy-package-docs.mjs LICENSE CHANGELOG.md"
+    "prepack": "node ../../scripts/copy-package-docs.mjs LICENSE CHANGELOG.md",
+    "postpack": "node ../../scripts/copy-package-docs.mjs --clean LICENSE CHANGELOG.md"
   },
   "repository": {
     "type": "git",

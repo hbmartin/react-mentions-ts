@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import type { ReactElement, Ref } from 'react'
 import { MentionsInput as CoreMentionsInput } from 'react-mentions-ts-core'
 import type {
@@ -31,14 +32,25 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   className,
   classNames,
   ...props
-}: MentionsInputComponentProps<Extra>): ReactElement | null => (
-  <ClassMergerContext value={mergeClassNames}>
-    <CoreMentionsInput<Extra>
-      {...props}
-      className={mergeSlotClassNames(mergeClassNames, rootClassName, className)}
-      classNames={buildClassNames(mergeClassNames, classNames)}
-    />
-  </ClassMergerContext>
-)
+}: MentionsInputComponentProps<Extra>): ReactElement | null => {
+  const mergedRootClassName = useMemo(
+    () => mergeSlotClassNames(mergeClassNames, rootClassName, className),
+    [mergeClassNames, className]
+  )
+  const mergedClassNames = useMemo(
+    () => buildClassNames(mergeClassNames, classNames),
+    [mergeClassNames, classNames]
+  )
+
+  return (
+    <ClassMergerContext value={mergeClassNames}>
+      <CoreMentionsInput<Extra>
+        {...props}
+        className={mergedRootClassName}
+        classNames={mergedClassNames}
+      />
+    </ClassMergerContext>
+  )
+}
 
 export default MentionsInput

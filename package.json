@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "scripts": {
-    "clean": "rimraf packages/*/dist",
+    "clean": "rimraf packages/*/dist packages/*/.npm-cache",
     "build": "pnpm --recursive build",
     "build:demo": "vite build --config demo/vite.config.ts",
     "dupes": "jscpd",
@@ -16,12 +16,12 @@
     "lint": "oxlint packages/*/src",
     "lint:rule-counts": "node ./scripts/oxlint-rule-counts.mjs",
     "lint:all-rules": "node ./scripts/write-oxlint-all-rules.mjs",
-    "publint": "for p in packages/*; do (cd $p && npx publint --pack npm) || exit 1; done",
+    "publint": "for p in packages/*; do (cd $p && npx --no-install publint --pack npm) || exit 1; done",
     "size": "size-limit",
     "size:check": "pnpm build && pnpm size",
-    "tree-shake:report": "pnpm build && for p in packages/*; do (cd $p && npx publint --pack npm) || exit 1; done && node ./scripts/tree-shake-report.mjs",
-    "types:lint": "for p in packages/*; do (cd $p && npm_config_cache=.npm-cache attw --pack . --profile node16) || exit 1; done",
-    "ci:verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm size && for p in packages/*; do (cd $p && npx publint --pack npm) || exit 1; done && pnpm types:lint && pnpm verify:packed",
+    "tree-shake:report": "pnpm build && for p in packages/*; do (cd $p && npx --no-install publint --pack npm) || exit 1; done && node ./scripts/tree-shake-report.mjs",
+    "types:lint": "for p in packages/*; do (cd $p && npm_config_cache=\"${TMPDIR:-/tmp}/react-mentions-ts-attw-cache\" attw --pack . --profile node16) || exit 1; done",
+    "ci:verify": "pnpm lint && pnpm typecheck && pnpm build && pnpm size && for p in packages/*; do (cd $p && npx --no-install publint --pack npm) || exit 1; done && pnpm types:lint && pnpm verify:packed",
     "verify:packed": "node ./scripts/verify-packed-exports.mjs",
     "dev": "node ./scripts/dev-with-wdyr.mjs",
     "demo": "vite --config demo/vite.config.ts",
@@ -40,7 +40,7 @@
     "test:coverage": "BROWSERSLIST_IGNORE_OLD_DATA=true vitest run --coverage",
     "knip": "knip --strict",
     "knip:deps": "knip --dependencies",
-    "fta": "fta packages/core/src"
+    "fta": "fta packages/core/src && fta packages/react-mentions-ts/src"
   },
   "repository": {
     "type": "git",
@@ -104,7 +104,6 @@
     "jscodeshift": "^17.3.0",
     "jscpd": "^4.0.9",
     "jsdom": "^29.1.1",
-    "jsonc-eslint-parser": "^3.1.0",
     "knip": "^6.24.0",
     "oxfmt": "^0.78.0",
     "oxlint": "^1.72.0",

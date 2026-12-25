@@ -4,7 +4,10 @@ import type { SlotClassName } from '../types'
 export const resolveSlotClassName = <State>(
   className: SlotClassName<State> | undefined,
   state: State
-): string | undefined => (typeof className === 'function' ? className(state) : className)
+): string | undefined => {
+  const resolved = typeof className === 'function' ? className(state) : className
+  return resolved !== undefined && resolved.length > 0 ? resolved : undefined
+}
 
 /**
  * Joins the classes given, in order. Returns `undefined` when there are none, so the

@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'node:path'
-import { workspaceResolve } from '../scripts/workspaceResolve'
+import { workspaceResolve } from '../scripts/workspaceResolve.ts'
 
 const WDYR_FLAG = String(process.env.VITE_WDYR ?? '').toLowerCase()
 const enableWhyDidYouRender = WDYR_FLAG === 'true' || WDYR_FLAG === '1'

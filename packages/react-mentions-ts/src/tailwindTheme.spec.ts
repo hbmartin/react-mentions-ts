@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { compile } from 'tailwindcss'
 import { joinClassNames } from './classMerger'
@@ -10,10 +11,12 @@ import {
   rootClassName,
 } from './defaultClassNames'
 
+const require = createRequire(import.meta.url)
 const helperPath = path.resolve('packages/react-mentions-ts/styles/tailwind.css')
 const helperCss = readFileSync(helperPath, 'utf8')
 const baseCss = readFileSync(path.resolve('packages/core/styles/base.css'), 'utf8')
-const tailwindPath = path.resolve('node_modules/tailwindcss/index.css')
+const tailwindPath = require.resolve('tailwindcss/index.css')
+// eslint-disable-next-line security/detect-non-literal-fs-filename -- resolved from the static package specifier above.
 const tailwindCss = readFileSync(tailwindPath, 'utf8')
 
 // Every state of the slots whose default classes depend on it.
@@ -38,8 +41,16 @@ const resolved = [
 const defaultClasses = [...new Set(resolved.flatMap((className) => className?.split(/\s+/) ?? []))]
 
 /** The CSS a Tailwind 4 app gets for `classes` when it imports the helper and adds `appCss`. */
-const build = async (appCss: string, classes: readonly string[]): Promise<string> => {
-  const compiler = await compile(`@import 'tailwindcss';\n@import 'helper';\n${appCss}`, {
+const build = async (
+  appCss: string,
+  classes: readonly string[],
+  order: 'helper-first' | 'app-first' = 'helper-first'
+): Promise<string> => {
+  const entry =
+    order === 'helper-first'
+      ? `@import 'tailwindcss';\n@import 'helper';\n${appCss}`
+      : `@import 'tailwindcss';\n${appCss}\n@import 'helper';`
+  const compiler = await compile(entry, {
     base: path.resolve('.'),
     // The two stylesheets such an app imports, and no other file.
     loadStylesheet: (id) =>
@@ -68,6 +79,26 @@ const declarationOf = (css: string, className: string): string => {
     : onOneLine(css.slice(start + opening.length, css.indexOf(';', start)))
 }
 
+/** The entire normalized rule block starting at `selector`, including nested `@supports`. */
+const ruleBlockOf = (css: string, selector: string): string => {
+  const start = css.indexOf(selector)
+  if (start === -1) {
+    return `no rule for ${selector}`
+  }
+  const open = css.indexOf('{', start)
+  let depth = 1
+  let end = open
+  while (depth > 0 && end < css.length) {
+    end += 1
+    if (css[end] === '{') {
+      depth += 1
+    } else if (css[end] === '}') {
+      depth -= 1
+    }
+  }
+  return onOneLine(css.slice(open + 1, end))
+}
+
 /** The last fallback of a theme colour: what it is when nothing else is set. */
 const neutralOf = (value: string): string => {
   const fallback = /^(?:var|--theme)\(--[a-z-]+, (.+)\)$/.exec(onOneLine(value))
@@ -81,16 +112,22 @@ const themeVariableFallbacks = (css: string): Array<[name: string, fallback: str
     .slice(1)
     .map((rest) => {
       const comma = rest.indexOf(',')
+      if (comma === -1) {
+        throw new Error(`Missing fallback in var(--rm-${rest.slice(0, 32)}`)
+      }
       // The fallback ends at the bracket that closes this var().
       let depth = 1
       let end = comma
-      while (depth > 0) {
+      while (depth > 0 && end < rest.length) {
         end += 1
         if (rest[end] === '(') {
           depth += 1
         } else if (rest[end] === ')') {
           depth -= 1
         }
+      }
+      if (depth !== 0) {
+        throw new Error(`Unclosed var(--rm-${rest.slice(0, 32)}`)
       }
       return [`--rm-${rest.slice(0, comma)}`, rest.slice(comma + 1, end).trim()]
     })
@@ -136,6 +173,33 @@ describe('the colour of a default class', () => {
       'border-color: var(--rm-border, rgb(127 127 127 / 0.4))'
     )
     expect(declarationOf(css, 'text-rm-primary')).toBe('color: var(--rm-primary, LinkText)')
+    expect(ruleBlockOf(css, selectorOf('text-rm-muted-foreground'))).toContain(
+      'color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent))'
+    )
+    expect(
+      ruleBlockOf(css, `${selectorOf('placeholder:text-rm-muted-foreground')}::placeholder`)
+    ).toContain(
+      'color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent))'
+    )
+    expect(ruleBlockOf(css, selectorOf('text-rm-destructive'))).toContain(
+      'color: var(--rm-destructive, color-mix(in srgb, red 65%, currentColor))'
+    )
+  })
+
+  it('preserves opacity modifiers with live theme and neutral fallbacks', async () => {
+    const css = await build('@theme { --color-primary: #6366f1; }', defaultClasses)
+
+    expect(ruleBlockOf(css, selectorOf('bg-rm-primary/20'))).toContain(
+      'background-color: color-mix(in oklab, var(--rm-primary, var(--color-primary, LinkText)) 20%, transparent)'
+    )
+    expect(
+      ruleBlockOf(css, `${selectorOf('data-[focused=true]:bg-rm-primary/10')}[data-focused="true"]`)
+    ).toContain(
+      'background-color: color-mix(in oklab, var(--rm-primary, var(--color-primary, LinkText)) 10%, transparent)'
+    )
+    expect(ruleBlockOf(css, selectorOf('supports-[backdrop-filter]:bg-rm-popover/95'))).toContain(
+      'background-color: color-mix(in oklab, var(--rm-popover, Canvas) 95%, transparent)'
+    )
   })
 
   it('is the theme colour of that name, read where it is used, in an app that has one', async () => {
@@ -154,6 +218,21 @@ describe('the colour of a default class', () => {
     expect(css).toContain('--color-card: #fafafa;')
     // A colour the theme leaves out stays neutral.
     expect(declarationOf(css, 'bg-rm-popover')).toBe('background-color: var(--rm-popover, Canvas)')
+  })
+
+  it('follows the app theme whether @theme comes before or after the helper import', async () => {
+    const css = await build(
+      '@theme { --color-card: #fafafa; --color-primary: #6366f1; }',
+      defaultClasses,
+      'app-first'
+    )
+
+    expect(declarationOf(css, 'bg-rm-card')).toBe(
+      'background-color: var(--rm-card, var(--color-card, Field))'
+    )
+    expect(declarationOf(css, 'text-rm-primary')).toBe(
+      'color: var(--rm-primary, var(--color-primary, LinkText))'
+    )
   })
 
   it('follows a theme that points its colours at variables of its own', async () => {

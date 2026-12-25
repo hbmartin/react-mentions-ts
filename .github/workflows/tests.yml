@@ -31,7 +31,7 @@ jobs:
       - name: Check each package's exports
         run: |
           for package in packages/core packages/react-mentions-ts; do
-            (cd "$package" && npx publint --pack npm)
+            (cd "$package" && npx --no-install publint --pack npm)
           done
       - name: Check each package's types
         run: pnpm types:lint

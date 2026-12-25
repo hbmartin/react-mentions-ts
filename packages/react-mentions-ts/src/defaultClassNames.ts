@@ -41,10 +41,10 @@ const staticClassNames: Record<StaticSlot, string | undefined> = {
   highlighter: undefined,
   highlighterSubstring: undefined,
   highlighterCaret: undefined,
-  inlineSuggestion: '[color:inherit] opacity-80',
+  inlineSuggestion: 'text-rm-foreground opacity-80',
   inlineSuggestionText: 'items-baseline text-rm-muted-foreground',
   inlineSuggestionPrefix: undefined,
-  inlineSuggestionSuffix: 'text-rm-muted-foreground',
+  inlineSuggestionSuffix: undefined,
   suggestions:
     'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
   suggestionsList:
@@ -72,6 +72,9 @@ export const mergeSlotClassNames = (
   merge: ClassMerger,
   ...classNames: Array<string | undefined>
 ): string | undefined => {
+  if (!classNames.some(Boolean)) {
+    return undefined
+  }
   const merged = merge(...classNames)
   return merged.length > 0 ? merged : undefined
 }

@@ -58,12 +58,17 @@ const parseRules = (text: string, atRules: readonly string[] = []): Rule[] => {
 /** Each `var(--rm-…, default)` in a value, as the variable's name and its default. */
 const themeVariableUses = (value: string): Array<readonly [name: string, fallback: string]> => {
   const uses: Array<readonly [string, string]> = []
-  for (const match of value.matchAll(/var\((--rm-[a-z-]+),\s*/g)) {
+  for (const match of value.matchAll(/var\((--rm-[a-z-]+)\s*([,)])/g)) {
+    expect(match[2], `${value} must provide a fallback for ${match[1]}`).toBe(',')
     const start = match.index + match[0].length
-    uses.push([match[1], value.slice(start, closingIndex(value, start, '(', ')') - 1)])
+    uses.push([match[1], value.slice(start, closingIndex(value, start, '(', ')') - 1).trim()])
   }
   return uses
 }
+
+const isColourProperty = (property: string): boolean =>
+  property.includes('color') ||
+  /^(?:background|border(?:-(?:top|right|bottom|left))?|outline|fill|stroke)$/.test(property)
 
 const rules = parseRules(css.replaceAll(/\/\*[\s\S]*?\*\//g, ''))
 const declarations = rules.flatMap((rule) => rule.declarations)
@@ -114,16 +119,15 @@ describe('the base stylesheet', () => {
   })
 
   it('takes every colour from a theme variable', () => {
-    const colourProperties = new Set(['color', 'background-color', 'border', 'border-bottom'])
-    const noColour = new Set(['0', 'inherit', 'transparent', 'currentColor'])
-    const withoutColorMix = '@supports not (color: color-mix(in srgb, red, blue))'
+    const noColour = new Set(['0', 'none', 'inherit', 'transparent', 'currentColor'])
+    const withoutColorMix = '@supports not (color: color-mix(in oklab, red, blue))'
 
     const fixed = rules
       // The greys for a browser that cannot mix colours stand in for a tint of a variable.
       .filter(({ atRules }) => !atRules.includes(withoutColorMix))
       .flatMap(({ selector, declarations: own }) =>
         own
-          .filter(([property]) => colourProperties.has(property))
+          .filter(([property]) => isColourProperty(property))
           .filter(([, value]) => !noColour.has(value) && !value.includes('var(--rm-'))
           .map(([property, value]) => `${selector} { ${property}: ${value} }`)
       )

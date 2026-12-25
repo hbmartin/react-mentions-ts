@@ -46,10 +46,13 @@ const install = (directory) => {
   return { filename, manifest: JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) }
 }
 
-const inDist = (name, text) =>
-  ['index.js', 'index.cjs'].every((file) =>
-    readFileSync(join(scratch, 'node_modules', name, 'dist', file), 'utf8').includes(text)
+const distFiles = (name) =>
+  ['index.js', 'index.cjs'].map((file) =>
+    readFileSync(join(scratch, 'node_modules', name, 'dist', file), 'utf8')
   )
+
+const inAllDist = (name, text) => distFiles(name).every((content) => content.includes(text))
+const inAnyDist = (name, text) => distFiles(name).some((content) => content.includes(text))
 
 try {
   const core = install('packages/core')
@@ -78,10 +81,10 @@ try {
     }
   }
 
-  if (!inDist(STYLED, DEFAULT_CLASS)) {
+  if (!inAllDist(STYLED, DEFAULT_CLASS)) {
     throw new Error(`${STYLED}/dist is missing the default classes, which Tailwind reads from it`)
   }
-  if (inDist(CORE, DEFAULT_CLASS)) {
+  if (inAnyDist(CORE, DEFAULT_CLASS)) {
     throw new Error(`${CORE}/dist contains a default class; the core must add no classes`)
   }
 
@@ -123,6 +126,59 @@ for (const name of ${JSON.stringify([CORE, STYLED])}) {
     const missing = expected.filter((key) => exports[key] === undefined)
     if (missing.length > 0) {
       throw new Error(\`\${format}('\${name}') is missing \${missing.join(', ')}\`)
+    }
+
+    // MentionsText renders data-slot="mentions-text" in both packages and whitespace-pre-wrap only in styled.
+    const textHtml = renderToStaticMarkup(
+      createElement(exports.MentionsText, { value: 'Hi @[Ada](ada)!' })
+    )
+    if (!textHtml.includes('data-slot="mentions-text"') || !textHtml.includes('Ada')) {
+      throw new Error(\`\${format}('\${name}') MentionsText rendered unexpected markup: \${textHtml}\`)
+    }
+    const hasWhitespaceDefault = textHtml.includes('whitespace-pre-wrap')
+    if (hasWhitespaceDefault !== (name === ${JSON.stringify(STYLED)})) {
+      throw new Error(
+        \`\${format}('\${name}') MentionsText \${hasWhitespaceDefault ? 'renders' : 'does not render'} whitespace-pre-wrap\`
+      )
+    }
+
+    if (name === ${JSON.stringify(STYLED)}) {
+      const replace = (_defaultClass, appClass) => appClass ?? ''
+      const mergedInputHtml = renderToStaticMarkup(
+        createElement(
+          exports.MentionsInput,
+          {
+            value: '@[Ada](ada)',
+            onMentionsChange: () => {},
+            mergeClassNames: replace,
+            classNames: { control: 'custom-control' },
+          },
+          createElement(exports.Mention, { trigger: '@', data: [], className: 'custom-mention' })
+        )
+      )
+      if (
+        !mergedInputHtml.includes('custom-control') ||
+        mergedInputHtml.includes(${JSON.stringify(DEFAULT_CLASS)}) ||
+        !mergedInputHtml.includes('custom-mention') ||
+        mergedInputHtml.includes('bg-rm-primary/20')
+      ) {
+        throw new Error(
+          \`\${format}('\${name}') mergeClassNames did not override defaults on MentionsInput/Mention: \${mergedInputHtml}\`
+        )
+      }
+
+      const mergedTextHtml = renderToStaticMarkup(
+        createElement(exports.MentionsText, {
+          value: 'Hi @[Ada](ada)!',
+          mergeClassNames: replace,
+          className: 'whitespace-nowrap',
+        })
+      )
+      if (!mergedTextHtml.includes('whitespace-nowrap') || mergedTextHtml.includes('whitespace-pre-wrap')) {
+        throw new Error(
+          \`\${format}('\${name}') mergeClassNames did not override MentionsText default: \${mergedTextHtml}\`
+        )
+      }
     }
   }
 

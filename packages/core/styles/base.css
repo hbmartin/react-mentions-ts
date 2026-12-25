@@ -29,13 +29,14 @@
 }
 
 /* No overflow is set: a draft longer than the textarea scrolls as any textarea does. */
-:where([data-slot='root'][data-multi-line='true'] [data-slot='input']) {
+:where([data-slot='input'][data-multi-line='true']) {
   height: 100%;
   resize: none;
 }
 
 :where([data-slot='input'])::placeholder {
   color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
+  opacity: 1;
 }
 
 :where([data-slot='mention']) {
@@ -44,11 +45,11 @@
 }
 
 :where([data-slot='inline-suggestion']) {
-  color: inherit;
+  color: var(--rm-foreground, FieldText);
   opacity: 0.8;
 }
 
-:where([data-slot='inline-suggestion-text'], [data-slot='inline-suggestion-suffix']) {
+:where([data-slot='inline-suggestion-text']) {
   color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
 }
 
@@ -130,6 +131,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  margin: 0;
   padding: 0;
   border: 0;
   background-color: transparent;
@@ -155,7 +157,7 @@
  * it: muted and error text take the colour of the text around them, and these two tints
  * become grey so that a mention and the focused suggestion still stand out.
  */
-@supports not (color: color-mix(in srgb, red, blue)) {
+@supports not (color: color-mix(in oklab, red, blue)) {
   :where([data-slot='mention']) {
     background-color: rgb(127 127 127 / 0.3);
   }

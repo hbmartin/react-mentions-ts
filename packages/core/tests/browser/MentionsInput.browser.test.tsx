@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import { flushSync } from 'react-dom'
 import { page, userEvent } from 'vitest/browser'
-import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
-import type { MentionsInputChangeEvent, MentionsInputHandle } from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from '../../src'
+import type { MentionsInputChangeEvent, MentionsInputHandle } from '../../src'
+import baseCss from '../../styles/base.css?inline'
 import { renderBrowser } from './render'
 
 const personSerializer = createMarkupSerializer('@[__display__](__id__)')
@@ -12,15 +13,8 @@ const users = [
   { id: 'second', display: 'Second entry' },
 ]
 
-const browserLayoutStyles = `
-.relative { position: relative; }
-.block { display: block; }
-.w-full { width: 100%; }
-.box-border { box-sizing: border-box; }
-`
-
 const inlineTypographyStyles = `
-${browserLayoutStyles}
+${baseCss}
 .inline-control {
   border: 1px solid transparent;
   display: inline-block;
@@ -235,7 +229,7 @@ describe('MentionsInput browser caret and IME behavior', () => {
     await renderBrowser(
       <React.StrictMode>
         <main>
-          <style>{browserLayoutStyles}</style>
+          <style>{baseCss}</style>
           <div style={{ height: 1200 }} aria-hidden="true" />
           <ControlledMentionsFixture />
           <div style={{ height: 2400 }} aria-hidden="true" />

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { page, userEvent } from 'vitest/browser'
-import { Mention, MentionsInput } from '../../src'
+import { Mention, MentionsInput, MentionsText } from '../../src'
 import type {
   MentionComponentProps,
   MentionSearchContext,
   MentionsInputClassNames,
+  MentionsInputProps,
 } from '../../src'
 import baseCss from '../../styles/base.css?inline'
 import { renderBrowser } from './render'
@@ -39,10 +40,22 @@ interface FixtureProps {
   readonly data?: MentionComponentProps['data']
   readonly classNames?: MentionsInputClassNames
   readonly style?: CSSProperties
+  readonly suggestionsDisplay?: MentionsInputProps['suggestionsDisplay']
+  readonly renderEmpty?: () => ReactNode
+  readonly renderError?: () => ReactNode
+  readonly placeholder?: string
 }
 
 // The core alone: no class reaches any slot unless a test passes one.
-const Fixture = ({ data = users, classNames, style }: FixtureProps) => {
+const Fixture = ({
+  data = users,
+  classNames,
+  style,
+  suggestionsDisplay,
+  renderEmpty,
+  renderError,
+  placeholder,
+}: FixtureProps) => {
   const [value, setValue] = useState('')
 
   return (
@@ -52,8 +65,10 @@ const Fixture = ({ data = users, classNames, style }: FixtureProps) => {
         onMentionsChange={(change) => setValue(change.value)}
         aria-label="Composer"
         classNames={classNames}
+        suggestionsDisplay={suggestionsDisplay}
+        placeholder={placeholder}
       >
-        <Mention trigger="@" data={data} />
+        <Mention trigger="@" data={data} renderEmpty={renderEmpty} renderError={renderError} />
       </MentionsInput>
     </div>
   )
@@ -77,12 +92,14 @@ const openSuggestions = async (): Promise<void> => {
 describe('the base stylesheet, with no other CSS on the page', () => {
   it('draws the control, an opaque popover, a focused row that stands out and a tinted mention', async () => {
     addStylesheet(baseCss)
-    await renderBrowser(<Fixture />)
+    await renderBrowser(<Fixture placeholder="Mention someone" />)
     await openSuggestions()
 
     expect(getComputedStyle(slot('control')).borderTopWidth).toBe('1px')
     // The control draws the border; the textarea keeps none of its own.
     expect(getComputedStyle(slot('input')).borderTopWidth).toBe('0px')
+    // Resets Firefox's UA placeholder opacity so placeholder contrast is consistent across browsers.
+    expect(getComputedStyle(slot('input'), '::placeholder').opacity).toBe('1')
 
     // An opaque colour computes to rgb(), one with any transparency to rgba() or color().
     expect(getComputedStyle(slot('suggestions')).backgroundColor).toMatch(/^rgb\(/)
@@ -198,5 +215,63 @@ describe('the base stylesheet, with no other CSS on the page', () => {
       '',
       expect.objectContaining({ reason: 'page', cursor: 'page-2' })
     )
+  })
+
+  it('colours inline suggestions from --rm-foreground without compounding muted alpha', async () => {
+    addStylesheet(baseCss)
+    await renderBrowser(
+      <Fixture
+        suggestionsDisplay="inline"
+        style={
+          {
+            color: 'rgb(0, 0, 0)',
+            '--rm-card': 'rgb(16, 16, 20)',
+            '--rm-foreground': 'rgb(255, 255, 255)',
+          } as CSSProperties
+        }
+      />
+    )
+    await userEvent.type(page.getByRole('combobox', { name: 'Composer' }), '@Wal')
+    await expect
+      .poll(() => document.querySelector('[data-slot="inline-suggestion-suffix"]'))
+      .not.toBeNull()
+
+    expect(getComputedStyle(slot('inline-suggestion')).color).toBe('rgb(255, 255, 255)')
+    const textColor = getComputedStyle(slot('inline-suggestion-text')).color
+    const suffixColor = getComputedStyle(slot('inline-suggestion-suffix')).color
+    // Suffix inherits the single 60% mix of --rm-foreground instead of mixing a second time.
+    expect(textColor).toMatch(/^(?:color\(srgb 1 1 1 \/ 0\.6\)|rgba\(255, 255, 255, 0\.6\))$/)
+    expect(suffixColor).toBe(textColor)
+  })
+
+  it('styles plain-text empty and error statuses, leaves custom elements alone, and preserves MentionsText line breaks', async () => {
+    addStylesheet(baseCss)
+    const { rerender } = await renderBrowser(<Fixture data={[]} renderEmpty={() => 'Nothing'} />)
+    await userEvent.type(page.getByRole('combobox', { name: 'Composer' }), '@')
+    await expect
+      .poll(() => document.querySelector('[data-slot="suggestions-status"]'))
+      .not.toBeNull()
+
+    const emptyStatus = slot('suggestions-status')
+    expect(emptyStatus.dataset.plainText).toBe('true')
+    const emptyColor = getComputedStyle(emptyStatus).color
+    expect(getComputedStyle(emptyStatus).paddingLeft).toBe('16px')
+
+    await rerender(<Fixture data={[]} renderEmpty={() => <div data-testid="custom">Custom</div>} />)
+    await expect.poll(() => slot('suggestions-status').dataset.plainText).toBeUndefined()
+    expect(getComputedStyle(slot('suggestions-status')).paddingLeft).toBe('0px')
+
+    const failingProvider = () => Promise.reject(new Error('network'))
+    await rerender(<Fixture data={failingProvider} renderError={() => 'Failed'} />)
+    await userEvent.type(page.getByRole('combobox', { name: 'Composer' }), 'a')
+    await expect
+      .poll(() =>
+        document.querySelector('[data-slot="suggestions-status"]')?.getAttribute('data-status-type')
+      )
+      .toBe('error')
+    expect(getComputedStyle(slot('suggestions-status')).color).not.toBe(emptyColor)
+
+    await rerender(<MentionsText value={'Line 1\n@[Walter White](walter)'} />)
+    expect(getComputedStyle(slot('mentions-text')).whiteSpace).toBe('pre-wrap')
   })
 })

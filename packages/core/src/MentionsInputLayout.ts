@@ -49,13 +49,6 @@ export interface PendingViewSync {
   recomputeHighlighter: boolean
 }
 
-export interface MentionsDomRefs {
-  container: HTMLDivElement | null
-  highlighter: HTMLDivElement | null
-  input: InputElement | null
-  suggestions: HTMLDivElement | null
-}
-
 export interface ViewSyncCommit {
   view: BoundFrame['view']
   autoResize: boolean | undefined

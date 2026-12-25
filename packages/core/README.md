@@ -137,13 +137,14 @@ The `MentionsInputClassNames` type describes every key. Two keys have no `data-s
 
 Slots expose their state as attributes, so CSS can follow it without any JavaScript:
 
-| Attribute                                                                     | On                    |
-| ----------------------------------------------------------------------------- | --------------------- |
-| `data-single-line="true"` or `data-multi-line="true"`                         | `root`, `highlighter` |
-| `data-focused="true"`, with `aria-selected`                                   | `suggestion-item`     |
-| `data-status-type="empty"` or `"error"`                                       | `suggestions-status`  |
-| `data-plain-text="true"`, when the status is text and not an element of yours | `suggestions-status`  |
-| `data-mention-selection="inside"`, `"boundary"`, `"partial"` or `"full"`      | `mention`             |
+| Attribute                                                                     | On                             |
+| ----------------------------------------------------------------------------- | ------------------------------ |
+| `data-single-line="true"` or `data-multi-line="true"`                         | `root`, `highlighter`, `input` |
+| `data-open="true"`                                                            | `suggestions`                  |
+| `data-focused="true"`, with `aria-selected`                                   | `suggestion-item`              |
+| `data-status-type="empty"` or `"error"`                                       | `suggestions-status`           |
+| `data-plain-text="true"`, when the status is text and not an element of yours | `suggestions-status`           |
+| `data-mention-selection="inside"`, `"boundary"`, `"partial"` or `"full"`      | `mention`                      |
 
 ```css
 [data-slot='suggestion-item'][data-focused='true'] {
@@ -175,7 +176,7 @@ A mention sits behind the input's own text. Its padding, font and text colour al
 
 ### `MentionsText`
 
-`MentionsText` renders a saved value as a `<span>` with only the `className` you pass. To keep the value's line breaks, give it a class that sets `white-space: pre-wrap`.
+`MentionsText` renders a saved value as a `<span>` with only the `className` you pass. To keep the value's line breaks, give it a class that sets `white-space: pre-wrap`, or import the [base stylesheet](#the-base-stylesheet), which sets it.
 
 ## License
 
