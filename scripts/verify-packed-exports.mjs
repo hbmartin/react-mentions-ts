@@ -35,6 +35,12 @@ const install = (directory) => {
     stdio: ['ignore', 'pipe', 'inherit'],
   }
   const packOutput = execFileSync('npm', packArgs, packOptions) // NOSONAR
+  // `npm publish` reads the README for the registry from this directory once `postpack` has run.
+  if (!existsSync(join(root, directory, 'README.md'))) {
+    throw new Error(
+      `${directory} has no README.md after packing, so npm publish would send the registry none`
+    )
+  }
   // npm 12 keys the report by package name; earlier versions print an array.
   const [{ filename, name }] = Object.values(JSON.parse(packOutput))
 
