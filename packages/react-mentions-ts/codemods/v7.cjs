@@ -1,7 +1,7 @@
 // pnpm exec jscodeshift -t path/to/v7.cjs --extensions=tsx,jsx src
 // Migrate static Mention definitions without changing persisted markup. A trigger or markup
 // held in a const of the same file is read from there, and each definition becomes a module
-// constant above the component that uses it.
+// constant below the imports.
 module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
   const root = j(file.source)
@@ -29,8 +29,10 @@ module.exports = function migrate(file, api, options = {}) {
   const edits = []
   const constants = new Map()
   const definitions = new Map()
-  const hoisted = new Map()
-  const blocks = new Map()
+  // The end of the imports, where the serializers go and most definitions with them.
+  const top = imports.at(-1).end
+  // The definitions to declare, by the place each goes.
+  const placed = new Map()
   const factory = local('createMarkupSerializer') || 'createMarkupSerializer'
   const read = (node) => file.source.slice(node.start, node.end)
   const attr = (node, name) => node.attributes.find((item) => item.name?.name === name)
@@ -90,34 +92,46 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return path.parent ? path.node : undefined
   }
-  // Where a constant can go so that it is set before this element's component runs: above
-  // the statement that holds the element, and above that statement's own comments.
-  const anchorOf = (path) => {
-    const statement = statementOf(path)
-    if (!statement) {
+  // Where a definition is declared so that it is set as early as its parts were read
+  // before, whenever the component first runs: with the serializers, or below the const of
+  // the module that holds its displayTransform. Undefined for a transform that is not a
+  // name the module sets once, such as one made inside the component.
+  const placeOf = (path, transform) => {
+    if (!transform) {
+      return top
+    }
+    const declared = transform.type === 'Identifier' ? binding(path, transform.name) : undefined
+    const statement = declared && statementOf(declared)
+    if (!statement || !path.scope.lookup(transform.name).isGlobal) {
       return undefined
     }
-    const comments = [...(statement.comments ?? []), ...(statement.leadingComments ?? [])]
-    const at = Math.min(statement.start, ...comments.map((comment) => comment.start))
-    // The serializers it reads are declared after the last import.
-    return at > imports.at(-1).end ? at : undefined
-  }
-  // Whether a displayTransform can be read from a constant placed at the anchor: a name
-  // that the module imports, declares as a function, or sets in an earlier const.
-  const movable = (path, node, anchor) => {
-    const declared = node.type === 'Identifier' ? binding(path, node.name) : undefined
-    const statement = declared && statementOf(declared)
-    if (!statement || !path.scope.lookup(node.name).isGlobal) {
-      return false
-    }
     const declaration = statement.declaration ?? statement
-    return (
-      statement.type === 'ImportDeclaration' ||
-      declaration.type === 'FunctionDeclaration' ||
-      (declaration.type === 'VariableDeclaration' &&
-        declaration.kind === 'const' &&
-        statement.end <= anchor)
-    )
+    if (statement.type === 'ImportDeclaration') {
+      return top
+    }
+    if (declaration.type === 'FunctionDeclaration') {
+      // A function that is assigned to later would be read here before that.
+      const assigned = root.find(j.AssignmentExpression, {
+        left: { type: 'Identifier', name: transform.name },
+      })
+      return assigned.length ? undefined : top
+    }
+    if (
+      declaration.type !== 'VariableDeclaration' ||
+      declaration.kind !== 'const' ||
+      declaration.declarations.length !== 1
+    ) {
+      return undefined
+    }
+    if (statement.end <= top) {
+      return top
+    }
+    // The end of its line, unless more code follows there.
+    const newline = file.source.indexOf('\n', statement.end)
+    const end = newline === -1 ? file.source.length : newline
+    return /^\s*(\/\/.*|\/\*.*\*\/)?\s*$/u.test(file.source.slice(statement.end, end))
+      ? end
+      : undefined
   }
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
@@ -251,23 +265,22 @@ module.exports = function migrate(file, api, options = {}) {
       }
       // A stable definition is a module constant. One whose parts exist only inside the
       // component stays where it is, with its serializer already a constant.
-      const anchor = base === undefined ? undefined : anchorOf(path)
+      const place = base === undefined ? undefined : placeOf(path, transform)
       let value = '{' + fields.join(', ') + '}'
-      if (anchor !== undefined && (!transform || movable(path, transform, anchor))) {
+      if (place !== undefined) {
         const text = '{ ' + fields.join(', ') + ' }'
         let name = definitions.get(text)
-        if (name === undefined || hoisted.get(name) > anchor) {
-          let suffix = hoisted.size + 1
+        if (name === undefined) {
+          let suffix = definitions.size + 1
           while (
             file.source.includes('mentionDefinition' + suffix) ||
-            hoisted.has('mentionDefinition' + suffix)
+            [...definitions.values()].includes('mentionDefinition' + suffix)
           ) {
             suffix++
           }
           name = 'mentionDefinition' + suffix
           definitions.set(text, name)
-          hoisted.set(name, anchor)
-          blocks.set(anchor, [...(blocks.get(anchor) ?? []), 'const ' + name + ' = ' + text])
+          placed.set(place, [...(placed.get(place) ?? []), 'const ' + name + ' = ' + text])
         }
         value = name
       } else if (transform) {
@@ -287,22 +300,30 @@ module.exports = function migrate(file, api, options = {}) {
   if (!edits.length) {
     return
   }
-  for (const [anchor, declarations] of blocks) {
-    const indent = '\n' + /[\t ]*$/u.exec(file.source.slice(0, anchor))[0]
-    edits.push([anchor, anchor, declarations.join(indent) + '\n' + indent])
+  // A statement that starts like these would carry on the declaration above it.
+  const statements = root.get().node.program.body
+  const closed = (at, text) => {
+    const next = statements.find((statement) => statement.start >= at)
+    return text + (next && /[([`+\-/<]/u.test(file.source[next.start]) ? ';' : '')
   }
-  if (constants.size) {
-    const declarations = Array.from(
-      constants,
-      ([template, name]) => 'const ' + name + ' = ' + factory + '(' + JSON.stringify(template) + ')'
-    )
-    if (!local('createMarkupSerializer') && !options.factoryInScope) {
+  for (const [at, declarations] of placed) {
+    if (at !== top) {
+      const line = file.source.slice(file.source.lastIndexOf('\n', at - 1) + 1)
+      const indent = '\n' + /^[\t ]*/u.exec(line)[0]
+      edits.push([at, at, closed(at, indent + declarations.join(indent))])
+    }
+  }
+  const declarations = Array.from(
+    constants,
+    ([template, name]) => 'const ' + name + ' = ' + factory + '(' + JSON.stringify(template) + ')'
+  ).concat(placed.get(top) ?? [])
+  if (declarations.length) {
+    if (constants.size && !local('createMarkupSerializer') && !options.factoryInScope) {
       declarations.unshift(
         'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
       )
     }
-    const at = imports.at(-1).end
-    edits.push([at, at, '\n' + declarations.join('\n') + '\n'])
+    edits.push([top, top, '\n' + closed(top, declarations.join('\n')) + '\n'])
   }
   return edits
     .sort((a, b) => b[0] - a[0])

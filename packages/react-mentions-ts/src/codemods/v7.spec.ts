@@ -213,24 +213,28 @@ it("reads a definition's serializer where the definition is declared", () => {
 })
 
 describe('a stable definition', () => {
-  const editor = (transform: string) => `import { Mention } from 'react-mentions-ts'
+  const editor = (transform: string, after = '') => `import { Mention } from 'react-mentions-ts'
     import { imported } from './labels'
-    const earlier = (id) => String(id)
+    const earlier = (id) => String(id) // how an id reads
     function declared(id) { return String(id) }
+    const one = (id) => String(id), other = 1
+    const busy = (id) => String(id); track()
 
     /** The editor. */
     export function Editor({ passed }) {
       const inner = useCallback((id) => String(id), [])
       return <Box><Mention trigger="#" markup="#__id__" displayTransform={${transform}} /></Box>
     }
-    const later = (id) => String(id)`
+    const later = (id) => String(id)${after}`
+  const definition = (transform: string) =>
+    `const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: ${transform} }`
 
-  it.each(['imported', 'earlier', 'declared'])(
-    'becomes a constant above the component and its comment, with %s as transform',
+  it.each(['imported', 'declared'])(
+    'becomes a constant below the imports and the serializers, with %s as transform',
     (transform) => {
       const { output, report } = run(editor(transform))
       expect(output).toContain(
-        `const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: ${transform} }\n\n    /** The editor. */\n    export function Editor`
+        `const mentionSerializer1 = createMarkupSerializer("#__id__")\n${definition(transform)}\n`
       )
       expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#"')
       expect(report).not.toHaveBeenCalled()
@@ -238,10 +242,33 @@ describe('a stable definition', () => {
     }
   )
 
-  it.each(['inner', 'passed', 'later', '(id) => String(id)', 'labels.short'])(
-    'stays inline, with a report, when its transform %s is not set by then',
-    (transform) => {
-      const { output, report } = run(editor(transform))
+  it.each([
+    ['earlier', ' // how an id reads\n    ', '\n    function declared'],
+    ['later', '\n    ', ''],
+  ])('becomes a constant below the const that holds its transform %s', (transform, gap, rest) => {
+    const { output, report } = run(editor(transform))
+    expect(output).toContain(
+      `const ${transform} = (id) => String(id)${gap}${definition(transform)}${rest}`
+    )
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#"')
+    expect(report).not.toHaveBeenCalled()
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    ['inner', ''],
+    ['passed', ''],
+    ['(id) => String(id)', ''],
+    ['labels.short', ''],
+    // More code can run between such a const and a constant placed below its statement.
+    ['one', ''],
+    ['busy', ''],
+    // The component would read the new function, and a constant the old one.
+    ['declared', '\n    declared = (id) => String(id).toUpperCase()'],
+  ])(
+    'stays inline, with a report, when its transform %s cannot be read once',
+    (transform, after) => {
+      const { output, report } = run(editor(transform, after))
       expect(output).toContain(
         `<Mention definition={{kind: "#", serializer: mentionSerializer1, displayTransform: ${transform}}} trigger="#"`
       )
@@ -251,6 +278,41 @@ describe('a stable definition', () => {
     }
   )
 
+  it('is set before code that calls the component above its declaration', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const preview = Editor()
+      function Editor() {
+        return <Mention trigger="#" markup="#__id__" />
+      }`)
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#"')
+    expect(output!.indexOf('const mentionDefinition1')).toBeLessThan(
+      output!.indexOf('const preview')
+    )
+  })
+
+  it.each([
+    ['(() => 1)()', ';'],
+    ['[1].map(String)', ';'],
+    ['`a`.trim()', ';'],
+    ['/** Runs first. */\n      (() => 1)()', ';'],
+    ['run()', ''],
+  ])('ends its declaration before a statement that starts like %s', (statement, end) => {
+    // Without the semicolon, the statement would call or index the object above it.
+    const below = run(`import { Mention } from 'react-mentions-ts'
+      const format = (id) => String(id);
+      ${statement}
+      const a = <Box><Mention trigger="#" displayTransform={format}/></Box>`).output
+    expect(below).toContain(
+      `const format = (id) => String(id);\n      const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: format }${end}\n      ${statement}`
+    )
+    const first = run(`import { Mention } from 'react-mentions-ts'
+      ${statement}
+      const a = <Box><Mention trigger="#" markup="#__id__"/></Box>`).output
+    expect(first).toContain(
+      `const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }${end}\n\n      ${statement}`
+    )
+  })
+
   it('is shared by two inputs that store the same', () => {
     const { output } = run(`import { Mention } from 'react-mentions-ts'
       const a = <Box><Mention trigger="#" markup="#__id__"/></Box>
@@ -259,12 +321,12 @@ describe('a stable definition', () => {
     expect(output!.match(/definition=\{mentionDefinition1\}/g)).toHaveLength(2)
   })
 
-  it('stays inline on the line of the imports, where its serializer is not yet set', () => {
+  it('becomes a constant even on the line of the imports', () => {
     const { output } = run(
       `import { Mention } from 'react-mentions-ts';const a = <Box><Mention trigger="#" markup="#__id__"/></Box>`
     )
     expect(output).toContain(
-      '<Mention definition={{kind: "#", serializer: mentionSerializer1}} trigger="#"'
+      'const mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\nconst a = <Box><Mention definition={mentionDefinition1} trigger="#"'
     )
   })
 

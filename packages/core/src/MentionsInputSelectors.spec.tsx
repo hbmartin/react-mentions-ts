@@ -44,6 +44,17 @@ describe('MentionsInputSelectors', () => {
     expect(item).toHaveProperty('highlights')
   })
 
+  it('copies the fields a picked item holds itself, and none that it inherits', () => {
+    class Person {
+      readonly id = 7
+      readonly display = 'Ada'
+      get team() {
+        return 'core'
+      }
+    }
+    expect(choiceOf<{ team: string }>(new Person())).toEqual({ id: 7, display: 'Ada' })
+  })
+
   it('computes inline suggestion remainders and details', () => {
     expect(getInlineSuggestionRemainder('Alice', { ...suggestions[0].queryInfo, query: '' })).toBe(
       'Alice'

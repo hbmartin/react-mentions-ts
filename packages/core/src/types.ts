@@ -213,8 +213,9 @@ export interface MentionSelectionChangeEvent {
   readonly mentions: readonly MentionOccurrence[]
 }
 /**
- * What a pick chose: a copy of the suggestion, with the display it was listed under and
- * without `highlights`, the ranges of the list's search match. Its other fields are typed
+ * What a pick chose: a copy of the suggestion's own fields, with the display it was listed
+ * under and without `highlights`, the ranges of the list's search match. What the suggestion
+ * only inherits, such as a getter of its class, is not copied. Its other fields are typed
  * as `MentionDataItem` requires them of the data, and no more strictly: an item declared as
  * an `interface` that extends `Record<string, unknown>` keeps no named field there, so they
  * are `unknown` here too. A type alias keeps them.
