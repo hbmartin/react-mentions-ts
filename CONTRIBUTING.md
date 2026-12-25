@@ -9,6 +9,17 @@ This project is made possible by contributors like you, and we welcome any contr
 - Enable [Corepack](https://nodejs.org/api/corepack.html) and activate the pnpm version pinned by this repository with `corepack enable && corepack install`.
 - Run `pnpm install` to install all needed dev dependencies.
 
+## Layout
+
+The repository is a pnpm workspace that publishes two packages, always at the same version:
+
+- `packages/core` is `react-mentions-ts-core`: the components, the editing engine and their tests. It adds no classes.
+- `packages/react-mentions-ts` is `react-mentions-ts`: the default Tailwind classes, wrappers that apply them to the core's components, the stylesheet and the codemods.
+
+Scripts, configs and dev dependencies are in the root. Tests, the demo and the type-checks read both packages from source, so only the size and packaging checks need `pnpm build`.
+
+To release, set the same version in both `package.json` files and in the `react-mentions-ts-core` dependency of `packages/react-mentions-ts/package.json`, then run `pnpm install` to update the lockfile.
+
 ## Making Changes
 
 Pull requests are encouraged. If you want to add a feature or fix a bug:
@@ -17,7 +28,7 @@ Pull requests are encouraged. If you want to add a feature or fix a bug:
 2. [Create a separate branch](https://docs.github.com/en/desktop/contributing-and-collaborating-using-github-desktop/managing-branches) for your changes
 3. Make your changes, and ensure that it is formatted by oxfmt
 4. Write tests that validate your change and/or fix.
-5. Run `pnpm build` and then run tests with `pnpm test`
+5. Run `pnpm fmt && pnpm lint && pnpm test && pnpm dupes`
 6. If coding a new feature, please add the examples to the example app (`/demo/src/examples`) and add the docs to the `README.md` file.
 7. Push your branch and open a PR 🚀
 

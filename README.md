@@ -40,7 +40,7 @@ A React component that enables Facebook/Twitter-style @mentions and tagging in t
 - **Async Data Loading** — real-time filtering with debouncing, `AbortSignal` cancellation, and cursor pagination
 - **Caret Aware** — detect when the caret overlaps mentions and style them via `data-mention-selection`
 - **Inline Autocomplete** — ghost-text hints accepted with Tab, Enter, or arrow keys
-- **Tailwind v4 Ready** — first-class support for Tailwind CSS v4 utility styling
+- **Tailwind v4 Ready** — default Tailwind CSS v4 classes on every part, or no classes at all with [`react-mentions-ts-core`](packages/core/README.md)
 - **TypeScript First** — written in TypeScript with complete type definitions
 - **Clipboard Fidelity** — copy/cut/paste preserves mentions via `text/react-mentions` and `text/html` clipboard payloads, even across apps
 - **Accessible** — built with ARIA labels and keyboard navigation
@@ -66,13 +66,18 @@ pnpm add react-mentions-ts@next
 
 ### Peer dependencies
 
-All five peers are required: every import of the package loads them, whether or not you style it with Tailwind.
+The peer dependencies are `react` and `react-dom`. Check [`package.json`](packages/react-mentions-ts/package.json) for the version ranges.
 
-```bash
-npm install react react-dom class-variance-authority clsx tailwind-merge
-```
+From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](#overriding-the-default-classes).
 
-Check `package.json` for the latest peer dependency version ranges.
+### Two packages
+
+| Package                                             | What it is                                                                                |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `react-mentions-ts`                                 | The components with default Tailwind classes. Use it if your app uses Tailwind 4.         |
+| [`react-mentions-ts-core`](packages/core/README.md) | The same components with no classes of their own. Use it if you style the input yourself. |
+
+Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. This README describes `react-mentions-ts`.
 
 ## Quick Start
 
@@ -260,7 +265,7 @@ Each data source is configured using a `Mention` component, which has the follow
 
 ### Async Data Loading
 
-If a function is passed as the `data` prop, it receives the current search query plus a [`MentionSearchContext`](src/types.ts) containing an `AbortSignal`, and should return a promise that resolves with the list of suggestions. When the user keeps typing, the previous request is aborted and its results are ignored automatically.
+If a function is passed as the `data` prop, it receives the current search query plus a [`MentionSearchContext`](packages/core/src/types.ts) containing an `AbortSignal`, and should return a promise that resolves with the list of suggestions. When the user keeps typing, the previous request is aborted and its results are ignored automatically.
 
 ```tsx
 import type { MentionSearchContext } from 'react-mentions-ts'
@@ -389,7 +394,7 @@ import { MentionsText } from 'react-mentions-ts'
 // renders: Hey <strong data-mention-id="walter">Walter White</strong>, are you there?
 ```
 
-`MentionsText` keeps line breaks with the `whitespace-pre-wrap` class; without Tailwind, set `white-space: pre-wrap` on it yourself (a `className` that sets `white-space` replaces it).
+`MentionsText` keeps line breaks with its default `whitespace-pre-wrap` class; without Tailwind, set `white-space: pre-wrap` on it yourself. To replace the default with another `white-space` class, also pass a [class merger](#overriding-the-default-classes): `<MentionsText mergeClassNames={twMerge} className="whitespace-nowrap" />`.
 
 Pass your definitions to `MentionsText` in the same order as the editor. `renderMention` can customize each occurrence.
 
@@ -607,13 +612,13 @@ No dynamic imports or `next/dynamic` wrappers are needed.
 
 ## Package & Tree Shaking
 
-The package is published as side-effect free, and the release evidence is repeatable:
+Both packages are published as side-effect free, apart from the stylesheet that `react-mentions-ts` exports, and the release evidence is repeatable:
 
 ```bash
 pnpm tree-shake:report
 ```
 
-The report command rebuilds `dist`, runs `npx publint --pack npm`, requires `"sideEffects": false`, inspects `npm pack --dry-run --json`, and bundles small Vite consumer fixtures against `dist/index.js`.
+The report command rebuilds both packages and runs `npx publint --pack npm` in each. It requires `"sideEffects": false` of the core and only the stylesheet in the `sideEffects` of `react-mentions-ts`, inspects `npm pack --dry-run --json`, and bundles small Vite consumer fixtures against each package's `dist/index.js`.
 
 Current verified behavior:
 
@@ -625,7 +630,7 @@ Maintainer follow-up opportunities are `LoadingIndicator`, `SuggestionsOverlay`,
 
 ## Styling
 
-React Mentions ships its markup with **Tailwind utility classes**. Consumers should have Tailwind configured in their application build so these classes compile to real CSS. If you do not use Tailwind you can still provide your own styles via `className`, CSS modules, or inline styles.
+`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles.
 
 ### Tailwind CSS
 
@@ -650,6 +655,42 @@ Assign a `className` prop to `MentionsInput`. All DOM nodes will receive derived
   <Mention className="mentions__mention" />
 </MentionsInput>
 ```
+
+The `classNames` prop takes a class for each part of the input by slot name: `control`, `input`, `suggestions`, `suggestionItem` and so on. The `MentionsInputClassNames` type lists them all. Three slots also take a function of the slot's state:
+
+```tsx
+<MentionsInput
+  classNames={{
+    input: ({ singleLine }) => (singleLine ? 'h-10' : 'min-h-24'),
+    suggestionItem: ({ focused }) => (focused ? 'bg-indigo-50' : undefined),
+    suggestionsStatus: ({ type }) => (type === 'error' ? 'text-red-600' : undefined),
+  }}
+>
+  <Mention trigger="@" data={users} />
+</MentionsInput>
+```
+
+### Overriding the default classes
+
+The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
+
+To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput`. `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
+
+```tsx
+import { twMerge } from 'tailwind-merge'
+
+function Editor() {
+  return (
+    <MentionsInput mergeClassNames={twMerge} classNames={{ control: 'border-2 bg-white' }}>
+      <Mention trigger="@" data={users} className="rounded-sm bg-indigo-500/25" />
+    </MentionsInput>
+  )
+}
+```
+
+The merger is called with a slot's default classes and then yours, and returns the class to render. It applies to the input and to the `Mention`s inside it. `MentionsText` takes its own `mergeClassNames`. Pass a function that keeps its identity between renders, such as `twMerge` itself, not one created during render.
+
+Versions before 7.0.0-next.1 always merged with tailwind-merge. See [Upgrading to v7](#upgrading-to-v7).
 
 ### Inline Styles
 
@@ -717,7 +758,7 @@ See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentio
 
 Expected screen-reader behavior: typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with a modifier key held, except Shift+Tab, which moves focus back; Escape closes the list.
 
-One deliberate deviation: in multiline mode the ARIA-in-HTML spec disallows an explicit role on `<textarea>`, but the combobox role is required for the `aria-expanded`/`aria-controls`/`aria-activedescendant` wiring above and is well supported by screen readers (axe-core rates it minor). Single-line mode (`singleLine`) renders an `<input type="text">` and is fully conformant. These invariants are enforced by the axe-core suite in [`tests/MentionsInputA11y.spec.tsx`](tests/MentionsInputA11y.spec.tsx).
+One deliberate deviation: in multiline mode the ARIA-in-HTML spec disallows an explicit role on `<textarea>`, but the combobox role is required for the `aria-expanded`/`aria-controls`/`aria-activedescendant` wiring above and is well supported by screen readers (axe-core rates it minor). Single-line mode (`singleLine`) renders an `<input type="text">` and is fully conformant. These invariants are enforced by the axe-core suite in [`packages/core/tests/MentionsInputA11y.spec.tsx`](packages/core/tests/MentionsInputA11y.spec.tsx).
 
 ## Testing
 
@@ -757,7 +798,7 @@ The default template `@[__display__](__id__)` uses `)` as a terminator. Either s
 You must forward the `signal` from `MentionSearchContext` into `fetch` (or your HTTP client's equivalent). Without it, stale responses will race and overwrite the active query's results.
 
 **Does native undo (Ctrl+Z / Cmd+Z) work?**
-Partially — and this is a platform limitation of DOM inputs, not something the library can override. Undo works per keystroke for plain typing, but whenever the value is rewritten programmatically (selecting a suggestion, `insertText()`, or an external `value` change), the browser invalidates the textarea's undo stack, so Ctrl+Z right after inserting a mention is a no-op. What the library does guarantee — enforced by the browser suite in [`tests/browser/MentionsInputUndo.browser.test.tsx`](tests/browser/MentionsInputUndo.browser.test.tsx) — is that undo/redo can never desynchronize the markup value from the visible text or leave a partially-deleted mention. If your app needs full undo/redo across mention insertions, keep a history of markup values in your own state and restore them via the `value` prop.
+Partially — and this is a platform limitation of DOM inputs, not something the library can override. Undo works per keystroke for plain typing, but whenever the value is rewritten programmatically (selecting a suggestion, `insertText()`, or an external `value` change), the browser invalidates the textarea's undo stack, so Ctrl+Z right after inserting a mention is a no-op. What the library does guarantee — enforced by the browser suite in [`packages/core/tests/browser/MentionsInputUndo.browser.test.tsx`](packages/core/tests/browser/MentionsInputUndo.browser.test.tsx) — is that undo/redo can never desynchronize the markup value from the visible text or leave a partially-deleted mention. If your app needs full undo/redo across mention insertions, keep a history of markup values in your own state and restore them via the `value` prop.
 
 **What happens to mentions on copy & paste?**
 Copying or cutting a selection writes three clipboard flavors: `text/plain` (the visible text), `text/react-mentions` (the raw markup), and `text/html` (mentions as `<strong data-mention-id>` elements, with the raw markup carried on a wrapper attribute). Pasting into another `MentionsInput` restores full mention structure — via the custom type when available, or the HTML payload when an app strips custom clipboard types. Pasting into other applications gets the plain text or styled HTML. This also works inside a shadow root.
@@ -771,7 +812,7 @@ The native `onBlur` is unchanged. For the library-specific callback that also re
 
 Version 6.1.0 was not published separately, so an upgrade from 6.0.0 brings its changes too. Read [its changelog section](https://github.com/hbmartin/react-mentions-ts/blob/master/CHANGELOG.md#610-not-published-separately-included-in-700) as well, above all for two of them. Some classes are no longer emitted, so CSS that targeted them should target `data-slot` attributes. A placeholder at the end of a markup template now reads a whole word, so a trailing id that is a symbol needs an `idPattern`.
 
-The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
+The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/react-mentions-ts/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
 Install the v7 beta before running the transform. The v6 package does not include it.
 
@@ -813,6 +854,21 @@ function Editor({ value, setValue, people, teams }) {
 | Saved-text `markup` options                     | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                               |
 
 Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.
+
+### Styling dependencies
+
+From 7.0.0-next.1 the package no longer depends on `class-variance-authority`, `clsx` or `tailwind-merge`. Uninstall them if nothing else in your app uses them.
+
+Before, each class you passed was merged with the defaults by tailwind-merge, so `rounded-sm` on a `Mention` removed the default `rounded-md`. Now your classes are added after the defaults and both stay. If you override defaults that way, keep tailwind-merge and pass it as the [class merger](#overriding-the-default-classes), which gives the same classes as before:
+
+```tsx
+<MentionsInput mergeClassNames={twMerge}>...</MentionsInput>
+<MentionsText mergeClassNames={twMerge} value={value} definitions={definitions} />
+```
+
+Slots you pass no class for no longer render an empty `class` attribute. The `input`, `suggestionItem` and `suggestionsStatus` entries of `MentionsInputClassNames` may now be functions, so code that reads them as strings needs a `typeof` check.
+
+If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](packages/core/README.md), which adds no classes.
 
 ## Contributing
 

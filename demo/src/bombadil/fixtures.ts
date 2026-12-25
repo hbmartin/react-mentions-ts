@@ -8,7 +8,7 @@ import type {
 // `?fixture=` value. Each one sets up MentionsInput the way README shows. The
 // data is local and fixed, so the page needs no network.
 //
-// `expected` maps the known bugs (tests/property/knownBugs.ts) that the
+// `expected` maps the known bugs (packages/core/tests/property/knownBugs.ts) that the
 // fixture's setup reaches on the current code to the properties they violate.
 // The runner reports those violations as expected and any other as new. Ported
 // to v7: PBT-002, -004, -012, -015 and -017 no longer show (strict runs too),
@@ -35,7 +35,7 @@ export interface Fixture {
   /** Consumer CSS for the class names above. */
   readonly css?: string
   /**
-   * The known bugs (tests/property/knownBugs.ts) this fixture shows, each with
+   * The known bugs (packages/core/tests/property/knownBugs.ts) this fixture shows, each with
    * the properties of bombadil/mentions.spec.ts it violates.
    */
   readonly expected: Readonly<Record<string, ReadonlyArray<string>>>

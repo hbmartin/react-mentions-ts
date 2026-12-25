@@ -2,9 +2,21 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.1
+
+The second beta of 7.0.0. The package is now two packages, and neither needs a styling dependency.
+
+- `react-mentions-ts-core` is new: the same components and API with no classes of their own, for apps that style the input themselves. `react-mentions-ts` is the core plus its default Tailwind classes. It depends on the core at the same exact version and exports the same API, so apps install one of the two. See [the core's README](packages/core/README.md).
+- `class-variance-authority`, `clsx` and `tailwind-merge` are no longer peer dependencies. Uninstall them if nothing else in your app uses them. `react` and `react-dom` are the only peers. An app's bundle gains 27.8 kB gzipped from `MentionsInput` and `Mention`, down from 35.6 kB in 7.0.0-next.0, and 26.4 kB from the core's.
+- **Migration:** classes you pass through `className` and `classNames` are now added after the default classes instead of being merged with them by tailwind-merge. A class of yours that sets the same property as a default, such as `rounded-sm` on a `Mention` against the default `rounded-md`, no longer removes the default, and which of the two applies depends on your generated CSS. To get the 6.x result, pass tailwind-merge as the class merger: `<MentionsInput mergeClassNames={twMerge}>`. It applies to the input and the `Mention`s inside it; `MentionsText` takes its own `mergeClassNames`. Apps that don't override the defaults with conflicting classes need no change.
+- The `input`, `suggestionItem` and `suggestionsStatus` entries of `classNames` also take a function of the slot's state: `{ singleLine }`, `{ focused }` and `{ type, plainText }`. `MentionsInputClassNames` is widened for it, so code that reads these three entries as strings needs a `typeof` check. New exported types: `SlotClassName` and `MentionProps` from both packages, and `ClassMerger` from `react-mentions-ts`.
+- A slot with no class renders no `class` attribute. Before, it rendered `class=""`.
+- In `react-mentions-ts-core`, `MentionsText` renders only the `className` it is given, so give it one that sets `white-space: pre-wrap` to keep line breaks. In `react-mentions-ts` it keeps its default `whitespace-pre-wrap` class.
+- The default classes themselves are unchanged.
+
 ## 7.0.0-next.0
 
-A beta of 7.0.0, targeting the `next` tag. Before 7.0.0 the package splits in two, a core without styling and this one with its Tailwind classes. `class-variance-authority`, `clsx` and `tailwind-merge` stop being peer dependencies then, and an app that relies on its class beating a conflicting default will pass its own class merger. Coming from 6.0.0, read the 6.1.0 section too.
+A beta of 7.0.0, targeting the `next` tag. The split into two packages announced here shipped in 7.0.0-next.1, above. Coming from 6.0.0, read the 6.1.0 section too.
 
 - Use a shared document and control projection for rendering, selection, clipboard edits and suggestions. Triggers see visible text. Stale requests and rows cannot commit a pick after the owner or provider changes.
 - Replace child markup and display props with `MentionDefinition`. Use explicit kinds and preserve existing storage markers. Saved-text helpers take `definitions`. Writers return the markup, occurrence range and decoded ID.

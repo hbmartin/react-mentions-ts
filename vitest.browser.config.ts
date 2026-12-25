@@ -16,7 +16,7 @@ const propertyEnv = Object.fromEntries(
 
 /**
  * Inserts text without key events, through the same DevTools call that IME
- * commits, emoji keyboards and Bombadil's TypeText use (tests/browser/commands.d.ts).
+ * commits, emoji keyboards and Bombadil's TypeText use (packages/core/tests/browser/commands.d.ts).
  */
 const insertText: BrowserCommand<[text: string]> = async (context, text) => {
   await context.page.keyboard.insertText(text)

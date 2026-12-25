@@ -7,7 +7,7 @@ This folder turns the modernization directives into a repo-specific backlog for 
 ## Intent
 
 - Keep phase 1 non-breaking.
-- Treat [`src/MentionsInput.tsx`](../../src/MentionsInput.tsx) as the legacy orchestration shell.
+- Treat [`packages/core/src/MentionsInput.tsx`](../../packages/core/src/MentionsInput.tsx) as the legacy orchestration shell.
 - Prefer extraction, profiling, and regression tests before any full hooks rewrite.
 - Use the demo as the rehearsal surface for render locality, async races, and measurement work.
 
