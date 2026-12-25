@@ -26,7 +26,7 @@ describe('MentionsText with its default class', () => {
 
     expect(text.className).toBe('whitespace-nowrap text-sm')
     expect(text.style.whiteSpace).toBe('')
-    expect(text.getAttributeNames()).toEqual(['class'])
+    expect(text.getAttributeNames()).toEqual(['class', 'data-slot'])
   })
 
   it('forwards the render options to the core', () => {

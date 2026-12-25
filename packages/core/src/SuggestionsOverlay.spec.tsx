@@ -552,6 +552,7 @@ describe('SuggestionsOverlay', () => {
     expect(status).toHaveTextContent('No suggestions found')
     expect(status).toHaveAttribute('role', 'status')
     expect(status).toHaveAttribute('data-status-type', 'empty')
+    expect(status).toHaveAttribute('data-plain-text', 'true')
     expect(status).not.toHaveAttribute('class')
   })
 
@@ -649,6 +650,7 @@ describe('SuggestionsOverlay', () => {
     expect(status).not.toBeNull()
     expect(getByTestId('custom-status-node')).toBeInTheDocument()
     expect(status?.className).toBe('custom-status')
+    expect(status).not.toHaveAttribute('data-plain-text')
     expect(statusClassName).toHaveBeenCalledWith({ type: 'empty', plainText: false })
   })
 
@@ -751,6 +753,12 @@ describe('SuggestionsOverlay', () => {
     expect(overlay).not.toBeNull()
     expect(overlay).toHaveAttribute('aria-busy', 'true')
     expect(container.querySelector('[data-testid="loading-indicator"]')).toBeInTheDocument()
+
+    // Each part of the indicator is a slot a stylesheet can select.
+    const indicator = container.querySelector('[data-slot="loading-indicator"]')
+    const spinner = indicator?.querySelector('button[data-slot="loading-spinner"]')
+    expect(spinner).toHaveAttribute('data-testid', 'loading-indicator')
+    expect(spinner?.querySelectorAll('span[data-slot="loading-spinner-element"]')).toHaveLength(5)
   })
 
   it('should notify when the user enters a suggestion with his mouse.', () => {

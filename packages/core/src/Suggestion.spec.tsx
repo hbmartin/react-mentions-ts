@@ -59,6 +59,9 @@ describe('Suggestion', () => {
     )
 
     expect(container.textContent).toContain('Test Suggestion')
+    expect(container.querySelector('[data-slot="suggestion-display"]')?.textContent).toBe(
+      'Test Suggestion'
+    )
 
     // Test with suggestion that has no display, should fall back to id
     const { container: container3 } = render(
@@ -113,6 +116,8 @@ describe('Suggestion', () => {
     const highlightedElement = container.querySelector('b')
     expect(highlightedElement).toBeTruthy()
     expect(highlightedElement?.textContent).toBe('Test')
+    expect(highlightedElement).toHaveAttribute('data-slot', 'suggestion-highlight')
+    expect(highlightedElement?.parentElement).toHaveAttribute('data-slot', 'suggestion-display')
 
     // Test with query not at the beginning
     const { container: container2 } = render(

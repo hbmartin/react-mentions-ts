@@ -71,23 +71,30 @@ Each part of the input is a slot. A slot carries a `data-slot` attribute, and ta
 | `suggestions-list`         | `suggestionsList`                             |
 | `suggestion-item`          | `suggestionItem`, and `suggestionItemFocused` |
 | `suggestions-status`       | `suggestionsStatus`                           |
+| `suggestion-display`       | `suggestionDisplay`                           |
+| `suggestion-highlight`     | `suggestionHighlight`                         |
+| `loading-indicator`        | `loadingIndicator`                            |
+| `loading-spinner`          | `loadingSpinner`                              |
+| `loading-spinner-element`  | `loadingSpinnerElement`                       |
 | `inline-suggestion`        | `inlineSuggestion`                            |
 | `inline-suggestion-text`   | `inlineSuggestionText`                        |
 | `inline-suggestion-prefix` | `inlineSuggestionPrefix`                      |
 | `inline-suggestion-suffix` | `inlineSuggestionSuffix`                      |
+| `mentions-text`            | `className` on `MentionsText`                 |
 
-The `MentionsInputClassNames` type lists every key, including those for the text inside a suggestion and for the loading indicator.
+The `MentionsInputClassNames` type describes every key. Two keys have no `data-slot`: `highlighterSubstring` and `highlighterCaret`, the runs of text inside the highlighter.
 
 ### State attributes
 
 Slots expose their state as attributes, so CSS can follow it without any JavaScript:
 
-| Attribute                                                                | On                    |
-| ------------------------------------------------------------------------ | --------------------- |
-| `data-single-line="true"` or `data-multi-line="true"`                    | `root`, `highlighter` |
-| `data-focused="true"`, with `aria-selected`                              | `suggestion-item`     |
-| `data-status-type="empty"` or `"error"`                                  | `suggestions-status`  |
-| `data-mention-selection="inside"`, `"boundary"`, `"partial"` or `"full"` | `mention`             |
+| Attribute                                                                     | On                    |
+| ----------------------------------------------------------------------------- | --------------------- |
+| `data-single-line="true"` or `data-multi-line="true"`                         | `root`, `highlighter` |
+| `data-focused="true"`, with `aria-selected`                                   | `suggestion-item`     |
+| `data-status-type="empty"` or `"error"`                                       | `suggestions-status`  |
+| `data-plain-text="true"`, when the status is text and not an element of yours | `suggestions-status`  |
+| `data-mention-selection="inside"`, `"boundary"`, `"partial"` or `"full"`      | `mention`             |
 
 ```css
 [data-slot='suggestion-item'][data-focused='true'] {

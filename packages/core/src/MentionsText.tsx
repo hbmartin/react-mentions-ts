@@ -14,7 +14,9 @@ export interface MentionsTextProps extends RenderMentionsOptions {
  * that sets `white-space: pre-wrap` to keep the value's line breaks.
  */
 const MentionsText = ({ value, className, ...options }: MentionsTextProps): ReactElement => (
-  <span className={className}>{renderMentionsToReact(value, options)}</span>
+  <span className={className} data-slot="mentions-text">
+    {renderMentionsToReact(value, options)}
+  </span>
 )
 
 export default MentionsText

@@ -149,6 +149,7 @@ describe('MentionsText', () => {
     expect(root?.tagName).toBe('SPAN')
     // No class of its own: keeping line breaks is up to the class an app passes.
     expect(root).not.toHaveAttribute('class')
+    expect(root).toHaveAttribute('data-slot', 'mentions-text')
     expect(root?.textContent).toBe('Hi Walter White, meet Jesse!')
     expect(root?.querySelectorAll('strong[data-mention-id]')).toHaveLength(2)
   })

@@ -26,20 +26,27 @@ function LoadingIndicator({
   })
 
   return (
-    <div className={className}>
+    <div className={className} data-slot="loading-indicator">
       <span style={visuallyHiddenStyle} role="status" aria-live="polite">
         Loading suggestions
       </span>
       <button
         type="button"
         data-testid="loading-indicator"
+        data-slot="loading-spinner"
         className={spinnerClassName}
         tabIndex={-1}
         aria-hidden="true"
         onMouseDown={handleMouseDown}
       >
         {dotAnimationStyles.map(({ delay, style }) => (
-          <span key={delay} className={spinnerElementClassName} style={style} aria-hidden="true" />
+          <span
+            key={delay}
+            className={spinnerElementClassName}
+            data-slot="loading-spinner-element"
+            style={style}
+            aria-hidden="true"
+          />
         ))}
       </button>
     </div>
