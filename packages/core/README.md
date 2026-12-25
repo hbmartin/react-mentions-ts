@@ -2,7 +2,7 @@
 
 The unstyled core of [react-mentions-ts](https://github.com/hbmartin/react-mentions-ts): `@mentions` and tagging for React textareas and inputs, with no classes of its own and no styling dependencies.
 
-Use this package when your app styles the input itself, with plain CSS, CSS modules or any other system. If your app uses Tailwind and you want a ready-made look, install [`react-mentions-ts`](https://www.npmjs.com/package/react-mentions-ts) instead. It is this package plus default Tailwind classes, and it exports the same API.
+Use this package when your app styles the input itself, with plain CSS, CSS modules or any other system. An optional [base stylesheet](#the-base-stylesheet) gives it a plain look to start from. If your app uses Tailwind and you want a ready-made look, install [`react-mentions-ts`](https://www.npmjs.com/package/react-mentions-ts) instead. It is this package plus default Tailwind classes, and it exports the same API.
 
 ## Installation
 
@@ -45,7 +45,56 @@ Props, serializers, async data, `MentionsText` and the rest of the API are the s
 
 The input works with no stylesheet at all. The styles that keep mentions aligned with the text, and the screen-reader-only text, are inline styles that the components set themselves. Everything else is yours: the box model, fonts, colours, borders and spacing.
 
-One feature depends on your CSS: [cursor pages](https://github.com/hbmartin/react-mentions-ts#async-data-loading). The next page is requested when the suggestions list scrolls near its end, so a list that shows paged data needs a height limit and its own scrolling:
+### The base stylesheet
+
+For a plain look to start from, import the optional base stylesheet:
+
+```ts
+import 'react-mentions-ts-core/styles/base.css'
+```
+
+It draws a bordered control, an opaque list of suggestions that scrolls, a focused row that stands out, tinted mentions, the status line and the loading dots. It sets no font family: the input and the suggestions inherit yours.
+
+Every selector in it is wrapped in `:where()`, so it has no specificity: a single class or rule of yours wins over it, whichever of the two is loaded first. If your own CSS is in cascade layers, import the stylesheet into your first layer, because CSS outside layers wins over CSS inside them:
+
+```css
+@import 'react-mentions-ts-core/styles/base.css' layer(base);
+```
+
+### Theme variables
+
+The base stylesheet takes its colours from nine CSS custom properties. Set one to change that colour:
+
+```css
+:root {
+  --rm-primary: #4f46e5;
+  --rm-popover: #fffbeb;
+}
+```
+
+| Variable                  | What it colours                                                                          | Default                        |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------ |
+| `--rm-card`               | Background of the control                                                                | `Field`                        |
+| `--rm-foreground`         | Text of the input                                                                        | `FieldText`                    |
+| `--rm-border`             | Borders of the control and the suggestions, and the lines between suggestions            | Translucent grey               |
+| `--rm-popover`            | Background of the suggestions                                                            | `Canvas`                       |
+| `--rm-popover-foreground` | Text in the suggestions                                                                  | `CanvasText`                   |
+| `--rm-muted`              | Background of the suggestion under the pointer                                           | Translucent grey               |
+| `--rm-muted-foreground`   | Placeholder, suggestions that are not focused, the empty status, inline suggestion text  | The text colour at 60%         |
+| `--rm-primary`            | Tint of mentions and of the focused suggestion, its text, matched text, the loading dots | `LinkText`                     |
+| `--rm-destructive`        | The error status                                                                         | Red mixed with the text colour |
+
+`Field`, `FieldText`, `Canvas`, `CanvasText` and `LinkText` are CSS system colours. They follow the page's `color-scheme`, so a page that declares `color-scheme: light dark` gets a dark input in dark mode with no variable set.
+
+The stylesheet reads each variable on the element that uses it and declares none on `:root`, so you can set one on any ancestor, for example on a `.dark` container. The suggestions are rendered in `document.body` unless you pass `suggestionsPortalHost`, so they read their variables from there: set those on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render the suggestions next to the input.
+
+In a browser without `color-mix()` (Chrome and Edge 110), the tints of mentions and of the focused suggestion are grey, and muted and error text have the colour of the text around them.
+
+`react-mentions-ts` uses the same variables for its default classes.
+
+### Paged suggestions
+
+One feature depends on CSS: [cursor pages](https://github.com/hbmartin/react-mentions-ts#async-data-loading). The next page is requested when the list of suggestions scrolls near its end, so a list that shows paged data needs a height limit and its own scrolling. The base stylesheet sets both. Without it, set them yourself:
 
 ```css
 [data-slot='suggestions-list'] {

@@ -1,9 +1,9 @@
 ---
 title: Styling
-description: Tailwind setup, class name slots, the class merger, inline styles, and caret-driven mention styling.
+description: Tailwind setup, theme variables, class name slots, the class merger, inline styles, and caret-driven mention styling.
 ---
 
-`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles.
+`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles, and it has an optional stylesheet with a plain look to start from.
 
 ## Tailwind CSS
 
@@ -15,9 +15,42 @@ The built-in classes need Tailwind 4; Tailwind 3 is not supported. A minimal set
 @import 'react-mentions-ts/styles/tailwind.css';
 ```
 
-The helper `react-mentions-ts/styles/tailwind.css` only declares an `@source "../dist";` directive so Tailwind can detect the library's utility classes inside `node_modules/react-mentions-ts/dist`.
+The helper `react-mentions-ts/styles/tailwind.css` does two things. Its `@source "../dist";` directive lets Tailwind detect the library's utility classes inside `node_modules/react-mentions-ts/dist`. Its `@theme` block defines the colors those classes use, described under [Theme variables](#theme-variables). Import the helper rather than adding an `@source` of your own: without its colors the default classes have no color at all.
 
 Without any stylesheet the input still works: the styles that keep mentions aligned with the text, and the screen-reader-only text, are inline styles. Only the look (colors, borders, spacing) comes from the Tailwind classes.
+
+## Theme variables
+
+The default classes take their colors from nine CSS custom properties, the theme variables. Set one to change that color:
+
+```css
+:root {
+  --rm-primary: #4f46e5;
+  --rm-popover: #fffbeb;
+}
+```
+
+A variable you do not set falls back to the color of the same name in your Tailwind theme. An app with a shadcn/ui-style theme gets its own colors with nothing to configure, and its dark mode is followed. A color your theme does not have falls back to a neutral one.
+
+| Variable                  | What it colors                                                                           | Your Tailwind theme                     | Neutral color                 |
+| ------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
+| `--rm-card`               | Background of the control                                                                | `card`, then `background`               | `Field`                       |
+| `--rm-foreground`         | Text of the input                                                                        | `foreground`                            | `FieldText`                   |
+| `--rm-border`             | Borders of the control and the suggestions, and the lines between suggestions            | `border`                                | Translucent gray              |
+| `--rm-popover`            | Background of the suggestions                                                            | `popover`, then `background`            | `Canvas`                      |
+| `--rm-popover-foreground` | Text in the suggestions                                                                  | `popover-foreground`, then `foreground` | `CanvasText`                  |
+| `--rm-muted`              | Background of the suggestion under the pointer                                           | `muted`                                 | Translucent gray              |
+| `--rm-muted-foreground`   | Placeholder, suggestions that are not focused, the empty status, inline suggestion text  | `muted-foreground`                      | The text color at 60%         |
+| `--rm-primary`            | Tint of mentions and of the focused suggestion, its text, matched text, the loading dots | `primary`, then `foreground`            | `LinkText`                    |
+| `--rm-destructive`        | The error status                                                                         | `destructive`                           | Red mixed with the text color |
+
+`Field`, `FieldText`, `Canvas`, `CanvasText` and `LinkText` are CSS system colors. They follow the page's `color-scheme`, so a page that declares `color-scheme: light dark` gets a dark input in dark mode with no variable set.
+
+A theme that has a `background` and a `foreground` but no `card`, `popover` or `primary` lends those two before the neutral colors. If your theme defines only some of the other colors and the mix reads badly, set the variable for the rest.
+
+The variables are read on the element that uses them and are not declared on `:root`, so you can set one on any ancestor, for example on a `.dark` container. The suggestions are rendered in `document.body` unless you pass `suggestionsPortalHost`, so they read their variables from there: set those on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render the suggestions next to the input.
+
+The [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet) of `react-mentions-ts-core` uses the same variables and the same neutral colors.
 
 ## CSS class names
 

@@ -5,7 +5,7 @@ description: Common issues and how to resolve them.
 
 ## My Tailwind classes aren't applying to the library's DOM
 
-Tailwind 4 only generates utilities it finds in your source. Import `react-mentions-ts/styles/tailwind.css`, which adds an `@source` pointing at the library's `dist`. See [Styling](../styling/).
+Tailwind 4 only generates utilities it finds in your source. Import `react-mentions-ts/styles/tailwind.css`, which adds an `@source` pointing at the library's `dist` and defines the colors of the default classes. See [Styling](../styling/).
 
 ## The caret or highlighted mentions look misaligned inside a scroll container
 
