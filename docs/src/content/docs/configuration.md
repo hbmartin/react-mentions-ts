@@ -31,7 +31,7 @@ description: Every MentionsInput and Mention prop, the change payloads, the impe
 
 ### onMentionsChange payload
 
-Each proposed edit calls `onMentionsChange` synchronously once. Accept a controlled edit by returning `change.value` on the next render. Retaining or transforming the old value discards the proposed caret. Perform durable side effects only for accepted changes. The native `onChange` still receives React’s input event.
+Each proposed edit calls `onMentionsChange` synchronously once. Accept a controlled edit by returning `change.value` on the next render. Retaining or transforming the old value discards the proposed caret: with a transformed value it stays where the browser puts it, usually at the end, and in development the input warns once when that moves it. Perform durable side effects only for accepted changes. The native `onChange` still receives React’s input event.
 
 - `value` and `previousValue` are the proposed and previous markup strings. `plainTextValue` uses the display labels and `idValue` uses decoded IDs.
 - `cause.type` is `input`, `paste`, `cut`, `insert-text` or `pick`. On a pick, `cause.choice` holds the provider ID and display. `cause.mention` is the decoded occurrence in the new value. `nativeEvent` is present when available.

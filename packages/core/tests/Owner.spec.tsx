@@ -48,6 +48,74 @@ it.each(['echo', 'reject', 'transform'] as const)(
   }
 )
 
+describe('the development warning for a dropped caret', () => {
+  function type(at: number, transform: (value: string) => string | null) {
+    const ref = createRef<MentionsInputHandle>()
+    function Controlled() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => setValue((old) => transform(change.value) ?? old)}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Controlled />)
+    const input = caret(at)
+    act(() => ref.current?.insertText('x'))
+    return { input, insert: (text: string) => act(() => ref.current?.insertText(text)) }
+  }
+  const upperCase = (value: string) => value.toUpperCase()
+  let warn: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    warn.mockRestore()
+  })
+
+  it('warns once when the owner transforms an edit and the caret moves', () => {
+    const { input, insert } = type(1, upperCase)
+    expect(input.value).toBe('AXB')
+    expect(input.selectionStart).toBe(3)
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the caret was not restored'))
+    caret(1)
+    insert('y')
+    expect(input.value).toBe('AYXB')
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['accepts the edit', 1, (value: string) => value, 'axb'],
+    ['keeps the old value', 1, () => null, 'ab'],
+    ['transforms it where the caret stays', 2, upperCase, 'ABX'],
+  ] as const)('stays silent when the owner %s', (_name, at, transform, shown) => {
+    expect(type(at, transform).input.value).toBe(shown)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent in production', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    expect(type(1, upperCase).input.value).toBe('AXB')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent, and keeps working, where there is no process', () => {
+    vi.stubGlobal('process', undefined)
+    try {
+      expect(type(1, upperCase).input.value).toBe('AXB')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
 it('treats a delayed echo as an external value and discards the original caret', () => {
   const ref = createRef<MentionsInputHandle>()
   const changes = vi.fn()
