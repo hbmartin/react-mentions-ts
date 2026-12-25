@@ -41,8 +41,10 @@ module.exports = function migrate(file, api, options = {}) {
     const found = path.scope?.lookup(name)?.getBindings()[name]
     return found?.length === 1 ? found[0] : undefined
   }
-  // Follow a name to the value of its const in this file. An import, a parameter or a
-  // reassigned variable has no value to read here, and comes back as the name it is.
+  // Follow a name to the value of its const in this file, and to the place whose names that
+  // value reads: a name inside it can mean something else where the element is. An import,
+  // a parameter or a reassigned variable has no value to read here, and comes back as the
+  // name it is.
   const resolve = (path, node) => {
     for (let hops = 0; hops < 5; hops++) {
       while (/^(TSAs|TSSatisfies|TSNonNull|Parenthesized)Expression$/u.test(node?.type)) {
@@ -61,15 +63,27 @@ module.exports = function migrate(file, api, options = {}) {
       path = declared
       node = declarator.init
     }
-    return node
+    return { node, path }
   }
-  // A regex literal, new RegExp(...) or the library's makeTriggerRegex(...).
-  const pattern = (node) =>
+  // Whether the name called at this path is the library's export, under any local name.
+  const exported = (path, callee, name) => {
+    const specifier = binding(path, callee.name)?.parent
+    return (
+      specifier?.node.type === 'ImportSpecifier' &&
+      specifier.node.imported?.name === name &&
+      specifier.parent.node.source.value === library.source.value
+    )
+  }
+  // A regex literal, new RegExp(...) or the library's makeTriggerRegex(...), and not a
+  // function of the file's own that goes by one of those names.
+  const pattern = ({ node, path }) =>
     Boolean(node?.regex) ||
     node?.type === 'RegExpLiteral' ||
     ((node?.type === 'NewExpression' || node?.type === 'CallExpression') &&
       node.callee.type === 'Identifier' &&
-      (node.callee.name === 'RegExp' || node.callee.name === local('makeTriggerRegex')))
+      (node.callee.name === 'RegExp'
+        ? !path.scope.lookup('RegExp')
+        : exported(path, node.callee, 'makeTriggerRegex')))
   const statementOf = (path) => {
     while (path.parent && path.parent.node.type !== 'Program') {
       path = path.parent
@@ -113,14 +127,16 @@ module.exports = function migrate(file, api, options = {}) {
     groups.set(container, group)
     const definition = attr(element, 'definition')
     if (definition) {
-      // A definition or serializer may be a constant, as this transform writes them.
-      const properties = resolve(path, expr(definition))?.properties
+      // A definition or serializer may be a constant, as this transform writes them. Its
+      // fields are read where it is declared.
+      const object = resolve(path, expr(definition))
+      const properties = object.node?.properties
       const field = (name) =>
         resolve(
-          path,
+          object.path,
           properties?.find((property) => (property.key?.name ?? property.key?.value) === name)
             ?.value
-        )
+        ).node
       const writer = field('serializer')
       const template =
         writer?.type === 'CallExpression' && writer.callee.name === factory
@@ -132,16 +148,16 @@ module.exports = function migrate(file, api, options = {}) {
       group.push({ existing: true, kind: dynamic ? undefined : literal(field('kind')), template })
       return
     }
-    const triggerNode = resolve(path, expr(attr(element, 'trigger')))
-    const trigger = triggerNode ? literal(triggerNode) : '@'
+    const triggerValue = resolve(path, expr(attr(element, 'trigger')))
+    const trigger = triggerValue.node ? literal(triggerValue.node) : '@'
     const markup = expr(attr(element, 'markup'))
     const transform = expr(attr(element, 'displayTransform'))
     const base = markup
-      ? literal(resolve(path, markup))
+      ? literal(resolve(path, markup).node)
       : (trigger ?? '@') + '[__display__](__id__)'
     const uncertain =
       element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute') ||
-      (trigger === undefined && !pattern(triggerNode) && !markup)
+      (trigger === undefined && !pattern(triggerValue) && !markup)
     group.push({ path, element, trigger, base, markup, transform, uncertain })
   })
   for (const siblings of groups.values()) {

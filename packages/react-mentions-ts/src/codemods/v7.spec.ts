@@ -171,6 +171,7 @@ describe('a trigger or markup held in a constant', () => {
       `import { makeTriggerRegex } from './own'\nconst CUSTOM = makeTriggerRegex(':')`,
       '',
     ],
+    ["a RegExp of the file's own", `const RegExp = (text) => text\nconst CUSTOM = RegExp('#')`, ''],
   ])('is still reported when it is %s', (_name, declaration, parameter) => {
     const { output, report } = run(`import { Mention } from 'react-mentions-ts'
       ${declaration}
@@ -178,6 +179,37 @@ describe('a trigger or markup held in a constant', () => {
     expect(output).toBeUndefined()
     expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
   })
+})
+
+it("reports a trigger made by a function that only shares the helper's name", () => {
+  const { output, report } = run(`import { Mention, makeTriggerRegex } from 'react-mentions-ts'
+    function Editor({ makeTriggerRegex }) {
+      const TRIGGER = makeTriggerRegex()
+      return <Box><Mention trigger={TRIGGER} /></Box>
+    }`)
+  expect(output).toBeUndefined()
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+})
+
+it("reads a definition's serializer where the definition is declared", () => {
+  const { output, report } =
+    run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+    const writer = createMarkupSerializer("team:__id__")
+    const team = { kind: "team", serializer: writer }
+    function Editor() {
+      // Another serializer of the same name, which the definition above does not use.
+      const writer = createMarkupSerializer("@[__display__](__id__)|0")
+      return <Box><Mention definition={team} /><Mention /><Mention /></Box>
+    }`)
+  expect(report).not.toHaveBeenCalled()
+  // The team format is not one of the automatic ones, so their numbering starts at 0.
+  expect(output).toContain(
+    'const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)|0")'
+  )
+  expect(output).toContain(
+    'const mentionSerializer2 = createMarkupSerializer("@[__display__](__id__)|1")'
+  )
+  expect(output).not.toContain('|2')
 })
 
 describe('a stable definition', () => {
