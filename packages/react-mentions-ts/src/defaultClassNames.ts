@@ -19,7 +19,7 @@ export const mentionClassName = 'rounded-md bg-rm-primary/20'
 export const mentionsTextClassName = 'whitespace-pre-wrap'
 
 const inputClassName =
-  'w-full m-0 box-border text-rm-foreground transition placeholder:text-rm-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
+  'w-full m-0 box-border text-inherit transition placeholder:text-rm-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
 const multiLineInputClassName = 'h-full overflow-hidden resize-none'
 
 const suggestionItemClassName =
@@ -37,7 +37,7 @@ type StaticSlot = Exclude<keyof MentionsInputClassNames, StatefulSlot>
 
 // Every slot whose class is the same in every state, including those with no default class.
 const staticClassNames: Record<StaticSlot, string | undefined> = {
-  // The inline suggestion inherits this text colour, so one an app sets here reaches it.
+  // The input and inline suggestion inherit this text colour, so one an app sets here reaches both.
   control: 'border border-rm-border bg-rm-card text-rm-foreground',
   highlighter: undefined,
   highlighterSubstring: undefined,
@@ -47,7 +47,7 @@ const staticClassNames: Record<StaticSlot, string | undefined> = {
   inlineSuggestionPrefix: undefined,
   inlineSuggestionSuffix: undefined,
   suggestions:
-    'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
+    'z-[100] box-border w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
   suggestionsList:
     'm-0 max-h-64 list-none divide-y divide-rm-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
   suggestionDisplay: 'inline-block',
@@ -60,10 +60,14 @@ const staticClassNames: Record<StaticSlot, string | undefined> = {
 }
 const staticSlots = Object.keys(staticClassNames) as StaticSlot[]
 
+const normalizeClassName = (className: unknown): string | undefined =>
+  typeof className === 'string' && className.length > 0 ? className : undefined
+
 const resolve = <State>(
   className: SlotClassName<State> | undefined,
   state: State
-): string | undefined => (typeof className === 'function' ? className(state) : className)
+): string | undefined =>
+  normalizeClassName(typeof className === 'function' ? className(state) : className)
 
 /**
  * The class for each slot: its default classes and the app's, combined by the class merger.
@@ -73,11 +77,11 @@ export const mergeSlotClassNames = (
   merge: ClassMerger,
   ...classNames: Array<string | undefined>
 ): string | undefined => {
-  if (!classNames.some(Boolean)) {
+  const normalized = classNames.map((value) => normalizeClassName(value))
+  if (!normalized.some(Boolean)) {
     return undefined
   }
-  const merged = merge(...classNames)
-  return merged.length > 0 ? merged : undefined
+  return normalizeClassName(merge(...normalized))
 }
 
 /**
@@ -87,35 +91,36 @@ export const mergeSlotClassNames = (
  */
 export const buildClassNames = (
   merge: ClassMerger,
-  app: MentionsInputClassNames = {}
+  app?: MentionsInputClassNames
 ): MentionsInputClassNames => {
+  const slots = app ?? {}
   const classNames: MentionsInputClassNames = {
     input: (state) =>
       mergeSlotClassNames(
         merge,
         inputClassName,
         state.singleLine ? undefined : multiLineInputClassName,
-        resolve(app.input, state)
+        resolve(slots.input, state)
       ),
     // The focused class is merged here, so it can win over a conflicting item class.
     suggestionItem: (state) =>
       mergeSlotClassNames(
         merge,
         suggestionItemClassName,
-        resolve(app.suggestionItem, state),
-        state.focused ? app.suggestionItemFocused : undefined
+        resolve(slots.suggestionItem, state),
+        state.focused ? slots.suggestionItemFocused : undefined
       ),
     suggestionsStatus: (state) =>
       mergeSlotClassNames(
         merge,
         state.plainText ? statusClassName : undefined,
         state.plainText ? statusTypeClassNames[state.type] : undefined,
-        resolve(app.suggestionsStatus, state)
+        resolve(slots.suggestionsStatus, state)
       ),
   }
 
   for (const slot of staticSlots) {
-    classNames[slot] = mergeSlotClassNames(merge, staticClassNames[slot], app[slot])
+    classNames[slot] = mergeSlotClassNames(merge, staticClassNames[slot], slots[slot])
   }
 
   return classNames

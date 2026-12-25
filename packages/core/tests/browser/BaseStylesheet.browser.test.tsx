@@ -34,6 +34,7 @@ afterEach(() => {
   }
   document.documentElement.style.colorScheme = ''
   document.documentElement.style.removeProperty('--rm-popover')
+  document.documentElement.style.removeProperty('--rm-foreground')
 })
 
 interface FixtureProps {
@@ -41,6 +42,8 @@ interface FixtureProps {
   readonly classNames?: MentionsInputClassNames
   readonly style?: CSSProperties
   readonly suggestionsDisplay?: MentionsInputProps['suggestionsDisplay']
+  readonly suggestionsPortalHost?: MentionsInputProps['suggestionsPortalHost']
+  readonly anchorMode?: MentionsInputProps['anchorMode']
   readonly renderEmpty?: () => ReactNode
   readonly renderError?: () => ReactNode
   readonly placeholder?: string
@@ -52,6 +55,8 @@ const Fixture = ({
   classNames,
   style,
   suggestionsDisplay,
+  suggestionsPortalHost,
+  anchorMode,
   renderEmpty,
   renderError,
   placeholder,
@@ -66,6 +71,8 @@ const Fixture = ({
         aria-label="Composer"
         classNames={classNames}
         suggestionsDisplay={suggestionsDisplay}
+        suggestionsPortalHost={suggestionsPortalHost}
+        anchorMode={anchorMode}
         placeholder={placeholder}
       >
         <Mention trigger="@" data={data} renderEmpty={renderEmpty} renderError={renderError} />
@@ -160,12 +167,37 @@ describe('the base stylesheet, with no other CSS on the page', () => {
 
     const suggestions = slot('suggestions')
     await expect.poll(() => suggestions.style.width).not.toBe('')
-    const { width, right } = suggestions.getBoundingClientRect()
+    const { left, width, right } = suggestions.getBoundingClientRect()
     // 16rem, where the component gives them the width of the input.
     expect(Number.parseFloat(suggestions.style.width)).toBeLessThan(256)
     expect(width).toBe(256)
+    expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(document.documentElement.clientWidth)
   })
+
+  it.each([
+    ['near the left edge', { width: 200, marginLeft: 8 }, 'caret'],
+    ['at the right edge in caret mode', { width: 200, marginLeft: 'auto' }, 'caret'],
+    ['at the right edge in left anchor mode', { width: 200, marginLeft: 'auto' }, 'left'],
+  ] as const)(
+    'keeps inline suggestions of a narrow input inside the viewport %s',
+    async (_label, style, anchorMode) => {
+      addStylesheet(baseCss)
+      await renderBrowser(
+        <Fixture style={style} suggestionsPortalHost={null} anchorMode={anchorMode} />
+      )
+      await openSuggestions()
+
+      const suggestions = slot('suggestions')
+      expect(suggestions.closest('[data-slot="root"]')).not.toBeNull()
+      await expect.poll(() => suggestions.style.width).not.toBe('')
+      await expect.poll(() => suggestions.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
+      const { left, width, right } = suggestions.getBoundingClientRect()
+      expect(width).toBe(256)
+      expect(left).toBeGreaterThanOrEqual(0)
+      expect(right).toBeLessThanOrEqual(document.documentElement.clientWidth)
+    }
+  )
 
   it('lets a draft longer than the textarea scroll, and the highlighter with it', async () => {
     addStylesheet(baseCss)
@@ -237,6 +269,7 @@ describe('the base stylesheet, with no other CSS on the page', () => {
       .poll(() => document.querySelector('[data-slot="inline-suggestion-suffix"]'))
       .not.toBeNull()
 
+    expect(getComputedStyle(slot('input')).color).toBe('rgb(255, 255, 255)')
     expect(getComputedStyle(slot('inline-suggestion')).color).toBe('rgb(255, 255, 255)')
     const textColor = getComputedStyle(slot('inline-suggestion-text')).color
     const suffixColor = getComputedStyle(slot('inline-suggestion-suffix')).color
@@ -245,10 +278,13 @@ describe('the base stylesheet, with no other CSS on the page', () => {
     expect(suffixColor).toBe(textColor)
   })
 
-  it('gives inline suggestions the text colour a class sets on the control', async () => {
+  it('gives the input and inline suggestions the text colour a class sets on the control, even over :root --rm-foreground', async () => {
     addStylesheet(baseCss)
     addStylesheet('.dark-control { background: rgb(15, 23, 42); color: rgb(255, 255, 255); }')
-    await renderBrowser(
+    addStylesheet('.custom-hint { --rm-muted-foreground: rgb(56, 189, 248); }')
+    document.documentElement.style.setProperty('--rm-foreground', 'rgb(0, 0, 0)')
+
+    const { rerender } = await renderBrowser(
       <Fixture suggestionsDisplay="inline" classNames={{ control: 'dark-control' }} />
     )
     await userEvent.type(page.getByRole('combobox', { name: 'Composer' }), '@Wal')
@@ -256,10 +292,21 @@ describe('the base stylesheet, with no other CSS on the page', () => {
       .poll(() => document.querySelector('[data-slot="inline-suggestion-suffix"]'))
       .not.toBeNull()
 
+    expect(getComputedStyle(slot('input')).color).toBe('rgb(255, 255, 255)')
     expect(getComputedStyle(slot('inline-suggestion')).color).toBe('rgb(255, 255, 255)')
     expect(getComputedStyle(slot('inline-suggestion-suffix')).color).toMatch(
       /^(?:color\(srgb 1 1 1 \/ 0\.6\)|rgba\(255, 255, 255, 0\.6\))$/
     )
+
+    // Recoloring only the hint via --rm-muted-foreground on inlineSuggestion leaves input intact.
+    await rerender(
+      <Fixture
+        suggestionsDisplay="inline"
+        classNames={{ control: 'dark-control', inlineSuggestion: 'custom-hint' }}
+      />
+    )
+    expect(getComputedStyle(slot('input')).color).toBe('rgb(255, 255, 255)')
+    expect(getComputedStyle(slot('inline-suggestion-suffix')).color).toBe('rgb(56, 189, 248)')
   })
 
   it('styles plain-text empty and error statuses, leaves custom elements alone, and preserves MentionsText line breaks', async () => {

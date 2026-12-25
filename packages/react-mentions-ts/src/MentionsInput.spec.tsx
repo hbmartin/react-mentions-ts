@@ -41,7 +41,7 @@ describe('MentionsInput with default classes', () => {
       'w-full',
       'm-0',
       'box-border',
-      'text-rm-foreground',
+      'text-inherit',
       'h-full',
       'overflow-hidden',
       'resize-none'
@@ -70,7 +70,13 @@ describe('MentionsInput with default classes', () => {
     )
     await openSuggestions()
 
-    expect(slot('suggestions')).toHaveClass('z-[100]', 'w-full', 'min-w-[16rem]', 'bg-rm-popover')
+    expect(slot('suggestions')).toHaveClass(
+      'z-[100]',
+      'box-border',
+      'w-full',
+      'min-w-[16rem]',
+      'bg-rm-popover'
+    )
     expect(slot('suggestions-list')).toHaveClass('max-h-64', 'list-none', 'overflow-y-auto')
     for (const item of screen.getAllByRole('option')) {
       expect(item).toHaveClass(
@@ -240,6 +246,41 @@ describe('MentionsInput with default classes', () => {
       first?.includes('bg-rm-card')
     )
     expect(afterRerenderStaticCalls).toHaveLength(1)
+  })
+
+  it('tolerates null classNames and null slot values from untyped JavaScript callers', () => {
+    const { rerender } = render(
+      <MentionsInput value="" classNames={null as unknown as Record<string, string>}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    expect(slot('control').className).toBe('border border-rm-border bg-rm-card text-rm-foreground')
+
+    rerender(
+      <MentionsInput
+        value=""
+        classNames={{
+          control: null as unknown as undefined,
+          input: (() => null) as unknown as undefined,
+        }}
+      >
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    expect(slot('control').className).toBe('border border-rm-border bg-rm-card text-rm-foreground')
+    expect(slot('input')).toHaveClass('w-full', 'text-inherit')
+
+    rerender(
+      <MentionsInput
+        value=""
+        mergeClassNames={twMerge}
+        classNames={{ control: 'bg-gray-900 text-gray-100' }}
+      >
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    expect(slot('control').className).toBe('border border-rm-border bg-gray-900 text-gray-100')
+    expect(slot('input')).toHaveClass('text-inherit')
   })
 })
 

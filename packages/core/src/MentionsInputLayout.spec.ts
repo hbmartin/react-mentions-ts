@@ -502,7 +502,7 @@ describe('MentionsInputLayout', () => {
     }
   })
 
-  it('supports explicit above placement in a portal and prefers window dimensions when larger', () => {
+  it('supports explicit above placement in a portal and prefers laid-out document client dimensions over window inner dimensions', () => {
     const highlighter = document.createElement('div')
     const suggestions = document.createElement('div')
     const container = document.createElement('div')
@@ -540,7 +540,9 @@ describe('MentionsInputLayout', () => {
     Object.defineProperty(container, 'offsetWidth', { value: 220, configurable: true })
 
     try {
-      const position = calculateSuggestionsPosition({
+      // With a laid-out document (clientWidth = 140 < innerWidth = 260, as with a classic
+      // vertical scrollbar), the usable viewport width is clientWidth.
+      const withClient = calculateSuggestionsPosition({
         caretPosition: { left: 24, top: 30 },
         suggestionsPlacement: 'above',
         anchorMode: 'left',
@@ -550,7 +552,34 @@ describe('MentionsInputLayout', () => {
         container,
       })
 
-      expect(position).toEqual({
+      expect(withClient).toEqual({
+        left: 0,
+        position: 'fixed',
+        top: 54,
+        width: 140,
+      })
+
+      // When client dimensions are unavailable (0), fall back to window.innerWidth/innerHeight.
+      Object.defineProperty(document.documentElement, 'clientHeight', {
+        value: 0,
+        configurable: true,
+      })
+      Object.defineProperty(document.documentElement, 'clientWidth', {
+        value: 0,
+        configurable: true,
+      })
+
+      const withInnerFallback = calculateSuggestionsPosition({
+        caretPosition: { left: 24, top: 30 },
+        suggestionsPlacement: 'above',
+        anchorMode: 'left',
+        resolvedPortalHost: document.body,
+        suggestions,
+        highlighter,
+        container,
+      })
+
+      expect(withInnerFallback).toEqual({
         left: 30,
         position: 'fixed',
         top: 54,
@@ -1470,11 +1499,206 @@ describe('MentionsInputLayout', () => {
       })
 
       it('places a list by the width it is given when its minimum is not in pixels', () => {
-        // A percentage is of a containing block this code does not measure.
+        // A percentage or keyword is not resolved in pixels here.
+        for (const nonPixel of ['300%', 'auto', 'fit-content', 'max-content', '0px']) {
+          expect(
+            place(...inputAt(viewportWidth - 220), { portal: true, minWidth: nonPixel })
+          ).toMatchObject({ left: viewportWidth - 200 })
+          expect(place(...inputAt(0, 300), { minWidth: nonPixel })).toMatchObject({ left: 30 })
+        }
+      })
+
+      it('ignores malformed or negative pixel minimum widths instead of producing NaN', () => {
+        const originalGetComputedStyle = globalThis.getComputedStyle
+        const atRightEdge = inputAt(viewportWidth - 220)
+
+        for (const raw of ['px', 'NaNpx', '-20px']) {
+          Object.defineProperty(globalThis, 'getComputedStyle', {
+            configurable: true,
+            writable: true,
+            value: () =>
+              Object.assign(document.createElement('div').style, {
+                getPropertyValue: (prop: string) => (prop === 'min-width' ? raw : ''),
+              }),
+          })
+          try {
+            expect(place(...atRightEdge, { portal: true })).toMatchObject({
+              left: viewportWidth - 200,
+              width: 200,
+            })
+          } finally {
+            Object.defineProperty(globalThis, 'getComputedStyle', {
+              configurable: true,
+              writable: true,
+              value: originalGetComputedStyle,
+            })
+          }
+        }
+      })
+
+      it('keeps the start of an inline list wider than the viewport in view', () => {
+        const wider = `${(viewportWidth + 100).toString()}px`
+        expect(place(...inputAt(24, 200), { minWidth: wider })).toEqual({
+          left: -24,
+          top: 20,
+          width: 200,
+        })
+      })
+
+      it('clamps a portaled left-anchored list with a minimum width inside the viewport', () => {
         expect(
-          place(...inputAt(viewportWidth - 220), { portal: true, minWidth: '300%' })
-        ).toMatchObject({ left: viewportWidth - 200 })
-        expect(place(...inputAt(0, 300), { minWidth: '300%' })).toMatchObject({ left: 30 })
+          place(...inputAt(viewportWidth - 200, 200), {
+            portal: true,
+            anchorMode: 'left',
+            minWidth: '256px',
+          })
+        ).toMatchObject({
+          position: 'fixed',
+          left: viewportWidth - 256,
+          width: 200,
+        })
+      })
+
+      it('scales an inline list minimum width under a scaled container', () => {
+        const highlighter = document.createElement('div')
+        const container = document.createElement('div')
+        // scale(2): 300 layout px container is 600 screen px; 280 layout px minWidth is 560 screen px.
+        lay(
+          container,
+          { left: 0, top: 0, width: 600, height: 200 },
+          { offsetWidth: 300, offsetHeight: 100 }
+        )
+        lay(
+          highlighter,
+          { left: 0, top: 0, width: 400, height: 80 },
+          { offsetWidth: 200, offsetHeight: 40 }
+        )
+        // Caret at 30 * 2 = 60 screen px; 60 + 560 = 620 > 600, while 560 <= 600 -> right: 0.
+        expect(place(highlighter, container, { minWidth: '280px' })).toEqual({
+          right: 0,
+          top: 20,
+          width: 200,
+        })
+      })
+
+      it('accounts for horizontal padding and borders on a content-box minimum width, and not on border-box', () => {
+        const atRightEdge = inputAt(viewportWidth - 220)
+        const makeStyledList = (boxSizing: string) => {
+          const suggestions = document.createElement('div')
+          suggestions.style.minWidth = '256px'
+          suggestions.style.boxSizing = boxSizing
+          suggestions.style.paddingLeft = '8px'
+          suggestions.style.paddingRight = '8px'
+          suggestions.style.borderLeftWidth = '1px'
+          suggestions.style.borderRightWidth = '1px'
+          return suggestions
+        }
+
+        // content-box: rendered width is 256 + 16 + 2 = 274px.
+        expect(
+          calculateSuggestionsPosition({
+            caretPosition: { left: 30, top: 20 },
+            suggestionsPlacement: 'below',
+            anchorMode: 'caret',
+            resolvedPortalHost: document.body,
+            suggestions: makeStyledList('content-box'),
+            highlighter: atRightEdge[0],
+            container: atRightEdge[1],
+          })
+        ).toMatchObject({
+          left: viewportWidth - 274,
+          width: 200,
+        })
+
+        // border-box: rendered width stays 256px.
+        expect(
+          calculateSuggestionsPosition({
+            caretPosition: { left: 30, top: 20 },
+            suggestionsPlacement: 'below',
+            anchorMode: 'caret',
+            resolvedPortalHost: document.body,
+            suggestions: makeStyledList('border-box'),
+            highlighter: atRightEdge[0],
+            container: atRightEdge[1],
+          })
+        ).toMatchObject({
+          left: viewportWidth - 256,
+          width: 200,
+        })
+      })
+
+      it('applies portaled CSS margins after clamping visual edges to the viewport', () => {
+        const atRightEdge = inputAt(viewportWidth - 220)
+        const suggestions = document.createElement('div')
+        suggestions.style.minWidth = '256px'
+        suggestions.style.marginLeft = '8px'
+        suggestions.style.marginTop = '6px'
+        Object.defineProperty(suggestions, 'offsetHeight', { value: 60, configurable: true })
+
+        // Right edge clamps visual left to viewportWidth - 256; subtracting 8px margin puts CSS
+        // left at viewportWidth - 264 so the rendered box spans [viewportWidth - 256, viewportWidth].
+        expect(
+          calculateSuggestionsPosition({
+            caretPosition: { left: 30, top: 20 },
+            suggestionsPlacement: 'above',
+            anchorMode: 'caret',
+            resolvedPortalHost: document.body,
+            suggestions,
+            highlighter: atRightEdge[0],
+            container: atRightEdge[1],
+          })
+        ).toEqual({
+          position: 'fixed',
+          left: viewportWidth - 264,
+          // Above clamps visual top to 0; subtracting 6px margin yields -6 so visual top stays 0.
+          top: -6,
+          width: 200,
+        })
+      })
+
+      it('uses the container padding-box clientWidth when available for inline overflow checks', () => {
+        const highlighter = document.createElement('div')
+        const container = document.createElement('div')
+        // 300px border-box with 10px borders -> 280px padding-box (clientWidth).
+        lay(
+          container,
+          { left: 0, top: 0, width: 300, height: 100 },
+          { offsetWidth: 300, clientWidth: 280, clientLeft: 10 }
+        )
+        lay(
+          highlighter,
+          { left: 10, top: 0, width: 200, height: 40 },
+          { offsetWidth: 200, offsetHeight: 40 }
+        )
+        // Caret at 10 + 30 = 40; target.x = 10; padding right edge = 290.
+        // 40 + 256 = 296 > 290 (while 296 <= 310 border-box overshoot) -> right: 0.
+        expect(place(highlighter, container, { minWidth: '256px' })).toEqual({
+          right: 0,
+          top: 20,
+          width: 200,
+        })
+      })
+
+      it('reads computed styles from the suggestions element once during portal placement', () => {
+        const spy = vi.spyOn(globalThis, 'getComputedStyle')
+        const [highlighter, container] = inputAt(100)
+        const suggestions = listWithMinimum('256px')
+
+        try {
+          calculateSuggestionsPosition({
+            caretPosition: { left: 30, top: 20 },
+            suggestionsPlacement: 'below',
+            anchorMode: 'caret',
+            resolvedPortalHost: document.body,
+            suggestions,
+            highlighter,
+            container,
+          })
+          const suggestionCalls = spy.mock.calls.filter(([element]) => element === suggestions)
+          expect(suggestionCalls).toHaveLength(1)
+        } finally {
+          spy.mockRestore()
+        }
       })
     })
 
@@ -1530,11 +1754,11 @@ describe('MentionsInputLayout', () => {
 
     it("scales a portaled list's minimum width as its other lengths", () => {
       // The list is 800px wide on screen and at the caret, 100px across. A minimum of 500 of
-      // its own pixels is 1000px on screen, which leaves 24px before it in the viewport.
-      expect(window.innerWidth).toBe(1024)
+      // its own pixels is 1000px on screen, which clamps its visual start to viewportWidth - 1000.
+      const expectedScreenLeft = Math.max(0, window.innerWidth - 1000)
       expect(placeInProbedHost(2, 100, '500px')).toEqual({
         position: 'fixed',
-        left: (24 - 20) / 2,
+        left: (expectedScreenLeft - 20) / 2,
         top: 25,
         width: 400,
       })

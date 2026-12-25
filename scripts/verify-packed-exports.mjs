@@ -25,8 +25,28 @@ const STYLING_PACKAGES = ['class-variance-authority', 'clsx', 'tailwind-merge']
 // core must not.
 const DEFAULT_CLASS = 'bg-rm-card'
 
+const rootReadme = readFileSync(join(root, 'README.md'), 'utf8')
+const STYLED_README = join(root, 'packages/react-mentions-ts', 'README.md')
+
+const readNonEmptyFile = (filePath, label) => {
+  if (!existsSync(filePath)) {
+    throw new Error(`${label} is missing (${filePath})`)
+  }
+  const content = readFileSync(filePath, 'utf8')
+  if (content.trim().length === 0) {
+    throw new Error(`${label} is empty (${filePath})`)
+  }
+  return content
+}
+
 /** Packs the package in `directory`, unpacks it into the scratch app and returns its manifest. */
-const install = (directory) => {
+const install = (directory, { clearReadmeBeforePack = false, expectedReadme } = {}) => {
+  const diskReadmePath = join(root, directory, 'README.md')
+  if (clearReadmeBeforePack) {
+    // Remove any stale local copy so this check catches a broken `prepack` outside CI too.
+    rmSync(diskReadmePath, { force: true })
+  }
+
   // npm and tar come from the PATH the developer or the CI runner set up.
   const packArgs = ['pack', '--json', '--pack-destination', scratch]
   const packOptions = {
@@ -36,11 +56,14 @@ const install = (directory) => {
   }
   const packOutput = execFileSync('npm', packArgs, packOptions) // NOSONAR
   // `npm publish` reads the README for the registry from this directory once `postpack` has run.
-  if (!existsSync(join(root, directory, 'README.md'))) {
-    throw new Error(
-      `${directory} has no README.md after packing, so npm publish would send the registry none`
-    )
+  const diskReadme = readNonEmptyFile(
+    diskReadmePath,
+    `${directory}/README.md after packing (needed by npm publish)`
+  )
+  if (expectedReadme !== undefined && diskReadme !== expectedReadme) {
+    throw new Error(`${directory}/README.md after packing does not match the root README.md`)
   }
+
   // npm 12 keys the report by package name; earlier versions print an array.
   const [{ filename, name }] = Object.values(JSON.parse(packOutput))
 
@@ -48,6 +71,13 @@ const install = (directory) => {
   mkdirSync(installed, { recursive: true })
   const untarArgs = ['-xzf', join(scratch, filename), '-C', installed, '--strip-components=1']
   execFileSync('tar', untarArgs) // NOSONAR
+
+  const packedReadme = readNonEmptyFile(join(installed, 'README.md'), `${name} tarball README.md`)
+  if (expectedReadme !== undefined && packedReadme !== expectedReadme) {
+    throw new Error(`${name} tarball README.md does not match the root README.md`)
+  }
+  readNonEmptyFile(join(installed, 'LICENSE'), `${name} tarball LICENSE`)
+  readNonEmptyFile(join(installed, 'CHANGELOG.md'), `${name} tarball CHANGELOG.md`)
 
   return { filename, manifest: JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) }
 }
@@ -62,7 +92,10 @@ const inAnyDist = (name, text) => distFiles(name).some((content) => content.incl
 
 try {
   const core = install('packages/core')
-  const styled = install('packages/react-mentions-ts')
+  const styled = install('packages/react-mentions-ts', {
+    clearReadmeBeforePack: true,
+    expectedReadme: rootReadme,
+  })
   const manifests = [core.manifest, styled.manifest]
 
   const versions = [
@@ -241,4 +274,5 @@ for (const css of ${JSON.stringify([`${CORE}/styles/base.css`, `${STYLED}/styles
   )
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+  rmSync(STYLED_README, { force: true })
 }

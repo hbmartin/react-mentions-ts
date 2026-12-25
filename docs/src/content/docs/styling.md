@@ -35,7 +35,7 @@ A variable you do not set falls back to the color of the same name in your Tailw
 | Variable                  | What it colors                                                                           | Your Tailwind theme                     | Neutral color                 |
 | ------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
 | `--rm-card`               | Background of the control                                                                | `card`, then `background`               | `Field`                       |
-| `--rm-foreground`         | Text of the input                                                                        | `foreground`                            | `FieldText`                   |
+| `--rm-foreground`         | Text of the control, input, and inline suggestion                                        | `foreground`                            | `FieldText`                   |
 | `--rm-border`             | Borders of the control and the suggestions, and the lines between suggestions            | `border`                                | Translucent gray              |
 | `--rm-popover`            | Background of the suggestions                                                            | `popover`, then `background`            | `Canvas`                      |
 | `--rm-popover-foreground` | Text in the suggestions                                                                  | `popover-foreground`, then `foreground` | `CanvasText`                  |
@@ -82,9 +82,9 @@ Three slots also take a function of the slot's state:
 
 ## Overriding the default classes
 
-The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
+The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, or `text-gray-100` against `text-rm-foreground` on `control`, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
 
-To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput`. `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
+To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput` (or set a `--rm-*` theme variable instead). `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
 
 ```tsx
 import { twMerge } from 'tailwind-merge'
@@ -154,5 +154,7 @@ Customize the inline hint appearance via the `classNames` prop:
 | `inlineSuggestionText`   | The visible completion text                       |
 | `inlineSuggestionPrefix` | The already-typed portion (visually hidden)       |
 | `inlineSuggestionSuffix` | The remaining suggestion shown after the caret    |
+
+Both the input and the inline suggestion inherit their text color from `control` (`--rm-foreground` by default). Set a text color on `control` (with `mergeClassNames={twMerge}` for a conflicting Tailwind `text-*` class) or set `--rm-foreground` to color the typed text, placeholder, and hint together; setting a text color only on `input` does not reach the sibling inline suggestion. To recolor only the hint, style `inlineSuggestion` or set `--rm-muted-foreground`.
 
 See [demo/src/examples/MentionSelection.tsx](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/MentionSelection.tsx) and [demo/src/examples/mentionsClassNames.ts](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/mentionsClassNames.ts) for full styling examples.

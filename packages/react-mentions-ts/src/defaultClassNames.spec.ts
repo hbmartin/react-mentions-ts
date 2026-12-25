@@ -9,7 +9,7 @@ const resolve = <State>(className: SlotClassName<State> | undefined, state: Stat
 // The classes each slot had before the package was split, written out so a change to any
 // of them shows here.
 const INPUT = [
-  'w-full m-0 box-border text-rm-foreground transition placeholder:text-rm-muted-foreground',
+  'w-full m-0 box-border text-inherit transition placeholder:text-rm-muted-foreground',
   '[font-family:inherit] [font-size:inherit] [letter-spacing:inherit]',
 ].join(' ')
 const ITEM = [
@@ -37,7 +37,7 @@ describe('buildClassNames', () => {
       inlineSuggestionPrefix: undefined,
       inlineSuggestionSuffix: undefined,
       suggestions:
-        'z-[100] w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
+        'z-[100] box-border w-full min-w-[16rem] border border-rm-border bg-rm-popover text-rm-popover-foreground backdrop-blur supports-[backdrop-filter]:bg-rm-popover/95',
       suggestionsList:
         'm-0 max-h-64 list-none divide-y divide-rm-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
       suggestionDisplay: 'inline-block',
@@ -146,6 +146,72 @@ describe('buildClassNames', () => {
     expect(resolve(classNames.suggestionsStatus, { type: 'error', plainText: true })).toBe(
       'py-2.5 text-left text-sm leading-relaxed px-2 text-rose-600'
     )
+  })
+
+  it('strips text-rm-foreground on control and text-inherit on input for conflicting colors with twMerge while keeping them for font sizes', () => {
+    const colored = buildClassNames(twMerge, {
+      control: 'bg-gray-900 text-gray-100',
+      input: 'text-gray-100',
+    })
+    expect(colored.control).toBe('border border-rm-border bg-gray-900 text-gray-100')
+    const coloredInput = resolve(colored.input, { singleLine: true })?.split(' ')
+    expect(coloredInput).toContain('text-gray-100')
+    expect(coloredInput).not.toContain('text-inherit')
+
+    const sized = buildClassNames(twMerge, {
+      control: 'text-sm',
+      input: 'text-sm',
+    })
+    expect(sized.control).toBe('border border-rm-border bg-rm-card text-rm-foreground text-sm')
+    const sizedInput = resolve(sized.input, { singleLine: true })?.split(' ')
+    expect(sizedInput).toContain('text-inherit')
+    expect(sizedInput).toContain('text-sm')
+  })
+
+  it('tolerates null classNames and normalizes null or non-string slot values before calling a custom merger', () => {
+    const fromNull = buildClassNames(
+      joinClassNames,
+      null as unknown as Parameters<typeof buildClassNames>[1]
+    )
+    expect(fromNull.control).toBe('border border-rm-border bg-rm-card text-rm-foreground')
+
+    const receivedArgs: Array<Array<string | undefined>> = []
+    const strictMerger = (...parts: Array<string | undefined>): string => {
+      receivedArgs.push(parts)
+      for (const part of parts) {
+        if (part !== undefined && typeof part !== 'string') {
+          throw new TypeError(`Unexpected non-string part: ${String(part)}`)
+        }
+      }
+      return parts.filter(Boolean).join(' ')
+    }
+
+    const sanitized = buildClassNames(strictMerger, {
+      control: null as unknown as undefined,
+      highlighter: null as unknown as undefined,
+      input: (() => null) as unknown as undefined,
+      suggestionItem: false as unknown as undefined,
+      suggestionItemFocused: null as unknown as undefined,
+      suggestionsStatus: (() => 123) as unknown as undefined,
+    })
+
+    expect(sanitized.control).toBe('border border-rm-border bg-rm-card text-rm-foreground')
+    expect(sanitized.highlighter).toBeUndefined()
+    expect(resolve(sanitized.input, { singleLine: true })).toBe(INPUT)
+    expect(resolve(sanitized.suggestionItem, { focused: true })).toBe(ITEM)
+    expect(
+      resolve(sanitized.suggestionsStatus, { type: 'empty', plainText: false })
+    ).toBeUndefined()
+    expect(
+      receivedArgs.every((args) =>
+        args.every((arg) => arg === undefined || typeof arg === 'string')
+      )
+    ).toBe(true)
+
+    // A custom merger that returns null at runtime degrades cleanly to undefined.
+    const nullReturningMerger = () => null as unknown as string
+    const degraded = buildClassNames(nullReturningMerger, { control: 'custom' })
+    expect(degraded.control).toBeUndefined()
   })
 
   it('gives a class function of the app the state of its slot', () => {
