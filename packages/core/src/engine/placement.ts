@@ -38,18 +38,23 @@ export function place(measurement: Measurement): SuggestionsPosition {
     width: width / target.scaleX,
     top: (y - target.y) / target.scaleY,
   }
+  // Inside its container, a list that would pass the edge ends at it instead.
+  const edge = target.x + measurement.containerWidth
+  const flush = !portal && !measurement.pinned && left + rendered > edge
+  const start = flush ? edge - rendered : left
+  // A portaled list is kept in the viewport. So is a list wider than its container, which no
+  // place in the container fits. A list wider than the viewport keeps its start in view.
+  const inView =
+    portal || rendered > measurement.containerWidth
+      ? Math.max(0, Math.min(measurement.viewportWidth - rendered, start))
+      : start
   if (portal) {
     position.position = 'fixed'
   }
-  // No place in the container fits a list wider than it, so that list is kept in the viewport
-  // as a portaled one is. A list wider than the viewport keeps its start in view.
-  if (portal || rendered > measurement.containerWidth) {
-    position.left =
-      (Math.max(0, Math.min(measurement.viewportWidth - rendered, left)) - target.x) / target.scaleX
-  } else if (!measurement.pinned && left + rendered > target.x + measurement.containerWidth) {
+  if (flush && inView === start) {
     position.right = 0
   } else {
-    position.left = (left - target.x) / target.scaleX
+    position.left = (inView - target.x) / target.scaleX
   }
   return position
 }

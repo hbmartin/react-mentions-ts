@@ -1437,28 +1437,37 @@ describe('MentionsInputLayout', () => {
         })
       })
 
-      it.each(['caret', 'left'] as const)(
-        'keeps a list wider than its container in the viewport, anchored to the %s',
-        (anchorMode) => {
-          // No place in a 200px container fits 256px, so the list is kept in the viewport as
-          // a portaled one is. Where it has room it starts where it is anchored: ending at the
-          // container's edge would start it 56px before the container.
-          const start = anchorMode === 'caret' ? 30 : 0
-          expect(place(...inputAt(0), { anchorMode, minWidth: '256px' })).toEqual({
-            left: start,
-            top: 20,
-            width: 200,
-          })
+      // No place in a 200px container fits 256px. The list is placed as one that fits, and
+      // only moved when that place is outside the viewport.
+      it('ends a list wider than its container at the edge where that is in the viewport', () => {
+        // It starts 56px before the container, as a list with a wider minimum always has.
+        // Beside the caret it would be cut off by a panel that ends where the input does.
+        const flush = { right: 0, top: 20, width: 200 }
 
-          // At the right edge it moves left until it ends inside the viewport.
-          const containerLeft = viewportWidth - 220
-          expect(place(...inputAt(containerLeft), { anchorMode, minWidth: '256px' })).toEqual({
-            left: viewportWidth - 256 - containerLeft,
-            top: 20,
-            width: 200,
-          })
-        }
-      )
+        expect(place(...inputAt(400), { minWidth: '256px' })).toEqual(flush)
+        expect(place(...inputAt(viewportWidth - 220), { minWidth: '256px' })).toEqual(flush)
+      })
+
+      it('moves a list wider than its container back into the viewport', () => {
+        // Ending at the edge of a container at 8px to 208px, the list would start at -48px.
+        expect(place(...inputAt(8), { minWidth: '256px' })).toEqual({
+          left: -8,
+          top: 20,
+          width: 200,
+        })
+
+        // Pinned to a control at the right edge, it would end 36px past the viewport.
+        const containerLeft = viewportWidth - 220
+        expect(place(...inputAt(containerLeft), { anchorMode: 'left', minWidth: '256px' })).toEqual(
+          { left: viewportWidth - 256 - containerLeft, top: 20, width: 200 }
+        )
+        // With room, it stays pinned.
+        expect(place(...inputAt(8), { anchorMode: 'left', minWidth: '256px' })).toEqual({
+          left: 0,
+          top: 20,
+          width: 200,
+        })
+      })
 
       it('places a list by the width it is given when its minimum is not in pixels', () => {
         // A percentage is of a containing block this code does not measure.

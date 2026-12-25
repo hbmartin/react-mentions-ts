@@ -715,7 +715,8 @@ describe('highlighter box follows the input box', () => {
       .toBeLessThanOrEqual(1)
   })
 
-  // No place inside a 200px root fits a 256px list, so it is kept in the viewport instead.
+  // No place inside a 200px root fits a 256px list. It is placed as a list that fits, and only
+  // moved when that place is outside the viewport.
   const NarrowRootFixture = ({
     atRightEdge,
     anchorMode,
@@ -735,33 +736,54 @@ describe('highlighter box follows the input box', () => {
     </div>
   )
 
-  it.each(['caret', 'left'] as const)(
-    'keeps a list wider than the input it is inside in the viewport, anchored to the %s',
-    async (anchorMode) => {
-      await renderBrowser(<NarrowRootFixture atRightEdge anchorMode={anchorMode} />)
-
-      const list = await openListAtCaret()
-
-      expect(list.closest('[data-slot="root"]')).not.toBeNull()
-      expect(list.getBoundingClientRect().width).toBe(256)
-      // The viewport as the placement measures it, which counts the room of a page scrollbar.
-      await expect
-        .poll(() => list.getBoundingClientRect().right)
-        .toBeLessThanOrEqual(window.innerWidth)
+  const openWideListInRoot = async () => {
+    const list = await openListAtCaret()
+    const root = list.closest('[data-slot="root"]')
+    if (!root) {
+      throw new Error('Expected the list inside the root')
     }
-  )
+    expect(list.getBoundingClientRect().width).toBe(256)
+    return { list, root }
+  }
 
-  it('starts a list wider than the input it is inside at the caret where it has room', async () => {
-    // Ending at the root's edge, the list would start before the root, off screen here.
+  it('ends a list wider than the input it is inside at the edge of a panel that clips', async () => {
+    // The input ends where the panel does. Beside the caret, the list would be cut off.
+    await renderBrowser(
+      <div data-testid="panel" style={{ width: 360, paddingBottom: 120, overflow: 'hidden' }}>
+        <NarrowRootFixture atRightEdge />
+      </div>
+    )
+
+    const { list, root } = await openWideListInRoot()
+    const panel = page.getByTestId('panel').element().getBoundingClientRect()
+
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().right - root.getBoundingClientRect().right))
+      .toBeLessThanOrEqual(1)
+    expect(list.getBoundingClientRect().left).toBeGreaterThanOrEqual(panel.left)
+    expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(panel.right)
+  })
+
+  it('moves a list wider than the input it is inside back into the viewport', async () => {
+    // Ending at the edge of a root at the left of the page, the list would start off screen.
     await renderBrowser(<NarrowRootFixture atRightEdge={false} />)
 
-    const list = await openListAtCaret()
+    const { list, root } = await openWideListInRoot()
 
-    expect(list.closest('[data-slot="root"]')).not.toBeNull()
-    expect(list.getBoundingClientRect().width).toBe(256)
+    expect(root.getBoundingClientRect().left).toBeLessThan(56)
+    await expect.poll(() => Math.abs(list.getBoundingClientRect().left)).toBeLessThanOrEqual(1)
+  })
+
+  it('moves a list pinned to a control narrower than it back into the viewport', async () => {
+    // Pinned to a control at the right of the page, the list would end off screen.
+    await renderBrowser(<NarrowRootFixture atRightEdge anchorMode="left" />)
+
+    const { list } = await openWideListInRoot()
+
+    // The viewport as the placement measures it, which counts the room of a page scrollbar.
     await expect
-      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
-      .toBeLessThanOrEqual(1)
+      .poll(() => list.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(window.innerWidth)
   })
 
   it.each([
