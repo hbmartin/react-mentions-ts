@@ -1,5 +1,7 @@
 // pnpm exec jscodeshift -t path/to/v7.cjs --extensions=tsx,jsx src
-// Migrate static Mention definitions without changing persisted markup.
+// Migrate static Mention definitions without changing persisted markup. A trigger or markup
+// held in a const of the same file is read from there, and each definition becomes a module
+// constant above the component that uses it.
 module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
   const root = j(file.source)
@@ -26,11 +28,83 @@ module.exports = function migrate(file, api, options = {}) {
   }
   const edits = []
   const constants = new Map()
+  const definitions = new Map()
+  const hoisted = new Map()
+  const blocks = new Map()
   const factory = local('createMarkupSerializer') || 'createMarkupSerializer'
   const read = (node) => file.source.slice(node.start, node.end)
   const attr = (node, name) => node.attributes.find((item) => item.name?.name === name)
   const expr = (attribute) => attribute?.value?.expression ?? attribute?.value
   const literal = (node) => (typeof node?.value === 'string' ? node.value : undefined)
+  // The one declaration of a name that the code at this path sees.
+  const binding = (path, name) => {
+    const found = path.scope?.lookup(name)?.getBindings()[name]
+    return found?.length === 1 ? found[0] : undefined
+  }
+  // Follow a name to the value of its const in this file. An import, a parameter or a
+  // reassigned variable has no value to read here, and comes back as the name it is.
+  const resolve = (path, node) => {
+    for (let hops = 0; hops < 5; hops++) {
+      while (/^(TSAs|TSSatisfies|TSNonNull|Parenthesized)Expression$/u.test(node?.type)) {
+        node = node.expression
+      }
+      const declared = node?.type === 'Identifier' ? binding(path, node.name) : undefined
+      const declarator = declared?.parent.node
+      if (
+        declarator?.type !== 'VariableDeclarator' ||
+        declarator.id !== declared.node ||
+        declared.parent.parent.node.kind !== 'const' ||
+        !declarator.init
+      ) {
+        break
+      }
+      path = declared
+      node = declarator.init
+    }
+    return node
+  }
+  // A regex literal, new RegExp(...) or the library's makeTriggerRegex(...).
+  const pattern = (node) =>
+    Boolean(node?.regex) ||
+    node?.type === 'RegExpLiteral' ||
+    ((node?.type === 'NewExpression' || node?.type === 'CallExpression') &&
+      node.callee.type === 'Identifier' &&
+      (node.callee.name === 'RegExp' || node.callee.name === local('makeTriggerRegex')))
+  const statementOf = (path) => {
+    while (path.parent && path.parent.node.type !== 'Program') {
+      path = path.parent
+    }
+    return path.parent ? path.node : undefined
+  }
+  // Where a constant can go so that it is set before this element's component runs: above
+  // the statement that holds the element, and above that statement's own comments.
+  const anchorOf = (path) => {
+    const statement = statementOf(path)
+    if (!statement) {
+      return undefined
+    }
+    const comments = [...(statement.comments ?? []), ...(statement.leadingComments ?? [])]
+    const at = Math.min(statement.start, ...comments.map((comment) => comment.start))
+    // The serializers it reads are declared after the last import.
+    return at > imports.at(-1).end ? at : undefined
+  }
+  // Whether a displayTransform can be read from a constant placed at the anchor: a name
+  // that the module imports, declares as a function, or sets in an earlier const.
+  const movable = (path, node, anchor) => {
+    const declared = node.type === 'Identifier' ? binding(path, node.name) : undefined
+    const statement = declared && statementOf(declared)
+    if (!statement || !path.scope.lookup(node.name).isGlobal) {
+      return false
+    }
+    const declaration = statement.declaration ?? statement
+    return (
+      statement.type === 'ImportDeclaration' ||
+      declaration.type === 'FunctionDeclaration' ||
+      (declaration.type === 'VariableDeclaration' &&
+        declaration.kind === 'const' &&
+        statement.end <= anchor)
+    )
+  }
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
     const element = path.node
@@ -39,9 +113,14 @@ module.exports = function migrate(file, api, options = {}) {
     groups.set(container, group)
     const definition = attr(element, 'definition')
     if (definition) {
-      const properties = expr(definition)?.properties
+      // A definition or serializer may be a constant, as this transform writes them.
+      const properties = resolve(path, expr(definition))?.properties
       const field = (name) =>
-        properties?.find((property) => (property.key?.name ?? property.key?.value) === name)?.value
+        resolve(
+          path,
+          properties?.find((property) => (property.key?.name ?? property.key?.value) === name)
+            ?.value
+        )
       const writer = field('serializer')
       const template =
         writer?.type === 'CallExpression' && writer.callee.name === factory
@@ -53,18 +132,17 @@ module.exports = function migrate(file, api, options = {}) {
       group.push({ existing: true, kind: dynamic ? undefined : literal(field('kind')), template })
       return
     }
-    const triggerNode = expr(attr(element, 'trigger'))
+    const triggerNode = resolve(path, expr(attr(element, 'trigger')))
     const trigger = triggerNode ? literal(triggerNode) : '@'
     const markup = expr(attr(element, 'markup'))
     const transform = expr(attr(element, 'displayTransform'))
-    const base = markup ? literal(markup) : (trigger ?? '@') + '[__display__](__id__)'
+    const base = markup
+      ? literal(resolve(path, markup))
+      : (trigger ?? '@') + '[__display__](__id__)'
     const uncertain =
       element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute') ||
-      (trigger === undefined &&
-        !triggerNode?.regex &&
-        triggerNode?.type !== 'RegExpLiteral' &&
-        !markup)
-    group.push({ element, trigger, base, markup, transform, uncertain })
+      (trigger === undefined && !pattern(triggerNode) && !markup)
+    group.push({ path, element, trigger, base, markup, transform, uncertain })
   })
   for (const siblings of groups.values()) {
     const group = siblings.filter((item) => !item.existing)
@@ -91,7 +169,7 @@ module.exports = function migrate(file, api, options = {}) {
       continue
     }
     for (const item of group) {
-      const { element, trigger, markup, transform, base } = item
+      const { path, element, trigger, markup, transform, base } = item
       const duplicate =
         existing.has(trigger) || group.filter((other) => other.trigger === trigger).length > 1
       const shared =
@@ -137,11 +215,6 @@ module.exports = function migrate(file, api, options = {}) {
       }
       const fields = ['kind: ' + JSON.stringify(kind), 'serializer: ' + serializer]
       if (transform) {
-        if (transform.type.endsWith('FunctionExpression')) {
-          api.report(
-            'Keep displayTransform stable between renders at line ' + element.loc.start.line
-          )
-        }
         fields.push('displayTransform: ' + read(transform))
       }
       for (const name of ['markup', 'displayTransform']) {
@@ -150,15 +223,57 @@ module.exports = function migrate(file, api, options = {}) {
           edits.push([node.start, node.end, ''])
         }
       }
+      if (markup?.type === 'Identifier' && base !== undefined) {
+        // Its text is copied: a serializer is declared before the constant is set.
+        api.report(
+          'Remove ' +
+            markup.name +
+            ' if nothing else reads it: line ' +
+            element.loc.start.line +
+            ' no longer does'
+        )
+      }
+      // A stable definition is a module constant. One whose parts exist only inside the
+      // component stays where it is, with its serializer already a constant.
+      const anchor = base === undefined ? undefined : anchorOf(path)
+      let value = '{' + fields.join(', ') + '}'
+      if (anchor !== undefined && (!transform || movable(path, transform, anchor))) {
+        const text = '{ ' + fields.join(', ') + ' }'
+        let name = definitions.get(text)
+        if (name === undefined || hoisted.get(name) > anchor) {
+          let suffix = hoisted.size + 1
+          while (
+            file.source.includes('mentionDefinition' + suffix) ||
+            hoisted.has('mentionDefinition' + suffix)
+          ) {
+            suffix++
+          }
+          name = 'mentionDefinition' + suffix
+          definitions.set(text, name)
+          hoisted.set(name, anchor)
+          blocks.set(anchor, [...(blocks.get(anchor) ?? []), 'const ' + name + ' = ' + text])
+        }
+        value = name
+      } else if (transform) {
+        api.report(
+          'Keep displayTransform stable between renders at line ' +
+            element.loc.start.line +
+            ': its definition stays inline'
+        )
+      }
       edits.push([
         element.typeParameters?.end ?? element.name.end,
         element.typeParameters?.end ?? element.name.end,
-        ' definition={{' + fields.join(', ') + '}}',
+        ' definition={' + value + '}',
       ])
     }
   }
   if (!edits.length) {
     return
+  }
+  for (const [anchor, declarations] of blocks) {
+    const indent = '\n' + /[\t ]*$/u.exec(file.source.slice(0, anchor))[0]
+    edits.push([anchor, anchor, declarations.join(indent) + '\n' + indent])
   }
   if (constants.size) {
     const declarations = Array.from(

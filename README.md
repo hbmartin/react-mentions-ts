@@ -856,7 +856,7 @@ Start with representative **saved** values and the old child order. From your ap
 pnpm dlx jscodeshift -t ./node_modules/react-mentions-ts/codemods/v7.cjs --extensions=tsx,jsx --dry --print src
 ```
 
-The transform handles named imports, literal templates and direct siblings. It hoists serializers and preserves automatic suffixes such as `|0` and `|1`. Review fragments, conditional children, dynamic formats, spreads, callback reports and custom writers manually. Keep the exact historical templates in the editor and when rendering saved text. Changing a kind alone cannot distinguish identical stored bytes.
+The transform handles named imports, literal templates and direct siblings. It reads a `trigger` or `markup` held in a `const` of the same file, such as `trigger={FORMULA_TRIGGER}`. It hoists serializers and preserves automatic suffixes such as `|0` and `|1`. Each definition becomes a module constant above the component that uses it, so its reference is stable. A definition stays inline, and its line is reported, when its `displayTransform` is written inline or set inside the component: move that function out of the component, or keep it stable between renders. Review fragments, conditional children, constants imported from another file, dynamic formats, spreads, callback reports and custom writers manually. Keep the exact historical templates in the editor and when rendering saved text. Changing a kind alone cannot distinguish identical stored bytes.
 
 ```tsx
 import { Mention, MentionsInput, MentionsText, createMarkupSerializer } from 'react-mentions-ts'

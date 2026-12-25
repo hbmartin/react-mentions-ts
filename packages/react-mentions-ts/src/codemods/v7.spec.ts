@@ -22,7 +22,11 @@ it('preserves v6 markers and JSX type arguments, respecting local import names',
   expect(report).toHaveBeenCalledWith(expect.stringContaining('onMentionsChange'))
   expect(output).toContain('factory("@[__display__](__id__)|0")')
   expect(output).toContain('factory("@[__display__](__id__)|1")')
-  expect(output).toContain('<M<Person> definition={{kind: "@-1"')
+  expect(output).toContain(
+    'const mentionDefinition1 = { kind: "@-1", serializer: mentionSerializer1 }'
+  )
+  expect(output).toContain('<M<Person> definition={mentionDefinition1} data={people}')
+  expect(output).toContain('<M definition={mentionDefinition2} data={teams}')
   expect(run(output ?? '').output).toBeUndefined()
 })
 
@@ -52,9 +56,17 @@ it('reserves shorthand kinds when naming a duplicate pair during migration', () 
     </Box>`)
   // Without a definition the third child will be bound with kind "@-1".
   // Derive each effective kind exactly as binding does for these literal props.
+  const kinds = new Map(
+    Array.from(output!.matchAll(/const (\w+) = \{ kind: "([^"]+)"/g), ([, name, kind]) => [
+      name,
+      kind,
+    ])
+  )
   const children = Array.from(
     output!.matchAll(/<Mention ([^>]+)\/>/g),
-    ([, props]) => /kind:\s*"([^"]+)"/.exec(props)?.[1] ?? /trigger="([^"]+)"/.exec(props)?.[1]
+    ([, props]) =>
+      kinds.get(/definition=\{(\w+)\}/.exec(props)?.[1] ?? '') ??
+      /trigger="([^"]+)"/.exec(props)?.[1]
   )
   expect(children).toHaveLength(3)
   expect(new Set(children).size).toBe(3)
@@ -111,4 +123,138 @@ it('keeps a distinct explicit format out of automatic writer numbering', () => {
     const input = <Box><Mention definition={{kind: "@", serializer: createMarkupSerializer("team:__id__")}} /><Mention /></Box>`)
   expect(report).not.toHaveBeenCalled()
   expect(output).toContain('createMarkupSerializer("@[__display__](__id__)")')
+})
+
+describe('a trigger or markup held in a constant', () => {
+  it('is read from a const of the same file', () => {
+    const { output, report } =
+      run(`import { Mention, makeTriggerRegex as make } from 'react-mentions-ts'
+      const LITERAL = /(=(\\w*))$/
+      const BUILT = new RegExp('(~(\\w*))$')
+      const MADE = make(':', { allowSpaceInQuery: true })
+      const NAME = '#' as const
+      const ALIAS = NAME
+      const FORMAT = '{{__id__}}'
+      const a = <Box><Mention trigger={LITERAL} /></Box>
+      const b = <Box><Mention trigger={BUILT} markup={FORMAT} /></Box>
+      const c = <Box><Mention trigger={MADE} /></Box>
+      const d = <Box><Mention trigger={ALIAS} markup={FORMAT} /></Box>`)
+    // As in v6: a RegExp trigger with no markup stores the default format.
+    expect(output).toContain(
+      'const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)")'
+    )
+    expect(output).toContain('const mentionSerializer2 = createMarkupSerializer("{{__id__}}")')
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "mention-1", serializer: mentionSerializer1 }'
+    )
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger={LITERAL} />')
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger={MADE} />')
+    expect(output).toContain(
+      'const mentionDefinition3 = { kind: "#", serializer: mentionSerializer2 }'
+    )
+    expect(output).toContain('<Mention definition={mentionDefinition3} trigger={ALIAS}')
+    expect(output).not.toContain('markup=')
+    // The two that passed FORMAT no longer read it.
+    expect(report.mock.calls).toEqual([
+      [expect.stringContaining('Remove FORMAT')],
+      [expect.stringContaining('Remove FORMAT')],
+    ])
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    ['an import', `import { CUSTOM } from './triggers'`, ''],
+    ['a parameter', '', 'CUSTOM'],
+    ['a variable that can change', `let CUSTOM = '#'`, ''],
+    [
+      'a helper of another library',
+      `import { makeTriggerRegex } from './own'\nconst CUSTOM = makeTriggerRegex(':')`,
+      '',
+    ],
+  ])('is still reported when it is %s', (_name, declaration, parameter) => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      ${declaration}
+      const Input = (${parameter}) => <Box><Mention trigger={CUSTOM} /></Box>`)
+    expect(output).toBeUndefined()
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+  })
+})
+
+describe('a stable definition', () => {
+  const editor = (transform: string) => `import { Mention } from 'react-mentions-ts'
+    import { imported } from './labels'
+    const earlier = (id) => String(id)
+    function declared(id) { return String(id) }
+
+    /** The editor. */
+    export function Editor({ passed }) {
+      const inner = useCallback((id) => String(id), [])
+      return <Box><Mention trigger="#" markup="#__id__" displayTransform={${transform}} /></Box>
+    }
+    const later = (id) => String(id)`
+
+  it.each(['imported', 'earlier', 'declared'])(
+    'becomes a constant above the component and its comment, with %s as transform',
+    (transform) => {
+      const { output, report } = run(editor(transform))
+      expect(output).toContain(
+        `const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: ${transform} }\n\n    /** The editor. */\n    export function Editor`
+      )
+      expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#"')
+      expect(report).not.toHaveBeenCalled()
+      expect(run(output!).output).toBeUndefined()
+    }
+  )
+
+  it.each(['inner', 'passed', 'later', '(id) => String(id)', 'labels.short'])(
+    'stays inline, with a report, when its transform %s is not set by then',
+    (transform) => {
+      const { output, report } = run(editor(transform))
+      expect(output).toContain(
+        `<Mention definition={{kind: "#", serializer: mentionSerializer1, displayTransform: ${transform}}} trigger="#"`
+      )
+      expect(output).not.toContain('mentionDefinition')
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
+      expect(run(output!).output).toBeUndefined()
+    }
+  )
+
+  it('is shared by two inputs that store the same', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const a = <Box><Mention trigger="#" markup="#__id__"/></Box>
+      const b = <Box><Mention trigger="#" markup="#__id__"/></Box>`)
+    expect(output!.match(/const mentionDefinition\d/g)).toEqual(['const mentionDefinition1'])
+    expect(output!.match(/definition=\{mentionDefinition1\}/g)).toHaveLength(2)
+  })
+
+  it('stays inline on the line of the imports, where its serializer is not yet set', () => {
+    const { output } = run(
+      `import { Mention } from 'react-mentions-ts';const a = <Box><Mention trigger="#" markup="#__id__"/></Box>`
+    )
+    expect(output).toContain(
+      '<Mention definition={{kind: "#", serializer: mentionSerializer1}} trigger="#"'
+    )
+  })
+
+  it('lets a second run continue the numbering of a group it half migrated', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)|0")
+      const mentionDefinition1 = { kind: "@", serializer: mentionSerializer1 }
+      const input = <Box><Mention definition={mentionDefinition1} /><Mention /><Mention /></Box>`)
+    expect(report).not.toHaveBeenCalled()
+    expect(output).toContain(
+      'const mentionSerializer2 = createMarkupSerializer("@[__display__](__id__)|1")'
+    )
+    expect(output).toContain(
+      'const mentionSerializer3 = createMarkupSerializer("@[__display__](__id__)|2")'
+    )
+    expect(output).toContain(
+      'const mentionDefinition2 = { kind: "@-1", serializer: mentionSerializer2 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition3 = { kind: "@-2", serializer: mentionSerializer3 }'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
 })
