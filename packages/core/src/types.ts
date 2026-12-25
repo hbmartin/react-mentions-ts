@@ -159,8 +159,9 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
 /**
  * The definition a `Mention` takes: a `MentionDefinition` that may leave its `serializer`
  * out. The mention is then stored as its trigger alone would store it: the trigger, then
- * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Saved text has no trigger to
- * go by, so `MentionsText` and the parsing helpers need the serializer.
+ * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s of one input
+ * that would be stored alike that way throw. Saved text has no trigger to go by, so
+ * `MentionsText` and the parsing helpers need the serializer.
  */
 type MentionChildDefinition = Omit<MentionDefinition, 'serializer'> & {
   readonly serializer?: MentionSerializer
@@ -213,17 +214,15 @@ export interface MentionSelectionChangeEvent {
 }
 /**
  * What a pick chose: a copy of the suggestion, with the display it was listed under and
- * without `highlights`, the ranges of the list's search match.
+ * without `highlights`, the ranges of the list's search match. Its other fields are typed
+ * as `MentionDataItem` requires them of the data, and no more strictly: an item declared as
+ * an `interface` that extends `Record<string, unknown>` keeps no named field there, so they
+ * are `unknown` here too. A type alias keeps them.
  */
 export type MentionChoice<Extra extends Record<string, unknown>> = {
   readonly id: MentionIdentifier
   readonly display: string
-} & {
-  // Not Omit, which keeps no named field of an interface that extends Record<string, unknown>.
-  readonly [
-    Key in keyof Extra as Key extends 'id' | 'display' | 'highlights' ? never : Key
-  ]: Extra[Key]
-}
+} & Readonly<Omit<Extra, 'id' | 'display' | 'highlights'>>
 
 export interface MentionsInputChangeEvent<
   Extra extends Record<string, unknown> = Record<string, unknown>,

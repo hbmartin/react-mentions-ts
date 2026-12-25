@@ -60,7 +60,10 @@ describe('what a pick reports', () => {
     change: MentionsInputChangeEvent<Extra>
   ) => (change.cause.type === 'pick' ? change.cause.choice : null)
 
-  it('carries the fields of the item', () => {
+  it('carries the fields that the data must have', () => {
+    assertType(<Mention<Person> data={[{ id: 1, team: 'core' }]} />)
+    // @ts-expect-error The data of a type alias must have its fields.
+    assertType(<Mention<Person> data={[{ id: 1 }]} />)
     const typed: MentionsInputChangeHandler<Person> = (change) => {
       const choice = choiceOf(change)
       expectTypeOf(choice?.team).toEqualTypeOf<string | undefined>()
@@ -69,12 +72,19 @@ describe('what a pick reports', () => {
       // @ts-expect-error The ranges of the list's match are not part of the item.
       void choice?.highlights
     }
+    assertType(typed)
+  })
+
+  it('promises no field that the data may leave out', () => {
+    // The data of an interface that extends Record<string, unknown> may leave `team` out,
+    assertType(<Mention<Member> data={[{ id: 1 }]} />)
     const extending: MentionsInputChangeHandler<Member> = (change) => {
       const choice = choiceOf(change)
-      expectTypeOf(choice?.team).toEqualTypeOf<string | undefined>()
+      // so a pick does not say that it is a string.
+      expectTypeOf(choice?.team).toEqualTypeOf<unknown>()
       expectTypeOf(choice?.display).toEqualTypeOf<string | undefined>()
     }
-    assertType([typed, extending])
+    assertType(extending)
   })
 
   it('knows only the id and display of an item with no type', () => {

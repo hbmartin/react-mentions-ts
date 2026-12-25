@@ -36,6 +36,35 @@ describe('readConfigFromChildren', () => {
       ],
     })
   })
+  it('refuses two mentions that leave the serializer out and would be stored alike', () => {
+    const word = (
+      <Mention key="word" data={[]} trigger={/(:(\w*))$/} definition={{ kind: 'word' }} />
+    )
+    const alike = [
+      // Every RegExp trigger stores the default format, which is also what "@" stores.
+      <Mention key="mark" data={[]} trigger={/(!(\w*))$/} definition={{ kind: 'mark' }} />,
+      <Mention key="person" data={[]} />,
+      <Mention key="tag" data={[]} trigger=":" definition={{ kind: 'tag' }} />,
+    ]
+    expect(() => readConfigFromChildren([word, alike[0]])).toThrow(
+      'Mentions "word" and "mark" have no serializer and would be stored alike'
+    )
+    expect(() => readConfigFromChildren([alike[1], word])).toThrow('Mentions "@" and "word"')
+    expect(() =>
+      readConfigFromChildren([alike[2], <Mention key=":" data={[]} trigger=":" />])
+    ).toThrow('Mentions "tag" and ":"')
+    // One serializer of its own is enough to tell them apart.
+    const serializer = createMarkupSerializer('![__display__](__id__)')
+    const mark = (
+      <Mention
+        key="mark"
+        data={[]}
+        trigger={/(!(\w*))$/}
+        definition={{ kind: 'mark', serializer }}
+      />
+    )
+    expect(readConfigFromChildren([word, mark])).toHaveLength(2)
+  })
   it('keeps historical markers and pipe-containing ids bound to stable kinds across child reordering', () => {
     const person = {
       kind: 'person',
