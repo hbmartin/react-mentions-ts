@@ -152,17 +152,18 @@ describe('the base stylesheet, with no other CSS on the page', () => {
     expect(getComputedStyle(slot('suggestions-list')).maxHeight).toBe('80px')
   })
 
-  it('keeps the suggestions of a narrow input inside the viewport', async () => {
+  it('gives a narrow input suggestions wide enough to read, inside the viewport', async () => {
     addStylesheet(baseCss)
-    // At the right edge, where suggestions wider than the input would leave the viewport.
+    // At the right edge, where suggestions wider than the input could leave the viewport.
     await renderBrowser(<Fixture style={{ width: 200, marginLeft: 'auto' }} />)
     await openSuggestions()
 
     const suggestions = slot('suggestions')
     await expect.poll(() => suggestions.style.width).not.toBe('')
     const { width, right } = suggestions.getBoundingClientRect()
-    // The component places the suggestions by the width it sets, so the stylesheet adds none.
-    expect(width).toBeCloseTo(Number.parseFloat(suggestions.style.width), 1)
+    // 16rem, where the component gives them the width of the input.
+    expect(Number.parseFloat(suggestions.style.width)).toBeLessThan(256)
+    expect(width).toBe(256)
     expect(right).toBeLessThanOrEqual(document.documentElement.clientWidth)
   })
 

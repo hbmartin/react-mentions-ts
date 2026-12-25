@@ -661,6 +661,89 @@ describe('highlighter box follows the input box', () => {
     ).toBeLessThanOrEqual(1)
   })
 
+  // What the default class `min-w-[16rem]` becomes in an app's Tailwind build, which these
+  // tests don't load. A minimum wins over the width the list is given.
+  const minimumWidthCss = '[data-slot="suggestions"] { min-width: 16rem; }'
+
+  it('keeps a portaled list with a minimum width inside the viewport', async () => {
+    // A narrow input at the right edge: a list that starts at its caret and is wider than
+    // the input would end past the viewport.
+    await renderBrowser(
+      <div style={{ width: 240, marginLeft: 'auto' }}>
+        <style>{minimumWidthCss}</style>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+        />
+      </div>
+    )
+
+    const list = await openListAtCaret()
+
+    expect(list.closest('[data-slot="root"]')).toBeNull()
+    await expect
+      .poll(() => list.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth)
+    expect(list.getBoundingClientRect().width).toBe(256)
+  })
+
+  it('ends a list with a minimum width at the edge of the input it is inside', async () => {
+    // The caret is far enough into a 300px root that 200px after it fit and 256px do not.
+    await renderBrowser(
+      <div style={{ width: 300 }}>
+        <style>{minimumWidthCss}</style>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; max-width: 200px; padding: 4px 4px 4px 50px; border: 1px solid transparent;`}
+          styling="input"
+          suggestionsPortalHost={null}
+        />
+      </div>
+    )
+
+    const list = await openListAtCaret()
+    const root = list.closest('[data-slot="root"]')
+    if (!root) {
+      throw new Error('Expected the list inside the root')
+    }
+
+    expect(root.getBoundingClientRect().width).toBe(300)
+    expect(list.getBoundingClientRect().width).toBe(256)
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().right - root.getBoundingClientRect().right))
+      .toBeLessThanOrEqual(1)
+  })
+
+  it.each([
+    ['in a portal', undefined],
+    ['inside the input', null],
+  ] as const)(
+    'leaves a list with a minimum width at the caret where it fits %s',
+    async (_name, host) => {
+      await renderBrowser(
+        <div style={{ width: 900 }}>
+          <style>{minimumWidthCss}</style>
+          <AlignmentFixture
+            initialValue="Hi "
+            typographyCss={`${font} box-sizing: border-box; max-width: 200px; padding: 4px; border: 1px solid transparent;`}
+            styling="input"
+            suggestionsPortalHost={host}
+          />
+        </div>
+      )
+
+      const list = await openListAtCaret()
+
+      expect(list.getBoundingClientRect().width).toBe(256)
+      await expect
+        .poll(() =>
+          Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left)
+        )
+        .toBeLessThanOrEqual(1)
+    }
+  )
+
   const ScaledFixture = ({
     portalIntoScaledHost,
     suggestionsPlacement,

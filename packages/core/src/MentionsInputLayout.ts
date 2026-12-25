@@ -279,24 +279,31 @@ export const getInputInlineStyle = (singleLine?: boolean): CSSProperties => {
   return style
 }
 
-/**
- * Returns the computed length property value for the provided element.
- * Note: According to spec and testing, can count on length values coming back in pixels.
- */
-export const getComputedStyleLengthProp = (forElement: Element, propertyName: string): number => {
+const getComputedStyleValue = (forElement: Element, propertyName: string): string => {
   const view = forElement.ownerDocument.defaultView ?? globalThis
   const getComputedStyle = view.getComputedStyle as
     | ((element: Element, pseudoElement?: string | null) => CSSStyleDeclaration)
     | undefined
 
-  if (typeof getComputedStyle !== 'function') {
-    return 0
-  }
+  return typeof getComputedStyle === 'function'
+    ? getComputedStyle(forElement, null).getPropertyValue(propertyName)
+    : ''
+}
 
-  const length = Number.parseFloat(
-    getComputedStyle(forElement, null).getPropertyValue(propertyName)
-  )
+/**
+ * Returns the computed length property value for the provided element.
+ * Note: According to spec and testing, can count on length values coming back in pixels.
+ */
+export const getComputedStyleLengthProp = (forElement: Element, propertyName: string): number => {
+  const length = Number.parseFloat(getComputedStyleValue(forElement, propertyName))
   return Number.isFinite(length) ? length : 0
+}
+
+// A minimum width also computes to a percentage or a keyword, which is left at 0 here: the
+// list is then placed by the width it is given.
+const getMinWidth = (list: Element): number => {
+  const minWidth = getComputedStyleValue(list, 'min-width')
+  return minWidth.endsWith('px') ? Number.parseFloat(minWidth) : 0
 }
 
 // How much a transformed ancestor scales an element on screen: its rect over its layout
@@ -415,6 +422,7 @@ export const calculateSuggestionsPosition = ({
     desiredWidth: anchorToLeft
       ? control.offsetWidth * getScale(controlRect.width, control.offsetWidth)
       : highlighter.offsetWidth * highlighterScaleX,
+    minWidth: getMinWidth(suggestions) * scaleX,
     viewportWidth: Math.max(viewport.documentElement.clientWidth, win?.innerWidth ?? 0),
     viewportHeight: Math.max(viewport.documentElement.clientHeight, win?.innerHeight ?? 0),
     containerWidth: portal ? 0 : container.offsetWidth * scaleX,

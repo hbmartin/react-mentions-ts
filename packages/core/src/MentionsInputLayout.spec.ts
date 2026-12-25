@@ -1262,17 +1262,22 @@ describe('MentionsInputLayout', () => {
         Object.defineProperty(element, property, { value, configurable: true })
       }
     }
+    const listWithMinimum = (minWidth = ''): HTMLDivElement => {
+      const suggestions = document.createElement('div')
+      suggestions.style.minWidth = minWidth
+      return suggestions
+    }
     const place = (
       highlighter: HTMLDivElement,
       container: HTMLDivElement,
-      options: { anchorMode?: 'caret' | 'left'; portal?: boolean } = {}
+      options: { anchorMode?: 'caret' | 'left'; portal?: boolean; minWidth?: string } = {}
     ) =>
       calculateSuggestionsPosition({
         caretPosition: { left: 30, top: 20 },
         suggestionsPlacement: 'below',
         anchorMode: options.anchorMode ?? 'caret',
         resolvedPortalHost: options.portal === true ? document.body : null,
-        suggestions: document.createElement('div'),
+        suggestions: listWithMinimum(options.minWidth),
         highlighter,
         container,
       })
@@ -1364,10 +1369,84 @@ describe('MentionsInputLayout', () => {
       })
     })
 
+    describe('with a minimum width of its own', () => {
+      // CSS lets a minimum win over the width the list is given, so the list is placed by
+      // the wider of the two. The input is 200px wide and the caret is 30px into it.
+      const inputAt = (left: number, containerWidth = 200) => {
+        const highlighter = document.createElement('div')
+        const container = document.createElement('div')
+        lay(
+          container,
+          { left, top: 0, width: containerWidth, height: 100 },
+          { offsetWidth: containerWidth }
+        )
+        lay(
+          highlighter,
+          { left, top: 0, width: 200, height: 40 },
+          { offsetWidth: 200, offsetHeight: 40 }
+        )
+        return [highlighter, container] as const
+      }
+      const viewportWidth = window.innerWidth
+
+      it('keeps a portaled list inside the viewport', () => {
+        const atRightEdge = inputAt(viewportWidth - 220)
+
+        // Placed by the input's 200px, the list ends at the viewport's edge.
+        expect(place(...atRightEdge, { portal: true })).toMatchObject({
+          left: viewportWidth - 200,
+          width: 200,
+        })
+        // It is 256px wide on screen, whatever width it is given.
+        expect(place(...atRightEdge, { portal: true, minWidth: '256px' })).toMatchObject({
+          left: viewportWidth - 256,
+          width: 200,
+        })
+      })
+
+      it('leaves a list that fits at the caret', () => {
+        expect(place(...inputAt(100), { portal: true, minWidth: '256px' })).toMatchObject({
+          left: 130,
+          width: 200,
+        })
+        expect(place(...inputAt(0, 300), { minWidth: '256px' })).toEqual({
+          left: 30,
+          top: 20,
+          width: 200,
+        })
+      })
+
+      it('keeps the start of a portaled list in view when no place fits it', () => {
+        const wider = `${(viewportWidth + 500).toString()}px`
+
+        expect(
+          place(...inputAt(viewportWidth - 220), { portal: true, minWidth: wider })
+        ).toMatchObject({ left: 0 })
+      })
+
+      it('ends a list in the container at its edge when the minimum would pass it', () => {
+        // 30 + 200 stays inside the 300px container; 30 + 280 does not.
+        expect(place(...inputAt(0, 300))).toEqual({ left: 30, top: 20, width: 200 })
+        expect(place(...inputAt(0, 300), { minWidth: '280px' })).toEqual({
+          right: 0,
+          top: 20,
+          width: 200,
+        })
+      })
+
+      it('places a list by the width it is given when its minimum is not in pixels', () => {
+        // A percentage is of a containing block this code does not measure.
+        expect(
+          place(...inputAt(viewportWidth - 220), { portal: true, minWidth: '300%' })
+        ).toMatchObject({ left: viewportWidth - 200 })
+        expect(place(...inputAt(0, 300), { minWidth: '300%' })).toMatchObject({ left: 30 })
+      })
+    })
+
     // The probe's box lands where the browser would put the list: in a containing block
     // whose padding edge is at (20, 10) on screen, scaled by `scale`. The browser may round
     // the box's offset size.
-    const placeInProbedHost = (scale: number, offsetSize = 100) => {
+    const placeInProbedHost = (scale: number, offsetSize = 100, minWidth = '') => {
       const host = document.createElement('div')
       const highlighter = document.createElement('div')
       document.body.append(host)
@@ -1398,7 +1477,7 @@ describe('MentionsInputLayout', () => {
           suggestionsPlacement: 'below',
           anchorMode: 'caret',
           resolvedPortalHost: host,
-          suggestions: document.createElement('div'),
+          suggestions: listWithMinimum(minWidth),
           highlighter,
           container: document.createElement('div'),
         })
@@ -1412,6 +1491,18 @@ describe('MentionsInputLayout', () => {
     it("places a portaled list in its containing block's own pixels", () => {
       // On screen the caret is at 40 + 30 × 2 = 100 across, 20 + 20 × 2 = 60 down.
       expect(placeInProbedHost(2)).toEqual({ position: 'fixed', left: 40, top: 25, width: 400 })
+    })
+
+    it("scales a portaled list's minimum width as its other lengths", () => {
+      // The list is 800px wide on screen and at the caret, 100px across. A minimum of 500 of
+      // its own pixels is 1000px on screen, which leaves 24px before it in the viewport.
+      expect(window.innerWidth).toBe(1024)
+      expect(placeInProbedHost(2, 100, '500px')).toEqual({
+        position: 'fixed',
+        left: (24 - 20) / 2,
+        top: 25,
+        width: 400,
+      })
     })
 
     it('keeps a scale close to 1 that the probe measures', () => {

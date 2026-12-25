@@ -54,11 +54,13 @@
   color: var(--rm-muted-foreground, color-mix(in srgb, currentColor 60%, transparent));
 }
 
-/* No minimum width: the component sets the width and keeps the suggestions in view by it. */
+/* The component gives the suggestions the input's width and keeps them in view. The minimum
+   keeps those of a narrow input wide enough to read. */
 :where([data-slot='suggestions']) {
   z-index: 100;
   box-sizing: border-box;
   width: 100%;
+  min-width: 16rem;
   border: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
   background-color: var(--rm-popover, Canvas);
   color: var(--rm-popover-foreground, CanvasText);
