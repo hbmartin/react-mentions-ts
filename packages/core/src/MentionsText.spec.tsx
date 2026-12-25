@@ -102,6 +102,13 @@ describe('parseMentionsMarkup', () => {
 
     expect(segments[1]).toEqual(expect.objectContaining({ display: '<walter>' }))
   })
+
+  it('asks for the serializer of a definition that has none', () => {
+    expect(() =>
+      // @ts-expect-error Saved text has no trigger, so its definitions need a serializer.
+      parseMentionsMarkup('hey @[Walter](walter)', { definitions: [{ kind: 'person' }] })
+    ).toThrow('the "person" definition needs a serializer')
+  })
 })
 
 describe('renderMentionsToReact', () => {

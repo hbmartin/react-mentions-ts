@@ -13,6 +13,29 @@ describe('readConfigFromChildren', () => {
       config.map((child) => child.serializer.insert({ id: '7', display: 'Ada' }).markup)
     ).toEqual(['@[Ada](7)', '#[Ada](7)'])
   })
+  it('stores what the trigger does for a definition that leaves its serializer out', () => {
+    const shout = (_id: string | number, display?: string | null) => String(display).toUpperCase()
+    const config = readConfigFromChildren([
+      <Mention
+        key="tag"
+        data={[]}
+        trigger="#"
+        definition={{ kind: 'tag', displayTransform: shout }}
+      />,
+      <Mention key="word" data={[]} trigger={/(:(\w*))$/} definition={{ kind: 'word' }} />,
+    ])
+    expect(
+      config.map((child) => child.serializer.insert({ id: '7', display: 'Ada' }).markup)
+    ).toEqual(['#[Ada](7)', '@[Ada](7)'])
+    expect(config[0]?.displayTransform).toBe(shout)
+    expect(getMentionsAndPlainText('#[Ada](7) @[Bo](8)', config)).toMatchObject({
+      plainText: 'ADA Bo',
+      occurrences: [
+        { id: '7', kind: 'tag' },
+        { id: '8', kind: 'word' },
+      ],
+    })
+  })
   it('keeps historical markers and pipe-containing ids bound to stable kinds across child reordering', () => {
     const person = {
       kind: 'person',

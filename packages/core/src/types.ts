@@ -157,12 +157,22 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
 }
 
 /**
+ * The definition a `Mention` takes: a `MentionDefinition` that may leave its `serializer`
+ * out. The mention is then stored as its trigger alone would store it: the trigger, then
+ * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Saved text has no trigger to
+ * go by, so `MentionsText` and the parsing helpers need the serializer.
+ */
+type MentionChildDefinition = Omit<MentionDefinition, 'serializer'> & {
+  readonly serializer?: MentionSerializer
+}
+
+/**
  * A string trigger has a definition of its own: its kind is the trigger, and it stores
  * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition`.
  */
 type MentionTriggerProps =
-  | { trigger?: string; definition?: MentionDefinition }
-  | { trigger?: MentionTrigger; definition: MentionDefinition }
+  | { trigger?: string; definition?: MentionChildDefinition }
+  | { trigger?: MentionTrigger; definition: MentionChildDefinition }
 
 export type MentionComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionSourceProps<Extra> & MentionTriggerProps
@@ -171,7 +181,7 @@ export type MentionComponentProps<Extra extends Record<string, unknown> = Record
 interface MentionRuleProps<
   Extra extends Record<string, unknown>,
 > extends MentionSourceProps<Extra> {
-  definition?: MentionDefinition
+  definition?: MentionChildDefinition
   trigger?: MentionTrigger
 }
 

@@ -164,6 +164,28 @@ it('reports the chosen data, decoded occurrence and exact atomic removal in sepa
   expect(changes).toHaveLength(2)
 })
 
+it('stores a pick as its trigger does when the definition leaves the serializer out', async () => {
+  const changes: MentionsInputChangeEvent[] = []
+  const tag = {
+    kind: 'tag',
+    displayTransform: (_id: string | number, display?: string | null) => `#${String(display)}`,
+  }
+  render(
+    <MentionsInput defaultValue="#a" onMentionsChange={(event) => changes.push(event)}>
+      <Mention trigger="#" definition={tag} data={people} />
+    </MentionsInput>
+  )
+  const input = caret(2)
+  await screen.findByRole('option')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(changes[0]).toMatchObject({
+    value: '#[Ada](7)',
+    plainTextValue: '#Ada',
+    cause: { type: 'pick', mention: { kind: 'tag', id: '7' } },
+  })
+  expect(input.value).toBe('#Ada')
+})
+
 it('closes on Escape before loading completes, ignores selection echoes and allows a real move', async () => {
   const source = vi.fn(() => new Promise<typeof people>(() => {}))
   render(
