@@ -1,0 +1,7 @@
+{
+  // For editors and type-aware lint: covers this package's sources and specs, and inherits the
+  // `paths` that point the package names at their sources, so neither needs a build.
+  // `pnpm typecheck` and the build use the configs in the repository root.
+  "extends": "../../tsconfig.test.json",
+  "include": ["src/**/*"]
+}

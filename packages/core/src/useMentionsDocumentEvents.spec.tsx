@@ -572,7 +572,7 @@ describe('useMentionsDocumentEvents', () => {
     inputRef.current = null
     rerender(editor(null))
     expect(timers).toHaveBeenCalledOnce()
-    const retirement = timers.mock.results[0]!.value
+    const retirement = timers.mock.results[0].value
 
     rerender(editor(null, false))
     inputRef.current = input
@@ -615,7 +615,7 @@ describe('useMentionsDocumentEvents', () => {
       />
     )
     expect(timers).toHaveBeenCalledOnce()
-    const retirement = timers.mock.results[0]!.value
+    const retirement = timers.mock.results[0].value
 
     retain(null)
     retain(other)
