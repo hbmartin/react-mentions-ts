@@ -40,7 +40,10 @@ export function place(measurement: Measurement): SuggestionsPosition {
   }
   if (portal) {
     position.position = 'fixed'
-    // A list wider than the viewport keeps its start in view.
+  }
+  // No place in the container fits a list wider than it, so that list is kept in the viewport
+  // as a portaled one is. A list wider than the viewport keeps its start in view.
+  if (portal || rendered > measurement.containerWidth) {
     position.left =
       (Math.max(0, Math.min(measurement.viewportWidth - rendered, left)) - target.x) / target.scaleX
   } else if (!measurement.pinned && left + rendered > target.x + measurement.containerWidth) {

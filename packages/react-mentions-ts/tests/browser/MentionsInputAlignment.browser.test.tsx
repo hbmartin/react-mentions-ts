@@ -715,6 +715,55 @@ describe('highlighter box follows the input box', () => {
       .toBeLessThanOrEqual(1)
   })
 
+  // No place inside a 200px root fits a 256px list, so it is kept in the viewport instead.
+  const NarrowRootFixture = ({
+    atRightEdge,
+    anchorMode,
+  }: {
+    readonly atRightEdge: boolean
+    readonly anchorMode?: 'caret' | 'left'
+  }) => (
+    <div style={{ width: 200, marginLeft: atRightEdge ? 'auto' : 0 }}>
+      <style>{minimumWidthCss}</style>
+      <AlignmentFixture
+        initialValue="Hi "
+        typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+        styling="input"
+        suggestionsPortalHost={null}
+        anchorMode={anchorMode}
+      />
+    </div>
+  )
+
+  it.each(['caret', 'left'] as const)(
+    'keeps a list wider than the input it is inside in the viewport, anchored to the %s',
+    async (anchorMode) => {
+      await renderBrowser(<NarrowRootFixture atRightEdge anchorMode={anchorMode} />)
+
+      const list = await openListAtCaret()
+
+      expect(list.closest('[data-slot="root"]')).not.toBeNull()
+      expect(list.getBoundingClientRect().width).toBe(256)
+      // The viewport as the placement measures it, which counts the room of a page scrollbar.
+      await expect
+        .poll(() => list.getBoundingClientRect().right)
+        .toBeLessThanOrEqual(window.innerWidth)
+    }
+  )
+
+  it('starts a list wider than the input it is inside at the caret where it has room', async () => {
+    // Ending at the root's edge, the list would start before the root, off screen here.
+    await renderBrowser(<NarrowRootFixture atRightEdge={false} />)
+
+    const list = await openListAtCaret()
+
+    expect(list.closest('[data-slot="root"]')).not.toBeNull()
+    expect(list.getBoundingClientRect().width).toBe(256)
+    await expect
+      .poll(() => Math.abs(list.getBoundingClientRect().left - getCaretAndTextBefore().caret.left))
+      .toBeLessThanOrEqual(1)
+  })
+
   it.each([
     ['in a portal', undefined],
     ['inside the input', null],

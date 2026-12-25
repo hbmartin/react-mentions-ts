@@ -1373,8 +1373,11 @@ describe('MentionsInputLayout', () => {
       // CSS lets a minimum win over the width the list is given, so the list is placed by
       // the wider of the two. The input is 200px wide and the caret is 30px into it.
       const inputAt = (left: number, containerWidth = 200) => {
+        const control = document.createElement('div')
         const highlighter = document.createElement('div')
         const container = document.createElement('div')
+        control.append(highlighter)
+        lay(control, { left, top: 0, width: 200, height: 40 }, { offsetWidth: 200 })
         lay(
           container,
           { left, top: 0, width: containerWidth, height: 100 },
@@ -1433,6 +1436,29 @@ describe('MentionsInputLayout', () => {
           width: 200,
         })
       })
+
+      it.each(['caret', 'left'] as const)(
+        'keeps a list wider than its container in the viewport, anchored to the %s',
+        (anchorMode) => {
+          // No place in a 200px container fits 256px, so the list is kept in the viewport as
+          // a portaled one is. Where it has room it starts where it is anchored: ending at the
+          // container's edge would start it 56px before the container.
+          const start = anchorMode === 'caret' ? 30 : 0
+          expect(place(...inputAt(0), { anchorMode, minWidth: '256px' })).toEqual({
+            left: start,
+            top: 20,
+            width: 200,
+          })
+
+          // At the right edge it moves left until it ends inside the viewport.
+          const containerLeft = viewportWidth - 220
+          expect(place(...inputAt(containerLeft), { anchorMode, minWidth: '256px' })).toEqual({
+            left: viewportWidth - 256 - containerLeft,
+            top: 20,
+            width: 200,
+          })
+        }
+      )
 
       it('places a list by the width it is given when its minimum is not in pixels', () => {
         // A percentage is of a containing block this code does not measure.
