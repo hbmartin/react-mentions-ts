@@ -661,7 +661,7 @@ A variable you do not set falls back to the color of the same name in your Tailw
 | Variable                  | What it colors                                                                           | Your Tailwind theme                     | Neutral color                 |
 | ------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
 | `--rm-card`               | Background of the control                                                                | `card`, then `background`               | `Field`                       |
-| `--rm-foreground`         | Text of the input                                                                        | `foreground`                            | `FieldText`                   |
+| `--rm-foreground`         | Text of the control, input, and inline suggestion                                        | `foreground`                            | `FieldText`                   |
 | `--rm-border`             | Borders of the control and the suggestions, and the lines between suggestions            | `border`                                | Translucent gray              |
 | `--rm-popover`            | Background of the suggestions                                                            | `popover`, then `background`            | `Canvas`                      |
 | `--rm-popover-foreground` | Text in the suggestions                                                                  | `popover-foreground`, then `foreground` | `CanvasText`                  |
@@ -706,9 +706,9 @@ The `classNames` prop takes a class for each part of the input by slot name: `co
 
 ### Overriding the default classes
 
-The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
+The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, or `text-gray-100` against `text-rm-foreground` on `control`, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
 
-To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput`. `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
+To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput` (or set a `--rm-*` theme variable instead). `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
 
 ```tsx
 import { twMerge } from 'tailwind-merge'
@@ -778,6 +778,8 @@ Customize the inline hint appearance via the `classNames` prop:
 | `inlineSuggestionText`   | The visible completion text                       |
 | `inlineSuggestionPrefix` | The already-typed portion (visually hidden)       |
 | `inlineSuggestionSuffix` | The remaining suggestion shown after the caret    |
+
+Both the input and the inline suggestion inherit their text color from `control` (`--rm-foreground` by default). Set a text color on `control` (with `mergeClassNames={twMerge}` for a conflicting Tailwind `text-*` class) or set `--rm-foreground` to color the typed text, placeholder, and hint together; setting a text color only on `input` does not reach the sibling inline suggestion. To recolor only the hint, style `inlineSuggestion` or set `--rm-muted-foreground`.
 
 See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentions-ts/blob/master/demo/src/examples/defaultStyle.ts) for a full styling example.
 
@@ -902,7 +904,7 @@ Before, each class you passed was merged with the defaults by tailwind-merge, so
 
 Slots you pass no class for no longer render an empty `class` attribute. The `input`, `suggestionItem` and `suggestionsStatus` entries of `MentionsInputClassNames` may now be functions, so code that reads them as strings needs a `typeof` check.
 
-The default classes now take their colors from [theme variables](#theme-variables), and the color classes are renamed for it: `bg-card` is `bg-rm-card`, `border-border` is `border-rm-border`, and so on. `react-mentions-ts/styles/tailwind.css` defines those colors, so import it if you pointed Tailwind at the package with an `@source` of your own. With a theme that has `card`, `border`, `popover`, `primary`, `muted`, `muted-foreground`, `foreground` and `destructive`, the input looks as it did, with one exception: the suggestions now set their text color, to your theme's `popover-foreground` or else its `foreground`, where they inherited the page's. It shows in content of yours that sets no color, such as a status element. Where the theme lacks a color, the input now gets a neutral one in place of none.
+The default classes now take their colors from [theme variables](#theme-variables), and the color classes are renamed for it: `bg-card` is `bg-rm-card`, `border-border` is `border-rm-border`, and so on. `react-mentions-ts/styles/tailwind.css` defines those colors, so import it if you pointed Tailwind at the package with an `@source` of your own. With a theme that has `card`, `border`, `popover`, `primary`, `muted`, `muted-foreground`, `foreground` and `destructive`, the input looks as it did, with two text-color changes: the suggestions now set `text-rm-popover-foreground` (your theme's `popover-foreground`, else `foreground`) instead of inheriting the page's color, and the control now sets `text-rm-foreground` so both the input (`text-inherit`) and inline suggestion inherit it (pass `mergeClassNames={twMerge}` or set `--rm-foreground` if you override `control` with a Tailwind `text-*` color class). Where the theme lacks a color, the input now gets a neutral one in place of none.
 
 If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md), which adds no classes and has an optional [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet) for a plain look.
 

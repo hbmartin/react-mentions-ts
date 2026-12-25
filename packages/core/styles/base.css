@@ -12,20 +12,22 @@
  * page's `color-scheme`, and mixes of the surrounding text colour.
  */
 
-/* The inline suggestion inherits this text colour; the input sets its own below. */
+/* The input and inline suggestion inherit this text colour, so a colour set on the control
+   reaches both. */
 :where([data-slot='control']) {
   border: 1px solid var(--rm-border, rgb(127 127 127 / 0.4));
   background-color: var(--rm-card, Field);
   color: var(--rm-foreground, FieldText);
 }
 
-/* The control draws the border, so the input drops the one a browser gives it. */
+/* The control draws the border and sets the text colour, so the input drops the browser's
+   border and inherits its colour and typography from the control. */
 :where([data-slot='input']) {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
   border: 0;
-  color: var(--rm-foreground, FieldText);
+  color: inherit;
   font: inherit;
   letter-spacing: inherit;
 }

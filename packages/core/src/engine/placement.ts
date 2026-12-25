@@ -5,6 +5,9 @@ import type { SuggestionsPosition } from '../types'
 export interface Measurement {
   left: number
   bottom: number
+  /** Scaled CSS margins that the browser adds to `position.left` and `position.top`. */
+  marginLeft: number
+  marginTop: number
   caretHeight: number
   listHeight: number
   desiredWidth: number
@@ -20,7 +23,8 @@ export interface Measurement {
 }
 
 export function place(measurement: Measurement): SuggestionsPosition {
-  const { left, bottom, listHeight, caretHeight, portal, target } = measurement
+  const { left, bottom, marginLeft, marginTop, listHeight, caretHeight, portal, target } =
+    measurement
   const above = bottom - listHeight - caretHeight
   const flip =
     measurement.placement === 'above' ||
@@ -36,16 +40,21 @@ export function place(measurement: Measurement): SuggestionsPosition {
   const rendered = Math.max(width, measurement.minWidth)
   const position: SuggestionsPosition = {
     width: width / target.scaleX,
-    top: (y - target.y) / target.scaleY,
+    top: (y - marginTop - target.y) / target.scaleY,
   }
   // Inside its container, a list that would pass the edge ends at it instead.
   const edge = target.x + measurement.containerWidth
   const flush = !portal && !measurement.pinned && left + rendered > edge
   const start = flush ? edge - rendered : left
   // A portaled list is kept in the viewport. So is a list wider than its container, which no
-  // place in the container fits. A list wider than the viewport keeps its start in view.
+  // place in the container fits, or a pinned inline list that passes the viewport. A list wider
+  // than the viewport keeps its start in view.
   const inView =
-    portal || rendered > measurement.containerWidth
+    portal ||
+    rendered > measurement.containerWidth ||
+    (measurement.pinned &&
+      measurement.viewportWidth > 0 &&
+      left + rendered > measurement.viewportWidth)
       ? Math.max(0, Math.min(measurement.viewportWidth - rendered, start))
       : start
   if (portal) {
@@ -54,7 +63,7 @@ export function place(measurement: Measurement): SuggestionsPosition {
   if (flush && inView === start) {
     position.right = 0
   } else {
-    position.left = (inView - target.x) / target.scaleX
+    position.left = (inView - marginLeft - target.x) / target.scaleX
   }
   return position
 }

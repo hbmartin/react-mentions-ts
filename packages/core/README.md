@@ -75,7 +75,7 @@ The base stylesheet takes its colours from nine CSS custom properties. Set one t
 | Variable                  | What it colours                                                                          | Default                        |
 | ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------ |
 | `--rm-card`               | Background of the control                                                                | `Field`                        |
-| `--rm-foreground`         | Text of the input                                                                        | `FieldText`                    |
+| `--rm-foreground`         | Text of the control, input, and inline suggestion                                        | `FieldText`                    |
 | `--rm-border`             | Borders of the control and the suggestions, and the lines between suggestions            | Translucent grey               |
 | `--rm-popover`            | Background of the suggestions                                                            | `Canvas`                       |
 | `--rm-popover-foreground` | Text in the suggestions                                                                  | `CanvasText`                   |

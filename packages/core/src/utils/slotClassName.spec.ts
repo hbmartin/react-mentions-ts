@@ -11,15 +11,27 @@ describe('slotClassName helpers', () => {
     expect(resolveSlotClassName(undefined, { singleLine: true })).toBeUndefined()
   })
 
-  it('takes null, which JavaScript apps pass for no class, as no class', () => {
-    const noClass = null as unknown as undefined
+  it('takes null and other non-strings, which JavaScript apps may pass, as no class', () => {
+    for (const invalid of [null, false, true, 123, {}]) {
+      const value = invalid as unknown as undefined
 
-    expect(resolveSlotClassName(noClass, { singleLine: true })).toBeUndefined()
-    expect(resolveSlotClassName(() => noClass, { singleLine: true })).toBeUndefined()
+      expect(resolveSlotClassName(value, { singleLine: true })).toBeUndefined()
+      expect(resolveSlotClassName(() => value, { singleLine: true })).toBeUndefined()
+    }
   })
 
-  it('joins truthy class names in order and returns undefined when empty', () => {
+  it('joins non-empty string class names in order and ignores empty or non-string values', () => {
     expect(joinClassNames('a', undefined, '', 'b')).toBe('a b')
+    expect(
+      joinClassNames(
+        'a',
+        null as unknown as undefined,
+        false as unknown as undefined,
+        true as unknown as undefined,
+        123 as unknown as undefined,
+        'b'
+      )
+    ).toBe('a b')
     expect(joinClassNames(undefined, '')).toBeUndefined()
   })
 })

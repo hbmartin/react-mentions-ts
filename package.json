@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "scripts": {
-    "clean": "rimraf packages/*/dist packages/*/.npm-cache",
+    "clean": "rimraf packages/*/dist packages/*/.npm-cache packages/react-mentions-ts/README.md packages/*/LICENSE packages/*/CHANGELOG.md",
     "build": "pnpm --recursive build",
     "build:demo": "vite build --config demo/vite.config.ts",
     "dupes": "jscpd",
