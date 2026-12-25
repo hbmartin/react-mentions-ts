@@ -36,7 +36,7 @@ describe('MentionsInput with default classes', () => {
     )
 
     expect(slot('root').className).toBe('overflow-y-visible')
-    expect(slot('control').className).toBe('border border-rm-border bg-rm-card')
+    expect(slot('control').className).toBe('border border-rm-border bg-rm-card text-rm-foreground')
     expect(slot('input')).toHaveClass(
       'w-full',
       'm-0',
@@ -140,7 +140,9 @@ describe('MentionsInput with default classes', () => {
     await openSuggestions(13)
 
     expect(slot('root').className).toBe('overflow-y-visible overflow-y-auto')
-    expect(slot('control').className).toBe('border border-rm-border bg-rm-card bg-white')
+    expect(slot('control').className).toBe(
+      'border border-rm-border bg-rm-card text-rm-foreground bg-white'
+    )
     expect(slot('mention').className).toBe(
       'rounded-md bg-rm-primary/20 rounded-sm bg-indigo-500/25'
     )
@@ -168,7 +170,7 @@ describe('MentionsInput with default classes', () => {
     await openSuggestions(13)
 
     expect(slot('root').className).toBe('overflow-y-auto')
-    expect(slot('control').className).toBe('border border-rm-border bg-white')
+    expect(slot('control').className).toBe('border border-rm-border text-rm-foreground bg-white')
     expect(slot('input')).toHaveClass('h-40', 'overflow-hidden')
     expect(slot('input')).not.toHaveClass('h-full')
     // The class merger given to the input reaches the mentions it renders.
