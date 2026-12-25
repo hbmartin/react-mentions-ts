@@ -25,14 +25,20 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
+          VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
+          CORE_VERSION=$(node -p "require('./packages/core/package.json').version")
+          CORE_DEPENDENCY=$(node -p "require('./packages/react-mentions-ts/package.json').dependencies['react-mentions-ts-core']")
+          if [[ "$CORE_VERSION" != "$VERSION" || "$CORE_DEPENDENCY" != "$VERSION" ]]; then
+            echo "::error::react-mentions-ts is $VERSION, react-mentions-ts-core is $CORE_VERSION, and react-mentions-ts depends on react-mentions-ts-core $CORE_DEPENDENCY. All three must be the same."
+            exit 1
+          fi
           case "$VERSION" in
             *-*) DIST_TAG=next PRERELEASE=true ;;
             *) DIST_TAG=latest PRERELEASE=false ;;
           esac
           if [[ "$EVENT_NAME" == "release" ]]; then
             if [[ "$RELEASE_TAG" != "$VERSION" ]]; then
-              echo "::error::The release is tagged $RELEASE_TAG, but package.json has version $VERSION."
+              echo "::error::The release is tagged $RELEASE_TAG, but the packages have version $VERSION."
               exit 1
             fi
             if [[ "$RELEASE_PRERELEASE" != "$PRERELEASE" ]]; then
@@ -70,17 +76,23 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run tests
         run: pnpm test
-      - name: Build package
+      - name: Build packages
         run: pnpm build
       - name: Check bundle size
         run: pnpm size
       - name: Verify publish artifacts
-        run: npm pack --dry-run
+        run: |
+          for package in packages/core packages/react-mentions-ts; do
+            (cd "$package" && npm pack --dry-run)
+          done
       - name: Verify package exports
-        run: npx publint --pack npm
+        run: |
+          for package in packages/core packages/react-mentions-ts; do
+            (cd "$package" && npx publint --pack npm)
+          done
       - name: Check types compatibility
-        run: npx attw --pack . --profile node16
-      - name: Import the packed package
+        run: pnpm types:lint
+      - name: Import the packed packages
         run: pnpm verify:packed
       # When the trusted-publishing login fails, a dry run still succeeds and only the verbose log
       # says so, so look for the line npm writes when it works.
@@ -89,15 +101,41 @@ jobs:
         env:
           DIST_TAG: ${{ steps.version.outputs.dist-tag }}
         run: |
+          # Rehearses both packages even if the first fails, so one run shows the state of each.
           set -o pipefail
-          LOG="$RUNNER_TEMP/publish.log"
-          npm publish --dry-run --tag "$DIST_TAG" --access public --provenance --loglevel verbose 2>&1 | tee "$LOG"
-          if ! grep -q 'Successfully retrieved and set token' "$LOG"; then
-            echo "::error::npm did not accept this workflow as a trusted publisher. Check the package's settings on npmjs.com."
-            exit 1
-          fi
+          FAILED=0
+          for package in packages/core packages/react-mentions-ts; do
+            NAME=$(node -p "require('./$package/package.json').name")
+            LOG="$RUNNER_TEMP/publish-$NAME.log"
+            (cd "$package" && npm publish --dry-run --tag "$DIST_TAG" --access public --provenance --loglevel verbose) 2>&1 | tee "$LOG" || FAILED=1
+            if ! grep -q 'Successfully retrieved and set token' "$LOG"; then
+              echo "::error::npm did not accept this workflow as a trusted publisher of $NAME. Check the package's settings on npmjs.com."
+              FAILED=1
+            fi
+          done
+          exit "$FAILED"
       - name: Publish to NPM
         if: github.event_name == 'release'
         env:
           DIST_TAG: ${{ steps.version.outputs.dist-tag }}
-        run: npm publish --tag "$DIST_TAG" --access public --provenance
+        run: |
+          # The core goes first: react-mentions-ts depends on this exact version of it. A run that
+          # failed after publishing the core can be run again: a version npm already has is
+          # skipped, but only if its tarball has the hash of the one this run built. Any other
+          # tarball under that name and version stops the release.
+          VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
+          for package in packages/core packages/react-mentions-ts; do
+            NAME=$(node -p "require('./$package/package.json').name")
+            BUILT=$(cd "$package" && npm pack --dry-run --json | node -p "Object.values(JSON.parse(require('fs').readFileSync(0, 'utf8')))[0].integrity")
+            # Prints nothing, and may fail, for a version or a package that npm does not have.
+            PUBLISHED=$(npm view "$NAME@$VERSION" dist.integrity 2>/dev/null || true)
+            if [[ -n "$PUBLISHED" ]]; then
+              if [[ "$PUBLISHED" != "$BUILT" ]]; then
+                echo "::error::$NAME@$VERSION is already on npm, and its tarball is not the one this run built. Nothing more was published."
+                exit 1
+              fi
+              echo "$NAME@$VERSION is already on npm with the tarball this run built; skipping it."
+              continue
+            fi
+            (cd "$package" && npm publish --tag "$DIST_TAG" --access public --provenance)
+          done

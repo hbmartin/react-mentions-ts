@@ -5,7 +5,11 @@
     "declaration": false,
     "declarationMap": false,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "react-mentions-ts-core": ["../packages/core/src/index.ts"],
+      "react-mentions-ts": ["../packages/react-mentions-ts/src/index.ts"]
+    }
   },
-  "include": ["./**/*.ts", "../demo/src/bombadil/**/*", "../tests/browser/tailwindLayoutCss.ts"]
+  "include": ["./**/*.ts", "../demo/src/bombadil/**/*", "../packages/core/tests/browser/tailwindLayoutCss.ts"]
 }

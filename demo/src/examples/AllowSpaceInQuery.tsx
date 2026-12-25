@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 
-import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
-import { makeTriggerRegex } from '../../../src/utils/makeTriggerRegex'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { createMarkupSerializer, makeTriggerRegex, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, singleLineMentionsClassNames } from './mentionsClassNames'
 
@@ -21,6 +21,7 @@ export default function AllowSpaceInQuery({ data }: { data: MentionDataItem[] })
       description="Pass a custom trigger RegExp to handle multi-word searches (e.g., `makeTriggerRegex('@', { allowSpaceInQuery: true })`)."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         singleLine
         value={value}
         onMentionsChange={handleChange}

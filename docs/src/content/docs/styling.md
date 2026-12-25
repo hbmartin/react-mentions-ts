@@ -1,9 +1,9 @@
 ---
 title: Styling
-description: Tailwind setup, class name slots, inline styles, and caret-driven mention styling.
+description: Tailwind setup, class name slots, the class merger, inline styles, and caret-driven mention styling.
 ---
 
-react-mentions-ts ships its markup with **Tailwind utility classes**. Consumers should have Tailwind configured in their application build so these classes compile to real CSS. If you do not use Tailwind you can still provide your own styles via `className`, CSS modules, or inline styles.
+`react-mentions-ts` puts default **Tailwind utility classes** on its markup, so your app needs Tailwind in its build to turn them into CSS. If you do not use Tailwind, install [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) instead: it has the same API and adds no classes, so you style it with `className`, CSS modules or inline styles.
 
 ## Tailwind CSS
 
@@ -30,6 +30,42 @@ Assign a `className` prop to `MentionsInput`. All DOM nodes will receive derived
 ```
 
 For fine-grained control, the `classNames` prop exposes a slot for every internal element — `control`, `highlighter`, `input`, `suggestions`, `suggestionsList`, `suggestionItem`, `suggestionItemFocused`, `loadingIndicator`, the inline-suggestion slots, and more. See the `MentionsInputClassNames` type for the full list with descriptions.
+
+Three slots also take a function of the slot's state:
+
+```tsx
+<MentionsInput
+  classNames={{
+    input: ({ singleLine }) => (singleLine ? 'h-10' : 'min-h-24'),
+    suggestionItem: ({ focused }) => (focused ? 'bg-indigo-50' : undefined),
+    suggestionsStatus: ({ type }) => (type === 'error' ? 'text-red-600' : undefined),
+  }}
+>
+  <Mention trigger="@" data={users} />
+</MentionsInput>
+```
+
+## Overriding the default classes
+
+The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.
+
+To have your class replace the default it conflicts with, pass a class merger once on `MentionsInput`. `twMerge` from [tailwind-merge](https://github.com/dcastil/tailwind-merge) fits as it is:
+
+```tsx
+import { twMerge } from 'tailwind-merge'
+
+function Editor() {
+  return (
+    <MentionsInput mergeClassNames={twMerge} classNames={{ control: 'border-2 bg-white' }}>
+      <Mention trigger="@" data={users} className="rounded-sm bg-indigo-500/25" />
+    </MentionsInput>
+  )
+}
+```
+
+The merger is called with a slot's default classes and then yours, and returns the class to render. It applies to the input and to the `Mention`s inside it. `MentionsText` takes its own `mergeClassNames`. Pass a function that keeps its identity between renders, such as `twMerge` itself, not one created during render.
+
+Versions before 7.0.0-next.1 always merged with tailwind-merge. See [Migration](../migration/#styling-dependencies).
 
 ## Inline styles
 

@@ -1,3 +1,11 @@
+packages:
+  - 'packages/*'
+
+# react-mentions-ts names its core by exact version, not `workspace:`, because the packages
+# are packed with npm, which would publish that protocol as written. This links the local
+# core in its place.
+linkWorkspacePackages: true
+
 allowBuilds:
   esbuild: false
   unrs-resolver: true

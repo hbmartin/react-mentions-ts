@@ -1,4 +1,4 @@
-/node_modules
+node_modules
 /reports
 /report
 /coverage
@@ -11,7 +11,11 @@ npm-debug.log*
 
 .DS_Store
 /.idea
-/dist
+/packages/*/dist
+# Copied in from the repository root when a package is packed (scripts/copy-package-docs.mjs).
+/packages/*/LICENSE
+/packages/*/CHANGELOG.md
+/packages/react-mentions-ts/README.md
 *.tgz
 /attw*
 .npm-cache

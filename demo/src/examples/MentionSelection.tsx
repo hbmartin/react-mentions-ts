@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
-import { Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem, MentionSelection } from '../../../src'
+import { Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionSelection } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
-import { mergeClassNames, multilineMentionsClassNames } from './mentionsClassNames'
+import { extendClassNames, multilineMentionsClassNames } from './mentionsClassNames'
 import { useExampleValue } from './hooks'
 
 const initialValue =
   'Sync with @[Walter White](walter) and @[Jesse Pinkman](jesse) before the hand-off.'
 
-const selectionAwareClassNames = mergeClassNames(multilineMentionsClassNames, {
+const selectionAwareClassNames = extendClassNames(multilineMentionsClassNames, {
   highlighter: clsx(multilineMentionsClassNames.highlighter, 'transition-shadow'),
 })
 
@@ -61,6 +62,7 @@ export default function MentionSelectionExample({ data }: { data: MentionDataIte
       <div className="grid gap-5 lg:grid-cols-[1.4fr,1fr]">
         <div className="space-y-3">
           <MentionsInput
+            mergeClassNames={twMerge}
             value={value}
             onMentionsChange={onMentionsChange}
             onMentionSelectionChange={setSelection}

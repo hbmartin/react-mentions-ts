@@ -18,4 +18,4 @@ Typing a trigger announces that a list is available; ArrowUp/ArrowDown announce 
 
 In multiline mode the ARIA-in-HTML spec disallows an explicit role on `<textarea>`, but the combobox role is required for the `aria-expanded`/`aria-controls`/`aria-activedescendant` wiring above and is well supported by screen readers (axe-core rates it minor). Single-line mode (`singleLine`) renders an `<input type="text">` and is fully conformant.
 
-These invariants are enforced by the axe-core suite in [`tests/MentionsInputA11y.spec.tsx`](https://github.com/hbmartin/react-mentions-ts/blob/master/tests/MentionsInputA11y.spec.tsx), which validates the closed, open-overlay, inline-autocomplete, and form states.
+These invariants are enforced by the axe-core suite in [`packages/core/tests/MentionsInputA11y.spec.tsx`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/tests/MentionsInputA11y.spec.tsx), which validates the closed, open-overlay, inline-autocomplete, and form states.

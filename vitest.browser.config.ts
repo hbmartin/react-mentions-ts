@@ -2,7 +2,8 @@ import { playwright } from '@vitest/browser-playwright'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import type { BrowserCommand } from 'vitest/node'
-import { PROPERTY_ENV_NAMES } from './tests/property/env'
+import { PROPERTY_ENV_NAMES } from './packages/core/tests/property/env'
+import { workspaceResolve } from './scripts/workspaceResolve'
 
 // Browser tests cannot read process.env: forward the property-testing settings
 // (run budgets, replay seeds, known-bug switches) so they reach import.meta.env.
@@ -15,7 +16,7 @@ const propertyEnv = Object.fromEntries(
 
 /**
  * Inserts text without key events, through the same DevTools call that IME
- * commits, emoji keyboards and Bombadil's TypeText use (tests/browser/commands.d.ts).
+ * commits, emoji keyboards and Bombadil's TypeText use (packages/core/tests/browser/commands.d.ts).
  */
 const insertText: BrowserCommand<[text: string]> = async (context, text) => {
   await context.page.keyboard.insertText(text)
@@ -23,11 +24,12 @@ const insertText: BrowserCommand<[text: string]> = async (context, text) => {
 
 export default defineConfig({
   plugins: [react()],
+  resolve: workspaceResolve,
   // Pre-bundled up front: optimizing them on first import reloads the page mid-run.
   optimizeDeps: { include: ['fast-check'] },
   test: {
     globals: true,
-    include: ['tests/browser/**/*.test.{ts,tsx}'],
+    include: ['packages/*/tests/browser/**/*.test.{ts,tsx}'],
     testTimeout: 10_000,
     env: propertyEnv,
     browser: {

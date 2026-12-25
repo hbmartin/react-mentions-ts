@@ -451,8 +451,9 @@ export const arrowKeysMoveActiveOption = always(
 
 /**
  * README keyboard support: Escape closes the list, loading or not (and
- * tests/MentionsInput.spec.tsx keeps it closed when a late result arrives). 6.0.0 missed
- * it after keyless text (PBT-018) and while only the loading status showed (PBT-022).
+ * packages/core/tests/MentionsInput.spec.tsx keeps it closed when a late result
+ * arrives). 6.0.0 missed it after keyless text (PBT-018) and while only the loading
+ * status showed (PBT-022).
  */
 export const escapeClosesList = always(
   now(() => {

@@ -1,19 +1,29 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
+import { workspaceResolve } from './scripts/workspaceResolve'
 
 export default defineConfig({
   plugins: [react()],
+  resolve: workspaceResolve,
   test: {
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
-    include: ['src/**/*.spec.{ts,tsx}', 'scripts/**/*.spec.{ts,tsx}', 'tests/**/*.spec.{ts,tsx}'],
+    include: [
+      'packages/*/src/**/*.spec.{ts,tsx}',
+      'packages/*/tests/**/*.spec.{ts,tsx}',
+      'scripts/**/*.spec.{ts,tsx}',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['cobertura', 'lcov', 'text-summary'],
       reportsDirectory: './coverage',
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.spec.{ts,tsx}', 'src/**/__snapshots__/**', 'scripts/**'],
+      include: ['packages/*/src/**/*.{ts,tsx}'],
+      exclude: [
+        'packages/*/src/**/*.spec.{ts,tsx}',
+        'packages/*/src/**/__snapshots__/**',
+        'scripts/**',
+      ],
       thresholds: {
         statements: 95,
         branches: 95,

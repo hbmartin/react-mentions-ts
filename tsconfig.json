@@ -2,9 +2,13 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "react-mentions-ts-core": ["./packages/core/src/index.ts"],
+      "react-mentions-ts": ["./packages/react-mentions-ts/src/index.ts"]
+    }
   },
-  "include": ["src/**/*", "scripts/**/*", "tsdown.config.ts"],
+  "include": ["packages/*/src/**/*", "scripts/**/*", "tsdown.config.ts"],
   "exclude": [
     "dist_build",
     "coverage",

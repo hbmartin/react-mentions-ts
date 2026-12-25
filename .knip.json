@@ -2,5 +2,14 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "rules": {
     "files": "off"
+  },
+  "workspaces": {
+    ".": {
+      "vite": false,
+      "entry": ["demo/src/main.tsx", "demo/src/bombadil/main.tsx", "scripts/*.{mjs,ts}", "bombadil/*.ts"]
+    },
+    "packages/core": {
+      "ignoreDependencies": ["react-mentions-ts"]
+    }
   }
 }

@@ -7,7 +7,7 @@ description: Migrate mention definitions, serializers and events while preservin
 
 Version 6.1.0 was not published separately, so an upgrade from 6.0.0 brings its changes too. Read [its changelog section](https://github.com/hbmartin/react-mentions-ts/blob/master/CHANGELOG.md#610-not-published-separately-included-in-700) as well, above all for two of them. Some classes are no longer emitted, so CSS that targeted them should target `data-slot` attributes. A placeholder at the end of a markup template now reads a whole word, so a trailing id that is a symbol needs an `idPattern`.
 
-The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
+The controlled value is still a markup string. Keep the default `<Mention data={people} />` for a single `@` source. Applications using the original `react-mentions` package can first run the [legacy transform](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/react-mentions-ts/codemods/react-mentions-to-react-mentions-ts.cjs) to reach the v6 API.
 
 Install the v7 beta before running the transform. The v6 package does not include it.
 
@@ -49,3 +49,18 @@ function Editor({ value, setValue, people, teams }) {
 | Saved-text `markup` options                     | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                               |
 
 Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.
+
+## Styling dependencies
+
+From 7.0.0-next.1 the package no longer depends on `class-variance-authority`, `clsx` or `tailwind-merge`. Uninstall them if nothing else in your app uses them.
+
+Before, each class you passed was merged with the defaults by tailwind-merge, so `rounded-sm` on a `Mention` removed the default `rounded-md`. Now your classes are added after the defaults and both stay. If you override defaults that way, keep tailwind-merge and pass it as the [class merger](../styling/#overriding-the-default-classes), which gives the same classes as before:
+
+```tsx
+<MentionsInput mergeClassNames={twMerge}>...</MentionsInput>
+<MentionsText mergeClassNames={twMerge} value={value} definitions={definitions} />
+```
+
+Slots you pass no class for no longer render an empty `class` attribute. The `input`, `suggestionItem` and `suggestionsStatus` entries of `MentionsInputClassNames` may now be functions, so code that reads them as strings needs a `typeof` check.
+
+If your app does not use Tailwind, switch the import to [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md), which adds no classes.

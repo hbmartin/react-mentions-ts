@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 
-import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, multilineMentionsClassNames } from './mentionsClassNames'
 
@@ -24,6 +25,7 @@ export default function AlphabetRegexTrigger({ data }: { data: MentionDataItem[]
       description="Provide a custom RegExp trigger that fires for any alphabetical word - no @ prefix required."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={handleMentionsChange}
         className="mentions"

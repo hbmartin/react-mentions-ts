@@ -20,13 +20,18 @@ pnpm add react-mentions-ts@next
 
 ### Peer dependencies
 
-All five peers are required: every import of the package loads them, whether or not you style it with Tailwind.
+The peer dependencies are `react` and `react-dom`. Check [`package.json`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/react-mentions-ts/package.json) for the version ranges.
 
-```bash
-npm install react react-dom class-variance-authority clsx tailwind-merge
-```
+From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](../styling/#overriding-the-default-classes).
 
-Check `package.json` for the latest peer dependency version ranges.
+### Two packages
+
+| Package                                                                                                       | What it is                                                                                |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `react-mentions-ts`                                                                                           | The components with default Tailwind classes. Use it if your app uses Tailwind 4.         |
+| [`react-mentions-ts-core`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md) | The same components with no classes of their own. Use it if you style the input yourself. |
+
+Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. These docs describe `react-mentions-ts`.
 
 ## Basic usage
 

@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 
 export default function LeftAnchored({ data }: { data: MentionDataItem[] }) {
@@ -17,6 +18,7 @@ export default function LeftAnchored({ data }: { data: MentionDataItem[] }) {
       description="Pop the overlay from the input edge instead of the caret, ideal for wide inputs."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         anchorMode="left"
         value={value}
         onMentionsChange={onMentionsChange}

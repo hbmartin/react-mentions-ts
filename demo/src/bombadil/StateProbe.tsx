@@ -1,4 +1,4 @@
-import type { MentionsInputChangeEvent } from '../../../src'
+import type { MentionsInputChangeEvent } from 'react-mentions-ts'
 
 /**
  * What the page last heard from onMentionsChange, and how its triggers are set

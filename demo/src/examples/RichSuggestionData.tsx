@@ -1,17 +1,22 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type {
+  MentionDataItem,
+  MentionSearchContext,
+  MentionsInputChangeEvent,
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
@@ -125,7 +130,7 @@ const availabilityStyles: Record<Availability, string> = {
   offline: 'bg-slate-400',
 }
 
-const richClassNames = mergeClassNames(multilineMentionsClassNames, {
+const richClassNames = extendClassNames(multilineMentionsClassNames, {
   suggestionItem: 'flex items-start gap-3 px-4 py-3 text-sm text-slate-900',
   suggestionItemFocused: 'bg-indigo-500/15 text-indigo-900',
 })
@@ -148,6 +153,7 @@ export default function RichSuggestionData() {
       description="Typed Extra fields (avatar, role, availability) render beside each suggestion, and the provider returns multi-range fuzzy-match highlights. Try '@grh' to see subsequence matching."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"

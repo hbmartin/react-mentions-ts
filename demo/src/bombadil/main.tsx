@@ -1,9 +1,9 @@
 import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { Mention, MentionsInput, createMarkupSerializer, makeTriggerRegex } from '../../../src'
-import type { MentionDefinition } from '../../../src'
-import { TAILWIND_LAYOUT_CSS } from '../../../tests/browser/tailwindLayoutCss'
+import { Mention, MentionsInput, createMarkupSerializer, makeTriggerRegex } from 'react-mentions-ts'
+import type { MentionDefinition } from 'react-mentions-ts'
+import { TAILWIND_LAYOUT_CSS } from '../../../packages/core/tests/browser/tailwindLayoutCss'
 import { DATA, FIXTURES } from './fixtures'
 import type { Fixture } from './fixtures'
 import { StateProbe, recordInputEvents, toProbeChange } from './StateProbe'

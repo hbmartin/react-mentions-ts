@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build library
+      - name: Build packages
         run: pnpm build
 
       - name: Build demo
@@ -59,7 +59,7 @@ jobs:
         with:
           name: demo-build
           path: |
-            dist
+            packages/*/dist
             demo/dist
 
       - name: Setup Pages

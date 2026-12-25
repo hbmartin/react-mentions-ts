@@ -1,14 +1,15 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
-import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem, MentionsInputChangeHandler } from '../../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeHandler } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import { useExampleValue } from './hooks'
 import {
   mentionPillAccentClass,
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 
@@ -21,7 +22,7 @@ const emailRegex = /(([^\s@]+@[^\s@]+\.[^\s@]+))$/
 const defaultValue =
   "Hi @[John Doe](user:johndoe), \n\nlet's add @[joe@smoe.com](email:joe@smoe.com) and @[John Doe](user:johndoe) to this conversation... "
 
-const multiMentionClasses = mergeClassNames(multilineMentionsClassNames, {
+const multiMentionClasses = extendClassNames(multilineMentionsClassNames, {
   suggestionItem: 'flex items-center justify-between rounded-xl px-4 py-2.5 text-sm',
   suggestionItemFocused: 'bg-indigo-50/80 text-indigo-600',
 })
@@ -89,6 +90,7 @@ const MultiMention = ({
   disabled?: boolean
 }) => (
   <MentionsInput
+    mergeClassNames={twMerge}
     value={value}
     onMentionsChange={onMentionsChange}
     className="mentions"

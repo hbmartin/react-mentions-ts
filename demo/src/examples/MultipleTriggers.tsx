@@ -1,13 +1,14 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
-import { createMarkupSerializer, Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillAccentClass,
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 
@@ -35,10 +36,11 @@ export default function MultipleTriggers({ data }: { data: MentionDataItem[] }) 
       description="Mention teammates with @usernames or type an email address — the input switches styling based on the trigger."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"
-        classNames={mergeClassNames(multilineMentionsClassNames, {
+        classNames={extendClassNames(multilineMentionsClassNames, {
           suggestionItem: suggestionRow,
           suggestionItemFocused: clsx(suggestionRow, 'bg-indigo-50/80 text-indigo-600'),
         })}

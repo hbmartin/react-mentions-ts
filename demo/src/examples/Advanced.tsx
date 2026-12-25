@@ -1,23 +1,24 @@
 import React, { useRef, useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillAccentClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 
 const personSerializer = createMarkupSerializer('{{__id__}}')
 
-const floatingSuggestions = mergeClassNames(multilineMentionsClassNames, {
+const floatingSuggestions = extendClassNames(multilineMentionsClassNames, {
   suggestions: clsx(
     multilineMentionsClassNames.suggestions,
     'absolute bottom-0 left-0 right-0 mt-0 w-full shadow-2xl'
@@ -57,6 +58,7 @@ export default function Advanced({
       }
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         onBlur={onBlur}

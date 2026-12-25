@@ -1,22 +1,23 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
+} from 'react-mentions-ts'
 import type {
   MentionDataItem,
   MentionDataPage,
   MentionSearchContext,
   MentionsInputChangeEvent,
-} from '../../../src'
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
@@ -63,7 +64,7 @@ async function fetchUserPage(
   }
 }
 
-const paginatedClassNames = mergeClassNames(multilineMentionsClassNames, {
+const paginatedClassNames = extendClassNames(multilineMentionsClassNames, {
   suggestionsList: 'max-h-56 overflow-y-auto divide-y divide-slate-100',
   suggestionItem: 'flex items-center justify-between gap-3 px-4 py-2.5 text-sm text-slate-900',
   suggestionItemFocused: 'bg-indigo-500/15 text-indigo-800',
@@ -87,6 +88,7 @@ export default function PaginatedUsers() {
       description={`Scroll the suggestion list to load more. The provider returns pages of ${String(PAGE_SIZE)} until it exhausts ${String(TOTAL_USERS)} users.`}
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"

@@ -1,16 +1,21 @@
 import React, { useState } from 'react'
 
+import { twMerge } from 'tailwind-merge'
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type {
+  MentionDataItem,
+  MentionSearchContext,
+  MentionsInputChangeEvent,
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import { waitForAbortableDelay } from './waitForAbortableDelay'
@@ -39,7 +44,7 @@ async function fetchPeople(
   )
 }
 
-const emptyErrorClassNames = mergeClassNames(multilineMentionsClassNames, {
+const emptyErrorClassNames = extendClassNames(multilineMentionsClassNames, {
   suggestionsStatus: 'px-0 py-0',
 })
 
@@ -61,6 +66,7 @@ export default function EmptyAndError() {
       description="Custom renderEmpty and renderError take over when a query returns no matches or the async provider rejects. Try typing '@zzz' for empty, or '@fail' for error."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"
