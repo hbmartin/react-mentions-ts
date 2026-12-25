@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react'
 import { mentionStructuralStyle, withStructuralStyle } from './structuralStyles'
-import cn from './utils/cn'
 import type { MentionComponentProps } from './types'
 
 export interface MentionProps<
@@ -11,8 +10,6 @@ export interface MentionProps<
   readonly style?: CSSProperties
 }
 
-const mentionBaseClass = 'rounded-md bg-primary/20'
-
 export default function Mention<Extra extends Record<string, unknown> = Record<string, unknown>>({
   display,
   className,
@@ -21,7 +18,7 @@ export default function Mention<Extra extends Record<string, unknown> = Record<s
 }: Readonly<MentionProps<Extra>>) {
   return (
     <span
-      className={cn(mentionBaseClass, className)}
+      className={className}
       style={withStructuralStyle(mentionStructuralStyle, style)}
       data-slot="mention"
       data-mention-selection={selectionState ?? undefined}

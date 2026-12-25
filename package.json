@@ -135,7 +135,6 @@
     "@vitest/eslint-plugin": "^1.6.20",
     "@welldone-software/why-did-you-render": "^10.0.1",
     "axe-core": "^4.12.1",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "eslint": "^10.6.0",
     "eslint-import-resolver-typescript": "^4.4.5",
@@ -178,11 +177,8 @@
     "vitest": "^4.1.9"
   },
   "peerDependencies": {
-    "class-variance-authority": ">=0.6.0",
-    "clsx": ">=2.0.0",
     "react": ">=19.0.3 <19.1.0 || >=19.1.4 <19.2.0 || >=19.2.3",
-    "react-dom": ">=19.0.0",
-    "tailwind-merge": ">=3.0.0"
+    "react-dom": ">=19.0.0"
   },
   "engines": {
     "node": ">=22.12.0"

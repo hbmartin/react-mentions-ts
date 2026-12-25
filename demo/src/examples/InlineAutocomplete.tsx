@@ -1,14 +1,15 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
-import { inlineMentionsClassNames, mentionPillClass, mergeClassNames } from './mentionsClassNames'
+import { inlineMentionsClassNames, mentionPillClass, extendClassNames } from './mentionsClassNames'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
 import { useRenderTrace } from './profiling/useRenderTrace'
 import styles from './example.module.css'
 
-const inlineItalicClasses = mergeClassNames(inlineMentionsClassNames, {
+const inlineItalicClasses = extendClassNames(inlineMentionsClassNames, {
   inlineSuggestion: styles.inlineSuggestion,
   inlineSuggestionText: styles.inlineSuggestionText,
   inlineSuggestionPrefix: styles.inlineSuggestionPrefix,
@@ -26,6 +27,7 @@ export default function InlineAutocomplete({ data }: { data: MentionDataItem[] }
       actions={<RenderTraceBadge count={renderCount} label="Card renders" />}
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
         className="mentions"

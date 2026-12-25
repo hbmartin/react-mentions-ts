@@ -1,0 +1,115 @@
+import type { MentionsInputClassNames, SlotClassName } from '../index'
+import type { ClassMerger } from './classMerger'
+
+/**
+ * Default classes: the Tailwind utility classes this package puts on each slot. Each is
+ * written out in full, so Tailwind finds it when it scans this package's build.
+ *
+ * The styles the input needs to work at all are not here: the core applies those inline.
+ * These set the look, the input's box model (width, height, margin, box-sizing, overflow,
+ * resize) and its font.
+ */
+
+export const rootClassName = 'overflow-y-visible'
+export const mentionClassName = 'rounded-md bg-primary/20'
+// Keeps the value's line breaks; a class that sets white-space wins over it with a class merger.
+export const mentionsTextClassName = 'whitespace-pre-wrap'
+
+const inputClassName =
+  'w-full m-0 box-border text-foreground transition placeholder:text-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]'
+const multiLineInputClassName = 'h-full overflow-hidden resize-none'
+
+const suggestionItemClassName =
+  'cursor-pointer select-none text-sm text-muted-foreground transition-colors hover:bg-muted data-[focused=true]:bg-primary/10 data-[focused=true]:text-primary'
+
+// Only for status content that is plain text: an element of the app's own brings its own look.
+const statusClassName = 'px-4 py-2.5 text-left text-sm leading-relaxed'
+const statusTypeClassNames = {
+  empty: 'text-muted-foreground',
+  error: 'text-destructive',
+}
+
+type StatefulSlot = 'input' | 'suggestionItem' | 'suggestionItemFocused' | 'suggestionsStatus'
+type StaticSlot = Exclude<keyof MentionsInputClassNames, StatefulSlot>
+
+// Every slot whose class is the same in every state, including those with no default class.
+const staticClassNames: Record<StaticSlot, string | undefined> = {
+  control: 'border border-border bg-card',
+  highlighter: undefined,
+  highlighterSubstring: undefined,
+  highlighterCaret: undefined,
+  inlineSuggestion: '[color:inherit] opacity-80',
+  inlineSuggestionText: 'items-baseline text-muted-foreground',
+  inlineSuggestionPrefix: undefined,
+  inlineSuggestionSuffix: 'text-muted-foreground',
+  suggestions:
+    'z-[100] w-full min-w-[16rem] border border-border bg-popover backdrop-blur supports-[backdrop-filter]:bg-popover/95',
+  suggestionsList:
+    'm-0 max-h-64 list-none divide-y divide-border overflow-y-auto scroll-py-1 p-0 focus:outline-none',
+  suggestionDisplay: 'inline-block',
+  suggestionHighlight: 'font-semibold text-primary',
+  loadingIndicator: 'flex justify-center py-4',
+  loadingSpinner:
+    'flex items-center gap-2 text-primary appearance-none border-0 bg-transparent p-0',
+  loadingSpinnerElement:
+    'inline-block h-1.5 w-1.5 animate-bounce motion-reduce:animate-none rounded-full bg-current',
+}
+const staticSlots = Object.keys(staticClassNames) as StaticSlot[]
+
+const resolve = <State>(
+  className: SlotClassName<State> | undefined,
+  state: State
+): string | undefined => (typeof className === 'function' ? className(state) : className)
+
+/**
+ * The class for each slot: its default classes and the app's, combined by the class merger.
+ * A slot left with no class gets `undefined`, so it renders no empty `class` attribute.
+ */
+export const mergeSlotClassNames = (
+  merge: ClassMerger,
+  ...classNames: Array<string | undefined>
+): string | undefined => {
+  const merged = merge(...classNames)
+  return merged.length > 0 ? merged : undefined
+}
+
+/**
+ * The `classNames` to give the core: for each slot, its default classes merged with the
+ * app's. The slots whose default depends on their state are functions of that state, so the
+ * class merger sees exactly the classes that apply.
+ */
+export const buildClassNames = (
+  merge: ClassMerger,
+  app: MentionsInputClassNames = {}
+): MentionsInputClassNames => {
+  const classNames: MentionsInputClassNames = {
+    input: (state) =>
+      mergeSlotClassNames(
+        merge,
+        inputClassName,
+        state.singleLine ? undefined : multiLineInputClassName,
+        resolve(app.input, state)
+      ),
+    // The focused class is merged here, so it can win over a conflicting item class.
+    suggestionItem: (state) =>
+      mergeSlotClassNames(
+        merge,
+        suggestionItemClassName,
+        resolve(app.suggestionItem, state),
+        state.focused ? app.suggestionItemFocused : undefined
+      ),
+    suggestionsStatus: (state) =>
+      mergeSlotClassNames(
+        merge,
+        state.plainText ? statusClassName : undefined,
+        state.plainText ? statusTypeClassNames[state.type] : undefined,
+        resolve(app.suggestionsStatus, state)
+      ),
+  }
+
+  for (const slot of staticSlots) {
+    classNames[slot] = mergeSlotClassNames(merge, staticClassNames[slot], app[slot])
+  }
+
+  return classNames
+}

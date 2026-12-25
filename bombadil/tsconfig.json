@@ -5,7 +5,8 @@
     "declaration": false,
     "declarationMap": false,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": { "react-mentions-ts": ["../src/styled/index.ts"] }
   },
   "include": ["./**/*.ts", "../demo/src/bombadil/**/*", "../tests/browser/tailwindLayoutCss.ts"]
 }

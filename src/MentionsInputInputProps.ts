@@ -49,7 +49,7 @@ interface BuildMentionsInputInputPropsArgs<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > {
   props: MentionsInputProps<Extra>
-  inputClassName: string
+  inputClassName: string | undefined
   plainTextValue: string
   singleLine: boolean
   isInlineAutocomplete: boolean

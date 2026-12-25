@@ -320,8 +320,14 @@ export interface MentionsInputState<
 }
 
 /**
- * CSS class names for customizing the appearance of MentionsInput components.
- * All fields are optional and will be merged with the default styles.
+ * A slot's class: a string, or a function of the slot's state that returns the class for
+ * that state.
+ */
+export type SlotClassName<State> = string | ((state: State) => string | undefined)
+
+/**
+ * The class for each slot of a `MentionsInput`. All fields are optional. The slots whose
+ * look depends on their state also take a function of that state.
  */
 export type MentionsInputClassNames = Partial<{
   /** The outer wrapper div that contains the highlighter, input, and inline suggestions */
@@ -333,7 +339,7 @@ export type MentionsInputClassNames = Partial<{
   /** The span element that marks the caret position in the highlighter for positioning inline suggestions */
   highlighterCaret: string
   /** The input or textarea element where the user types */
-  input: string
+  input: SlotClassName<{ readonly singleLine: boolean }>
   /** The wrapper div for inline autocomplete suggestions (when suggestionsDisplay='inline') */
   inlineSuggestion: string
   /** The span that wraps the inline suggestion text content */
@@ -344,13 +350,19 @@ export type MentionsInputClassNames = Partial<{
   inlineSuggestionSuffix: string
   /** The outer container div for the suggestions overlay (when suggestionsDisplay='overlay') */
   suggestions: string
-  /** Status content rendered when async results are empty or fail */
-  suggestionsStatus: string
+  /**
+   * Status content rendered when async results are empty or fail. `plainText` says whether
+   * the content is a string or a number rather than an element of the app's own.
+   */
+  suggestionsStatus: SlotClassName<{
+    readonly type: 'empty' | 'error'
+    readonly plainText: boolean
+  }>
   /** The ul element that contains the list of suggestion items */
   suggestionsList: string
   /** The li element for each individual suggestion item */
-  suggestionItem: string
-  /** Additional class applied to the currently focused/highlighted suggestion item */
+  suggestionItem: SlotClassName<{ readonly focused: boolean }>
+  /** Additional class added after `suggestionItem` on the currently focused suggestion item */
   suggestionItemFocused: string
   /** The span that wraps the display text of a suggestion */
   suggestionDisplay: string

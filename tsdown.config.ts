@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: ['src/styled/index.ts'],
   format: ['esm', 'cjs'],
   // eslint-disable-next-line code-complete/enforce-meaningful-names
   dts: true,

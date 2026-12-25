@@ -4,10 +4,10 @@ import { controlStructuralStyle } from './structuralStyles'
 
 export interface MentionsInputViewProps {
   readonly rootRef: (element: HTMLDivElement | null) => void
-  readonly rootClassName: string
+  readonly rootClassName?: string
   readonly style?: CSSProperties
   readonly singleLine: boolean
-  readonly controlClassName: string
+  readonly controlClassName?: string
   readonly highlighter: React.ReactNode
   readonly input: React.ReactNode
   readonly inlineSuggestion: React.ReactNode

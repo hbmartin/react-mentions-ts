@@ -1,12 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { cva } from 'class-variance-authority'
 import LoadingIndicator from './LoadingIndicator'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import Suggestion from './Suggestion'
-import { cn, getSuggestionHtmlId } from './utils'
+import { getSuggestionHtmlId } from './utils'
+import { resolveSlotClassName } from './utils/slotClassName'
 import { useEventCallback } from './utils/useEventCallback'
-import type { MentionComponentProps, QueryInfo, SuggestionDataItem } from './types'
+import type {
+  MentionComponentProps,
+  MentionsInputClassNames,
+  QueryInfo,
+  SuggestionDataItem,
+} from './types'
 import type { FlattenedSuggestion } from './utils/flattenSuggestions'
 
 interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
@@ -28,7 +33,7 @@ interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record
   readonly mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
   readonly className?: string
   readonly listClassName?: string
-  readonly itemClassName?: string
+  readonly itemClassName?: MentionsInputClassNames['suggestionItem']
   readonly focusedItemClassName?: string
   readonly displayClassName?: string
   readonly highlightClassName?: string
@@ -41,15 +46,10 @@ interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record
   readonly onMouseEnter?: (index: number) => void
   readonly onLoadMore?: () => void
   readonly statusContent?: React.ReactNode
-  readonly statusClassName?: string
+  readonly statusClassName?: MentionsInputClassNames['suggestionsStatus']
   readonly statusType?: 'empty' | 'error' | null
 }
 
-const overlayStyles = cva(
-  'z-[100] w-full min-w-[16rem] border border-border bg-popover backdrop-blur supports-[backdrop-filter]:bg-popover/95'
-)
-const listStyles =
-  'm-0 max-h-64 list-none divide-y divide-border overflow-y-auto scroll-py-1 p-0 focus:outline-none'
 const loadMoreThresholdPx = 48
 
 const isNearLoadMoreThreshold = (list: HTMLUListElement): boolean => {
@@ -69,18 +69,6 @@ const didMousePositionChange = (
   previousPosition === null ||
   previousPosition.clientX !== nextPosition.clientX ||
   previousPosition.clientY !== nextPosition.clientY
-
-const statusStyles = cva('px-4 py-2.5 text-left text-sm leading-relaxed', {
-  variants: {
-    type: {
-      empty: 'text-muted-foreground',
-      error: 'text-destructive',
-    },
-  },
-  defaultVariants: {
-    type: 'empty',
-  },
-})
 
 function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
@@ -178,9 +166,6 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
     }
   }, [focusIndex, scrollFocusedIntoView, suppressStationaryMouseEnter, ulElement])
 
-  const overlayClassName = cn(overlayStyles(), className)
-  const listClassNameResolved = cn(listStyles, listClassName)
-
   const selectSuggestion = useEventCallback(
     (suggestionItem: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => {
       onSelect?.(suggestionItem, queryInfo)
@@ -268,7 +253,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
         id={id}
         role="listbox"
         aria-label={a11ySuggestionsListLabel}
-        className={listClassNameResolved}
+        className={listClassName}
         data-slot="suggestions-list"
         onMouseDown={onMouseDown}
         onMouseLeave={handleListMouseLeave}
@@ -283,7 +268,8 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
 
           return (
             <Suggestion<Extra>
-              className={itemClassName}
+              // Resolved here so the memoized row gets a string, which stays equal between renders.
+              className={resolveSlotClassName(itemClassName, { focused: index === focusIndex })}
               focusedClassName={focusedItemClassName}
               displayClassName={displayClassName}
               highlightClassName={highlightClassName}
@@ -337,11 +323,10 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       return null
     }
 
-    const isPlainTextStatus = typeof statusContent === 'string' || typeof statusContent === 'number'
-    const statusClassNameResolved = cn(
-      isPlainTextStatus ? statusStyles({ type: statusType ?? 'empty' }) : undefined,
-      statusClassName
-    )
+    const statusClassNameResolved = resolveSlotClassName(statusClassName, {
+      type: statusType ?? 'empty',
+      plainText: typeof statusContent === 'string' || typeof statusContent === 'number',
+    })
 
     return (
       <div
@@ -371,7 +356,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
 
   return (
     <div
-      className={overlayClassName}
+      className={className}
       data-open="true"
       data-slot="suggestions"
       aria-live="polite"

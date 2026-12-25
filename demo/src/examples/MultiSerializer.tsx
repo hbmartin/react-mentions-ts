@@ -1,17 +1,18 @@
 import React, { useState } from 'react'
 
+import { twMerge } from 'tailwind-merge'
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
+} from 'react-mentions-ts'
 import type {
   MentionDataItem,
   MentionSerializer,
   MentionSerializerMatch,
   MentionsInputChangeEvent,
-} from '../../../src'
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillAccentClass,
@@ -89,6 +90,7 @@ export default function MultiSerializer() {
       description="Two Mention children emit different markup. @users use createMarkupSerializer bracketed markup, while #tags use a custom MentionSerializer that emits bare '#tag' text."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"

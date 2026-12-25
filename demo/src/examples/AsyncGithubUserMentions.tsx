@@ -1,17 +1,22 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionSearchContext, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type {
+  MentionDataItem,
+  MentionSearchContext,
+  MentionsInputChangeEvent,
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
@@ -36,7 +41,7 @@ async function fetchUsers(
   return (data.items ?? []).map((user) => ({ display: user.login, id: user.login }))
 }
 
-const githubSuggestions = mergeClassNames(multilineMentionsClassNames, {
+const githubSuggestions = extendClassNames(multilineMentionsClassNames, {
   suggestionItem: 'flex items-center gap-3 px-4 py-2.5 text-sm text-slate-900',
   suggestionItemFocused: 'bg-indigo-500/20 text-indigo-900',
 })
@@ -59,6 +64,7 @@ export default function AsyncGithubUserMentions() {
       actions={<RenderTraceBadge count={renderCount} label="Card renders" />}
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"

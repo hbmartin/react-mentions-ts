@@ -2,7 +2,7 @@ import { useImperativeHandle, useState } from 'react'
 import type { Ref } from 'react'
 import { expect } from 'vitest'
 import type { MockInstance } from 'vitest'
-import { MentionsInput } from '../../../src'
+import { MentionsInput } from '../../../src/styled'
 import type {
   MentionsInputChangeEvent,
   MentionsInputClassNames,

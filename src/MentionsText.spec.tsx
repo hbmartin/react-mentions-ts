@@ -147,23 +147,23 @@ describe('MentionsText', () => {
 
     const root = container.firstElementChild
     expect(root?.tagName).toBe('SPAN')
-    expect(root).toHaveClass('whitespace-pre-wrap')
+    // No class of its own: keeping line breaks is up to the class an app passes.
+    expect(root).not.toHaveAttribute('class')
     expect(root?.textContent).toBe('Hi Walter White, meet Jesse!')
     expect(root?.querySelectorAll('strong[data-mention-id]')).toHaveLength(2)
   })
 
-  it('merges a custom className', () => {
+  it('renders the className it is given as it is', () => {
     const { container } = render(<MentionsText value={value} className="text-sm" />)
 
-    expect(container.firstElementChild).toHaveClass('whitespace-pre-wrap', 'text-sm')
+    expect(container.firstElementChild?.className).toBe('text-sm')
   })
 
-  it('lets a class change how white space wraps', () => {
+  it('leaves how white space wraps to the class', () => {
     const { container } = render(<MentionsText value={value} className="whitespace-nowrap" />)
     const text = container.firstElementChild as HTMLElement
 
-    expect(text).toHaveClass('whitespace-nowrap')
-    expect(text).not.toHaveClass('whitespace-pre-wrap')
+    expect(text.className).toBe('whitespace-nowrap')
     expect(text.style.whiteSpace).toBe('')
   })
 

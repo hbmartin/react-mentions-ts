@@ -1,4 +1,3 @@
-export { default as cn } from './cn'
 export { default as countSuggestions } from './countSuggestions'
 export { default as flattenSuggestions } from './flattenSuggestions'
 export { default as getMentionsAndPlainText } from './getMentionsAndPlainText'

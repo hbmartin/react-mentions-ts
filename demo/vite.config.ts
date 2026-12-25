@@ -50,7 +50,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {
-      'react-mentions': path.resolve(__dirname, '../src'),
+      'react-mentions-ts': path.resolve(__dirname, '../src/styled/index.ts'),
     },
   },
   server: {

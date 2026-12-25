@@ -5,8 +5,7 @@
   "mutate": [
     "src/utils/**/*.ts",
     "!src/utils/**/*.spec.ts",
-    "!src/utils/index.ts",
-    "!src/utils/cn.ts"
+    "!src/utils/index.ts"
   ],
   "vitest": {
     "configFile": "vitest.config.ts"

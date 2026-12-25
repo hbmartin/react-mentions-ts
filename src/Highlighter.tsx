@@ -6,7 +6,7 @@ import {
   highlighterCaretStructuralStyle,
   highlighterSubstringStructuralStyle,
 } from './structuralStyles'
-import { isNumber, cn } from './utils'
+import { isNumber } from './utils'
 import { toControl } from './engine/document'
 import type { Projection } from './engine/document'
 import { kindOf } from './utils/iterateMentionsMarkup'
@@ -78,7 +78,7 @@ const singleLineContentWrapperStyle: CSSProperties = {
 }
 
 interface HighlighterSubstringProps {
-  readonly className: string
+  readonly className?: string
   readonly value: string
 }
 
@@ -95,7 +95,7 @@ const HighlighterSubstring = React.memo(function HighlighterSubstring({
 })
 
 interface HighlighterCaretProps {
-  readonly className: string
+  readonly className?: string
   readonly measureKey: string
   readonly onCaretPositionChange: (position: CaretCoordinates) => void
   readonly recomputeVersion?: number
@@ -168,9 +168,9 @@ const HighlighterCaret = React.memo(function HighlighterCaret({
 })
 
 interface HighlighterTextSegmentProps {
-  readonly caretClassName: string
+  readonly caretClassName?: string
   readonly caretOffset: number | null
-  readonly className: string
+  readonly className?: string
   readonly onCaretPositionChange: (position: CaretCoordinates) => void
   readonly recomputeVersion?: number
   readonly segment: TextHighlighterSegment
@@ -333,9 +333,6 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
   )
   const segments = useMemo(() => buildHighlighterSegments(projection), [projection])
 
-  const rootClassName = cn(className)
-  const substringClass = cn(substringClassName)
-  const caretClass = cn(caretClassName)
   const selectionMap = mentionSelectionMap ?? {}
   const caret = findCaret(
     segments,
@@ -371,9 +368,9 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
 
     return (
       <HighlighterTextSegment
-        caretClassName={caretClass}
+        caretClassName={caretClassName}
         caretOffset={caretOffset}
-        className={substringClass}
+        className={substringClassName}
         key={segment.key}
         onCaretPositionChange={onCaretPositionChange}
         recomputeVersion={recomputeVersion}
@@ -386,7 +383,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
   if (caret?.at === segments.length && segments.at(-1)?.type === 'mention') {
     resultComponents.push(
       <HighlighterCaret
-        className={caretClass}
+        className={caretClassName}
         key="caret:trailing-mention"
         measureKey={projection.doc.value}
         onCaretPositionChange={onCaretPositionChange}
@@ -407,7 +404,7 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
 
   return (
     <div
-      className={rootClassName}
+      className={className}
       data-slot="highlighter"
       data-single-line={singleLine ? 'true' : undefined}
       data-multi-line={singleLine ? undefined : 'true'}

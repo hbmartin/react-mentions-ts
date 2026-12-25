@@ -1,6 +1,6 @@
 import React from 'react'
-import { cn } from './utils'
 import type { MentionRenderSuggestion, QueryInfo, SuggestionDataItem } from './types'
+import { joinClassNames } from './utils/slotClassName'
 import { useEventCallback } from './utils/useEventCallback'
 
 interface SuggestionProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
@@ -20,11 +20,6 @@ interface SuggestionProps<Extra extends Record<string, unknown> = Record<string,
   readonly highlightClassName?: string
 }
 
-const suggestionItemBase =
-  'cursor-pointer select-none text-sm text-muted-foreground transition-colors hover:bg-muted data-[focused=true]:bg-primary/10 data-[focused=true]:text-primary'
-const suggestionDisplayStyles = 'inline-block'
-const suggestionHighlightStyles = 'font-semibold text-primary'
-
 function SuggestionComponent<Extra extends Record<string, unknown> = Record<string, unknown>>({
   id,
   focused,
@@ -42,9 +37,7 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
   highlightClassName,
 }: SuggestionProps<Extra>) {
   const isFocused = focused === true
-  const itemClassName = cn(suggestionItemBase, className, isFocused ? focusedClassName : undefined)
-  const displayClassNameResolved = cn(suggestionDisplayStyles, displayClassName)
-  const highlightClassNameResolved = cn(suggestionHighlightStyles, highlightClassName)
+  const itemClassName = joinClassNames(className, isFocused ? focusedClassName : undefined)
 
   // The DOM node survives same-ID refreshes. Validate the identity that
   // received the press, even when the click sees newer React props.
@@ -96,15 +89,13 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
     const highlights = suggestion.highlights
 
     return highlights === undefined || highlights.length === 0 ? (
-      <span className={displayClassNameResolved}>{display}</span>
+      <span className={displayClassName}>{display}</span>
     ) : (
-      <span className={displayClassNameResolved} key={`highlighted-display-${id}`}>
+      <span className={displayClassName} key={`highlighted-display-${id}`}>
         {highlights.map((highlight, index) => (
           <React.Fragment key={`highlight-${highlight.start}-${highlight.end}`}>
             {display.slice(index > 0 ? highlights[index - 1].end : 0, highlight.start)}
-            <b className={highlightClassNameResolved}>
-              {display.slice(highlight.start, highlight.end)}
-            </b>
+            <b className={highlightClassName}>{display.slice(highlight.start, highlight.end)}</b>
           </React.Fragment>
         ))}
         {display.slice(highlights.at(-1)?.end ?? 0)}

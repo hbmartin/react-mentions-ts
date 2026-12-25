@@ -1,15 +1,16 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
-import type { MentionDataItem } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 
-const customContainerClasses = mergeClassNames(multilineMentionsClassNames, {
+const customContainerClasses = extendClassNames(multilineMentionsClassNames, {
   suggestions: 'mt-0 shadow-none',
 })
 
@@ -22,6 +23,7 @@ export default function CustomSuggestionsContainer({ data }: { data: MentionData
       description="Render suggestions into any bespoke UI chrome — badges, headlines, or analytics."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
         className="mentions"

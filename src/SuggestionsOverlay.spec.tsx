@@ -487,7 +487,53 @@ describe('SuggestionsOverlay', () => {
     expect(listItems[1]).toHaveClass('custom-item')
   })
 
-  it('applies built-in styling to plain-text empty status content', () => {
+  it('adds no class of its own to the overlay, the list or its items', () => {
+    const { container } = render(
+      <SuggestionsOverlay
+        id="unstyled-overlay"
+        suggestions={createSuggestionsMap([{ id: '1', display: 'First' }])}
+        focusIndex={0}
+        isOpened
+      >
+        <Mention trigger="@" data={[]} />
+      </SuggestionsOverlay>
+    )
+
+    for (const slot of ['suggestions', 'suggestions-list', 'suggestion-item']) {
+      expect(container.querySelector(`[data-slot="${slot}"]`)).not.toHaveAttribute('class')
+    }
+  })
+
+  it('gives an item class function the focus state of its row', () => {
+    const itemClassName = vi.fn(({ focused }: { focused: boolean }) =>
+      focused ? 'row row-focused' : 'row'
+    )
+
+    const { container } = render(
+      <SuggestionsOverlay
+        id="item-class-function"
+        suggestions={createSuggestionsMap([
+          { id: '1', display: 'First' },
+          { id: '2', display: 'Second' },
+        ])}
+        focusIndex={1}
+        isOpened
+        itemClassName={itemClassName}
+        focusedItemClassName="app-focused"
+      >
+        <Mention trigger="@" data={[]} />
+      </SuggestionsOverlay>
+    )
+
+    const listItems = container.querySelectorAll('li[role="option"]')
+    expect(listItems[0].className).toBe('row')
+    // The focused class is added after the item class.
+    expect(listItems[1].className).toBe('row row-focused app-focused')
+    expect(itemClassName).toHaveBeenCalledWith({ focused: false })
+    expect(itemClassName).toHaveBeenCalledWith({ focused: true })
+  })
+
+  it('renders plain-text empty status content with no class of its own', () => {
     const { container } = render(
       <SuggestionsOverlay
         id="empty-status-overlay"
@@ -506,10 +552,12 @@ describe('SuggestionsOverlay', () => {
     expect(status).toHaveTextContent('No suggestions found')
     expect(status).toHaveAttribute('role', 'status')
     expect(status).toHaveAttribute('data-status-type', 'empty')
-    expect(status).toHaveClass('px-4', 'py-2.5', 'text-left', 'text-sm', 'text-muted-foreground')
+    expect(status).not.toHaveAttribute('class')
   })
 
   it('renders numeric zero status content', () => {
+    const statusClassName = vi.fn(() => 'status')
+
     const { container } = render(
       <SuggestionsOverlay
         id="zero-status-overlay"
@@ -518,6 +566,7 @@ describe('SuggestionsOverlay', () => {
         isOpened
         statusContent={0}
         statusType="empty"
+        statusClassName={statusClassName}
       >
         <Mention trigger="@" data={[]} />
       </SuggestionsOverlay>
@@ -527,10 +576,13 @@ describe('SuggestionsOverlay', () => {
     expect(status).not.toBeNull()
     expect(status).toHaveTextContent('0')
     expect(status).toHaveAttribute('role', 'status')
-    expect(status).toHaveClass('px-4', 'py-2.5', 'text-sm', 'text-muted-foreground')
+    // A number is plain text, as a string is.
+    expect(statusClassName).toHaveBeenCalledWith({ type: 'empty', plainText: true })
   })
 
-  it('applies the error variant to plain-text status content', () => {
+  it('gives a status class function the error type of plain-text status content', () => {
+    const statusClassName = vi.fn(({ type }: { type: 'empty' | 'error' }) => `status-${type}`)
+
     const { container } = render(
       <SuggestionsOverlay
         id="error-status-overlay"
@@ -539,6 +591,7 @@ describe('SuggestionsOverlay', () => {
         isOpened
         statusContent="Unable to load suggestions"
         statusType="error"
+        statusClassName={statusClassName}
       >
         <Mention trigger="@" data={[]} />
       </SuggestionsOverlay>
@@ -549,11 +602,11 @@ describe('SuggestionsOverlay', () => {
     expect(status).toHaveTextContent('Unable to load suggestions')
     expect(status).toHaveAttribute('role', 'alert')
     expect(status).toHaveAttribute('data-status-type', 'error')
-    expect(status).toHaveClass('px-4', 'py-2.5', 'text-left', 'text-sm', 'text-destructive')
-    expect(status).not.toHaveClass('text-muted-foreground')
+    expect(status?.className).toBe('status-error')
+    expect(statusClassName).toHaveBeenCalledWith({ type: 'error', plainText: true })
   })
 
-  it('merges custom status classes with the built-in plain-text status styling', () => {
+  it('puts a status class string on the status as it is', () => {
     const { container } = render(
       <SuggestionsOverlay
         id="custom-status-overlay"
@@ -570,10 +623,14 @@ describe('SuggestionsOverlay', () => {
 
     const status = container.querySelector('[data-slot="suggestions-status"]')
     expect(status).not.toBeNull()
-    expect(status).toHaveClass('custom-status', 'uppercase', 'px-4', 'py-2.5', 'text-sm')
+    expect(status?.className).toBe('custom-status uppercase')
   })
 
-  it('does not force built-in status styling onto custom status nodes', () => {
+  it('tells a status class function that a custom status node is not plain text', () => {
+    const statusClassName = vi.fn(({ plainText }: { plainText: boolean }) =>
+      plainText ? 'custom-status padded' : 'custom-status'
+    )
+
     const { container, getByTestId } = render(
       <SuggestionsOverlay
         id="custom-node-status-overlay"
@@ -582,7 +639,7 @@ describe('SuggestionsOverlay', () => {
         isOpened
         statusContent={<span data-testid="custom-status-node">Nothing here</span>}
         statusType="empty"
-        statusClassName="custom-status"
+        statusClassName={statusClassName}
       >
         <Mention trigger="@" data={[]} />
       </SuggestionsOverlay>
@@ -591,8 +648,8 @@ describe('SuggestionsOverlay', () => {
     const status = container.querySelector('[data-slot="suggestions-status"]')
     expect(status).not.toBeNull()
     expect(getByTestId('custom-status-node')).toBeInTheDocument()
-    expect(status).toHaveClass('custom-status')
-    expect(status).not.toHaveClass('px-4', 'py-2.5', 'text-sm', 'text-muted-foreground')
+    expect(status?.className).toBe('custom-status')
+    expect(statusClassName).toHaveBeenCalledWith({ type: 'empty', plainText: false })
   })
 
   it('should notify when the user clicks on a suggestion.', () => {
@@ -923,6 +980,8 @@ describe('SuggestionsOverlay', () => {
   })
 
   it('defaults the empty status type when the caller omits it', () => {
+    const statusClassName = vi.fn(() => 'status')
+
     const { container } = render(
       <SuggestionsOverlay
         id="default-status-type"
@@ -930,6 +989,7 @@ describe('SuggestionsOverlay', () => {
         focusIndex={0}
         isOpened
         statusContent="No suggestions found"
+        statusClassName={statusClassName}
       >
         <Mention trigger="@" data={[]} />
       </SuggestionsOverlay>
@@ -938,7 +998,7 @@ describe('SuggestionsOverlay', () => {
     const status = container.querySelector('[data-slot="suggestions-status"]')
     expect(status).not.toBeNull()
     expect(status).not.toHaveAttribute('data-status-type')
-    expect(status).toHaveClass('text-muted-foreground')
+    expect(statusClassName).toHaveBeenCalledWith({ type: 'empty', plainText: true })
   })
 
   it('merges positioning props and inline styles onto the overlay element', () => {

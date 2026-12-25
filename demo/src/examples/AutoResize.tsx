@@ -1,15 +1,16 @@
 import React, { useState } from 'react'
+import { twMerge } from 'tailwind-merge'
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
@@ -17,7 +18,7 @@ import { useRenderTrace } from './profiling/useRenderTrace'
 
 const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
 
-const autoResizeClasses = mergeClassNames(multilineMentionsClassNames, {
+const autoResizeClasses = extendClassNames(multilineMentionsClassNames, {
   control: 'min-h-[4.5rem]',
   highlighter: 'min-h-[4.5rem]',
   input: 'min-h-[4.5rem]',
@@ -45,6 +46,7 @@ export default function AutoResize({ data }: { data: MentionDataItem[] }) {
       actions={<RenderTraceBadge count={renderCount} label="Card renders" />}
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         autoResize
         value={value}
         onMentionsChange={handleMentionsChange}

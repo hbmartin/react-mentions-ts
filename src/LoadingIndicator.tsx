@@ -1,6 +1,5 @@
 import type { MouseEventHandler } from 'react'
 import { visuallyHiddenStyle } from './structuralStyles'
-import { cn } from './utils'
 import { useEventCallback } from './utils/useEventCallback'
 
 interface LoadingIndicatorProps {
@@ -9,12 +8,6 @@ interface LoadingIndicatorProps {
   readonly spinnerElementClassName?: string
   readonly onMouseDown?: MouseEventHandler<HTMLElement>
 }
-
-const containerStyles = 'flex justify-center py-4'
-const spinnerStyles = 'flex items-center gap-2 text-primary'
-const spinnerButtonStyles = 'appearance-none border-0 bg-transparent p-0'
-const spinnerDotStyles =
-  'inline-block h-1.5 w-1.5 animate-bounce motion-reduce:animate-none rounded-full bg-current'
 
 const dotAnimationStyles = [0, 1, 2, 3, 4].map((delay) => ({
   delay,
@@ -33,25 +26,20 @@ function LoadingIndicator({
   })
 
   return (
-    <div className={cn(containerStyles, className)}>
+    <div className={className}>
       <span style={visuallyHiddenStyle} role="status" aria-live="polite">
         Loading suggestions
       </span>
       <button
         type="button"
         data-testid="loading-indicator"
-        className={cn(spinnerStyles, spinnerButtonStyles, spinnerClassName)}
+        className={spinnerClassName}
         tabIndex={-1}
         aria-hidden="true"
         onMouseDown={handleMouseDown}
       >
         {dotAnimationStyles.map(({ delay, style }) => (
-          <span
-            key={delay}
-            className={cn(spinnerDotStyles, spinnerElementClassName)}
-            style={style}
-            aria-hidden="true"
-          />
+          <span key={delay} className={spinnerElementClassName} style={style} aria-hidden="true" />
         ))}
       </button>
     </div>

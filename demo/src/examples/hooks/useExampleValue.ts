@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import type { MentionsInputChangeEvent, MentionsInputChangeHandler } from '../../../../src'
+import type { MentionsInputChangeEvent, MentionsInputChangeHandler } from 'react-mentions-ts'
 
 function useExampleValue(initialValue: string): [string, MentionsInputChangeHandler] {
   const [value, setValue] = useState(initialValue)

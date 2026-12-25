@@ -1,5 +1,6 @@
 export { default as MentionsInput } from './MentionsInput'
 export { default as Mention } from './Mention'
+export type { MentionProps } from './Mention'
 export { default as MentionsText } from './MentionsText'
 export type { MentionsTextProps } from './MentionsText'
 export { parseMentionsMarkup, renderMentionsToReact } from './renderMentionsMarkup'
@@ -33,6 +34,7 @@ export type {
   MentionSerializerMatch,
   MentionSelection,
   MentionSelectionState,
+  SlotClassName,
 } from './types'
 export { default as createMarkupSerializer } from './utils/createMarkupSerializer'
 export { default as createPlainTextSerializer } from './utils/createPlainTextSerializer'

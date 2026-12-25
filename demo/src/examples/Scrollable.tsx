@@ -1,17 +1,18 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem, MentionsInputChangeEvent } from '../../../src'
+} from 'react-mentions-ts'
+import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
@@ -19,7 +20,7 @@ import { useRenderTrace } from './profiling/useRenderTrace'
 
 const personSerializer = createMarkupSerializer('@[__display__](user:__id__)')
 
-const scrollableClasses = mergeClassNames(multilineMentionsClassNames, {
+const scrollableClasses = extendClassNames(multilineMentionsClassNames, {
   input: 'h-40 overflow-y-auto',
   highlighter: 'h-40 overflow-hidden',
 })
@@ -44,6 +45,7 @@ export default function Scrollable({ data }: { data: MentionDataItem[] }) {
       actions={<RenderTraceBadge count={renderCount} label="Card renders" />}
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"

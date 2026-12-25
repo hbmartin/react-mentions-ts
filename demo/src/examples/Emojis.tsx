@@ -1,17 +1,18 @@
 import React, { useState } from 'react'
 import { clsx } from 'clsx'
+import { twMerge } from 'tailwind-merge'
 
 import {
   createMarkupSerializer,
   Mention,
   MentionsInput,
   type MentionDefinition,
-} from '../../../src'
-import type { MentionDataItem } from '../../../src'
+} from 'react-mentions-ts'
+import type { MentionDataItem } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
-  mergeClassNames,
+  extendClassNames,
   multilineMentionsClassNames,
 } from './mentionsClassNames'
 import emojisData from './emojis.json'
@@ -26,7 +27,7 @@ type EmojiEntry = {
   name: string
 }
 
-const emojiClassNames = mergeClassNames(multilineMentionsClassNames, {
+const emojiClassNames = extendClassNames(multilineMentionsClassNames, {
   suggestionItem: 'flex items-center gap-3 px-4 py-2.5 text-sm text-slate-100',
   suggestionItemFocused: 'bg-emerald-500/20 text-emerald-800',
   suggestionDisplay: 'flex items-center gap-3',
@@ -65,6 +66,7 @@ export default function Emojis({ data }: { data: MentionDataItem[] }) {
       description="Mix people mentions with emoji search powered by JSON data."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={({ value }) => setValue(value)}
         className="mentions"

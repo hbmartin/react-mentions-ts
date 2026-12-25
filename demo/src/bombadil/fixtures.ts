@@ -1,4 +1,8 @@
-import type { MentionDataItem, MentionSearchContext, MentionsInputClassNames } from '../../../src'
+import type {
+  MentionDataItem,
+  MentionSearchContext,
+  MentionsInputClassNames,
+} from 'react-mentions-ts'
 
 // Fixtures for the Bombadil harness page (bombadil/mentions.spec.ts), one per
 // `?fixture=` value. Each one sets up MentionsInput the way README shows. The

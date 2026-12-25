@@ -1,6 +1,5 @@
 import type { ReactElement, ReactNode, Ref } from 'react'
 import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from 'react'
-import { cva } from 'class-variance-authority'
 import { createPortal } from 'react-dom'
 import { resolveRange } from './engine/document'
 import Highlighter from './Highlighter'
@@ -27,36 +26,18 @@ import type {
   InputComponentProps,
   InputElement,
   MentionsInputChangeEvent,
-  MentionsInputClassNames,
   MentionsInputHandle,
   MentionsInputProps,
 } from './types'
-import { cn, isNumber } from './utils'
+import { isNumber } from './utils'
 import { isSingleLineControl } from './utils/controlText'
 import { listen } from './utils/listen'
+import { resolveSlotClassName } from './utils/slotClassName'
 import { useEventCallback } from './utils/useEventCallback'
 
-// Positioning, the transparent input background and the textarea's white space are
-// structural styles (see structuralStyles.ts); the box model and the font stay here.
-const rootStyles = cva('overflow-y-visible')
-const controlStyles = cva('border border-border bg-card')
-const inputStyles = cva(
-  'w-full m-0 box-border text-foreground transition placeholder:text-muted-foreground [font-family:inherit] [font-size:inherit] [letter-spacing:inherit]',
-  {
-    variants: {
-      singleLine: {
-        true: '',
-        false: 'h-full overflow-hidden resize-none',
-      },
-    },
-  }
-)
-
-const getSlotClassName = (
-  classNames: MentionsInputClassNames | undefined,
-  slot: keyof MentionsInputClassNames,
-  baseClass: string
-): string => cn(baseClass, classNames?.[slot])
+// This package adds no classes of its own. Positioning, the transparent input background and
+// the textarea's white space are structural styles (see structuralStyles.ts); the box model,
+// the font and every look come from the classes an app passes.
 
 type MentionsInputComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionsInputProps<Extra> & {
@@ -214,7 +195,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   const getInputProps = (): InputComponentProps => {
     return buildMentionsInputInputProps<Extra>({
       props,
-      inputClassName: getSlotClassName(props.classNames, 'input', inputStyles({ singleLine })),
+      inputClassName: resolveSlotClassName(props.classNames?.input, { singleLine }),
       plainTextValue: projection.text,
       singleLine,
       isInlineAutocomplete,
@@ -386,10 +367,10 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   return (
     <MentionsInputView
       rootRef={caretLayout.setContainerElement}
-      rootClassName={cn(rootStyles(), props.className)}
+      rootClassName={props.className}
       style={withStructuralStyle(rootStructuralStyle, props.style)}
       singleLine={singleLine}
-      controlClassName={getSlotClassName(props.classNames, 'control', controlStyles())}
+      controlClassName={props.classNames?.control}
       highlighter={renderHighlighter()}
       input={renderInputControl()}
       inlineSuggestion={renderInlineSuggestion()}

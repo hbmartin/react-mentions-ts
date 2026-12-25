@@ -1,12 +1,13 @@
 import React, { useState } from 'react'
 
-import { Mention, MentionsInput } from '../../../src'
+import { twMerge } from 'tailwind-merge'
+import { Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
   MentionSerializer,
   MentionSerializerMatch,
   MentionsInputChangeEvent,
-} from '../../../src'
+} from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, multilineMentionsClassNames } from './mentionsClassNames'
 
@@ -64,6 +65,7 @@ export default function ParenAwareSerializer() {
       description="Pass a MentionSerializer object instead of a markup string. This one backslash-escapes structural characters so display names and ids can contain '(' and ')'."
     >
       <MentionsInput
+        mergeClassNames={twMerge}
         value={value}
         onMentionsChange={onMentionsChange}
         className="mentions"
