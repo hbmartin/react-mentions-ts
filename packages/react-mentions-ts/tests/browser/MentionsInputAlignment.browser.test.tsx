@@ -780,10 +780,9 @@ describe('highlighter box follows the input box', () => {
 
     const { list } = await openWideListInRoot()
 
-    // The viewport as the placement measures it, which counts the room of a page scrollbar.
     await expect
       .poll(() => list.getBoundingClientRect().right)
-      .toBeLessThanOrEqual(window.innerWidth)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth)
   })
 
   it.each([
@@ -814,6 +813,68 @@ describe('highlighter box follows the input box', () => {
         .toBeLessThanOrEqual(1)
     }
   )
+
+  it('keeps a portaled list with a positive left margin and minimum width inside the viewport', async () => {
+    await renderBrowser(
+      <div style={{ width: 240, marginLeft: 'auto' }}>
+        <style>{'[data-slot="suggestions"] { min-width: 16rem; margin-left: 8px; }'}</style>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+        />
+      </div>
+    )
+
+    const list = await openListAtCaret()
+    await expect
+      .poll(() => list.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth)
+    expect(list.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
+  })
+
+  it('keeps a content-box portaled list with padding, border, and minimum width inside the viewport', async () => {
+    await renderBrowser(
+      <div style={{ width: 240, marginLeft: 'auto' }}>
+        <style>
+          {
+            'div[data-slot="suggestions"] { box-sizing: content-box; min-width: 16rem; padding: 0 8px; border: 1px solid transparent; }'
+          }
+        </style>
+        <AlignmentFixture
+          initialValue="Hi "
+          typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+          styling="input"
+        />
+      </div>
+    )
+
+    const list = await openListAtCaret()
+    expect(list.getBoundingClientRect().width).toBe(274)
+    await expect
+      .poll(() => list.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth)
+  })
+
+  it('clamps a portaled list to documentElement.clientWidth on a vertically scrolling page', async () => {
+    await renderBrowser(
+      <div style={{ minHeight: '200vh' }}>
+        <div style={{ width: 240, marginLeft: 'auto' }}>
+          <style>{minimumWidthCss}</style>
+          <AlignmentFixture
+            initialValue="Hi "
+            typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+            styling="input"
+          />
+        </div>
+      </div>
+    )
+
+    const list = await openListAtCaret()
+    await expect
+      .poll(() => list.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(document.documentElement.clientWidth)
+  })
 
   const ScaledFixture = ({
     portalIntoScaledHost,

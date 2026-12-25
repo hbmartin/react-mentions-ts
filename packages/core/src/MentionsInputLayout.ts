@@ -279,31 +279,49 @@ export const getInputInlineStyle = (singleLine?: boolean): CSSProperties => {
   return style
 }
 
-const getComputedStyleValue = (forElement: Element, propertyName: string): string => {
+const getElementComputedStyle = (forElement: Element): CSSStyleDeclaration | null => {
   const view = forElement.ownerDocument.defaultView ?? globalThis
-  const getComputedStyle = view.getComputedStyle as
+  const readComputedStyle = view.getComputedStyle as
     | ((element: Element, pseudoElement?: string | null) => CSSStyleDeclaration)
     | undefined
 
-  return typeof getComputedStyle === 'function'
-    ? getComputedStyle(forElement, null).getPropertyValue(propertyName)
-    : ''
+  return typeof readComputedStyle === 'function' ? readComputedStyle(forElement, null) : null
+}
+
+const getStyleLength = (style: CSSStyleDeclaration | null, propertyName: string): number => {
+  const length = Number.parseFloat(style?.getPropertyValue(propertyName) ?? '')
+  return Number.isFinite(length) ? length : 0
 }
 
 /**
  * Returns the computed length property value for the provided element.
  * Note: According to spec and testing, can count on length values coming back in pixels.
  */
-export const getComputedStyleLengthProp = (forElement: Element, propertyName: string): number => {
-  const length = Number.parseFloat(getComputedStyleValue(forElement, propertyName))
-  return Number.isFinite(length) ? length : 0
-}
+export const getComputedStyleLengthProp = (forElement: Element, propertyName: string): number =>
+  getStyleLength(getElementComputedStyle(forElement), propertyName)
 
 // A minimum width also computes to a percentage or a keyword, which is left at 0 here: the
-// list is then placed by the width it is given.
-const getMinWidth = (list: Element): number => {
-  const minWidth = getComputedStyleValue(list, 'min-width')
-  return minWidth.endsWith('px') ? Number.parseFloat(minWidth) : 0
+// list is then placed by the width it is given. Under content-box, horizontal padding and
+// borders sit outside the CSS minimum width.
+const getMinWidth = (style: CSSStyleDeclaration | null): number => {
+  const raw = style?.getPropertyValue('min-width').trim() ?? ''
+  if (!raw.endsWith('px')) {
+    return 0
+  }
+  const minWidth = Number.parseFloat(raw)
+  if (!Number.isFinite(minWidth) || minWidth <= 0) {
+    return 0
+  }
+  if (style?.getPropertyValue('box-sizing') === 'border-box') {
+    return minWidth
+  }
+  return (
+    minWidth +
+    getStyleLength(style, 'padding-left') +
+    getStyleLength(style, 'padding-right') +
+    getStyleLength(style, 'border-left-width') +
+    getStyleLength(style, 'border-right-width')
+  )
 }
 
 // How much a transformed ancestor scales an element on screen: its rect over its layout
@@ -356,10 +374,9 @@ const getProbeScale = (rectSize: number): number => (rectSize > 0 ? rectSize / P
 // a pixel is there. The fixed part is 0×0 and clips, so it can't give the host a scrollbar;
 // the box inside it is what's measured. The list is the host's child, as the probe is,
 // so with the list's zoom the probe measures in the list's pixels, whatever zooms the list.
-const getPortalSpace = (host: Element, list: Element): CoordinateSpace => {
+const getPortalSpace = (host: Element, zoom: number): CoordinateSpace => {
   const probe = host.ownerDocument.createElement('div')
   const box = host.ownerDocument.createElement('div')
-  const zoom = getComputedStyleLengthProp(list, 'zoom') || 1
   probe.style.cssText = important(
     `position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;zoom:${zoom.toString()};${PROBE_RESET}`
   )
@@ -400,11 +417,16 @@ export const calculateSuggestionsPosition = ({
   const highlighterScaleX = getScale(highlighterRect.width, highlighter.offsetWidth)
   const highlighterScaleY = getScale(highlighterRect.height, highlighter.offsetHeight)
   const controlRect = anchorToLeft ? control.getBoundingClientRect() : highlighterRect
+  const portal = resolvedPortalHost !== null
+  // Read the list's computed styles once before getPortalSpace mutates the DOM with its probe.
+  const style = getElementComputedStyle(suggestions)
+  const marginLeft = portal ? getStyleLength(style, 'margin-left') : 0
+  const marginTop = portal ? getStyleLength(style, 'margin-top') : 0
+  const minWidth = getMinWidth(style)
   const space = resolvedPortalHost
-    ? getPortalSpace(resolvedPortalHost, suggestions)
+    ? getPortalSpace(resolvedPortalHost, getStyleLength(style, 'zoom') || 1)
     : getElementSpace(container)
   const { scaleX, scaleY } = space
-  const portal = resolvedPortalHost !== null
   const viewport = (resolvedPortalHost ?? highlighter).ownerDocument
   const win = viewport.defaultView
   const left = anchorToLeft
@@ -415,17 +437,27 @@ export const calculateSuggestionsPosition = ({
     highlighterRect.top +
     (highlighter.clientTop + caretPosition.top - highlighter.scrollTop) * highlighterScaleY
   return place({
-    left: left - (portal ? getComputedStyleLengthProp(suggestions, 'margin-left') * scaleX : 0),
-    bottom: bottom - (portal ? getComputedStyleLengthProp(suggestions, 'margin-top') * scaleY : 0),
+    left,
+    bottom,
+    marginLeft: marginLeft * scaleX,
+    marginTop: marginTop * scaleY,
     caretHeight: getComputedStyleLengthProp(highlighter, 'font-size') * highlighterScaleY,
     listHeight: suggestions.offsetHeight * scaleY,
     desiredWidth: anchorToLeft
       ? control.offsetWidth * getScale(controlRect.width, control.offsetWidth)
       : highlighter.offsetWidth * highlighterScaleX,
-    minWidth: getMinWidth(suggestions) * scaleX,
-    viewportWidth: Math.max(viewport.documentElement.clientWidth, win?.innerWidth ?? 0),
-    viewportHeight: Math.max(viewport.documentElement.clientHeight, win?.innerHeight ?? 0),
-    containerWidth: portal ? 0 : container.offsetWidth * scaleX,
+    minWidth: minWidth * scaleX,
+    viewportWidth:
+      viewport.documentElement.clientWidth > 0
+        ? viewport.documentElement.clientWidth
+        : (win?.innerWidth ?? 0),
+    viewportHeight:
+      viewport.documentElement.clientHeight > 0
+        ? viewport.documentElement.clientHeight
+        : (win?.innerHeight ?? 0),
+    containerWidth: portal
+      ? 0
+      : (container.clientWidth > 0 ? container.clientWidth : container.offsetWidth) * scaleX,
     target: {
       x: space.left + space.originX * scaleX,
       y: space.top + space.originY * scaleY,
