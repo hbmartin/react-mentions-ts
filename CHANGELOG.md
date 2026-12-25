@@ -64,6 +64,7 @@ These notes describe the v6 API. Where 7.0.0 above differs, it applies: `onAdd`,
 ### Fixed
 
 - `react-mentions-ts/styles/tailwind.css` is in the exports map, with a types condition, so the import in the README resolves where exports maps are enforced. 6.0.0 shipped the file without exporting it.
+  - **Migration:** a class sorter that reads your stylesheet, such as `prettier-plugin-tailwindcss` with its `tailwindStylesheet` option, could not load a stylesheet that imports this file: in our tests its versions 0.6.11 and 0.6.14 sorted without it, and 0.7.0, 0.7.2 and 0.8.1 failed. Now it loads, so the first format run after the upgrade can reorder classes across your app. Run the formatter once and commit that on its own. See [Styling dependencies](https://github.com/hbmartin/react-mentions-ts/blob/master/README.md#styling-dependencies).
 - A placeholder at the end of a markup template, as in `createMarkupSerializer(':__id__')`, matched only one character (half of an emoji). It now matches a whole word in any script: letters, combining marks, digits and underscores. Serializer patterns run in Unicode mode.
   - **Migration:** a trailing id that is a symbol, such as `:+` or `:★`, matched before and no longer does. Pass a pattern for it: `createMarkupSerializer(':__id__', { idPattern: /[^\s:]+/ })`.
 - `makeTriggerRegex(trigger, { ignoreAccents: true })` threw for triggers such as `#` or `,`.
