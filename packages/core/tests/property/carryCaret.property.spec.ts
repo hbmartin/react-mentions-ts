@@ -50,7 +50,7 @@ describe('carryCaret', () => {
     'stays at the start when text is put in or cut from what followed it, past its first letter',
     (start, middle, end) => {
       const [long, short] = [start + middle + end, start + end]
-      fc.pre(start.length > 0 && middle.length > 0 && fold(short).length > 2)
+      fc.pre(start.length > 0 && middle.length > 0 && Array.from(fold(short)).length > 2)
       expect(carryCaret(long, place(''), short)).toBe(0)
       // Text put in that repeats what is there can also be read as put before it.
       fc.pre(fold(long.slice(-short.length)) !== fold(short))
@@ -101,8 +101,9 @@ describe('carryCaret', () => {
     expect(carryCaret(' bc', place(''), ' XYZ')).toBeNull()
     expect(carryCaret('İx', place(''), 'IYZ')).toBeNull()
     expect(carryCaret('e\u0301x', place(''), 'eXYZ')).toBeNull()
-    // Both emoji start with the same half of a surrogate pair.
+    // The two emoji start with the same half of a surrogate pair.
     expect(carryCaret('😀bc', place(''), '😁bc')).toBeNull()
+    expect(carryCaret('a😀 draft', place(''), 'a😁 done')).toBeNull()
   })
 
   it('stays before non-space text, line breaks, and BOM appended at the end of a string', () => {
@@ -130,6 +131,8 @@ describe('carryCaret', () => {
     expect(carryCaret('bc', place(''), 'bc!')).toBe(0)
     expect(carryCaret('bc (3)', place(''), 'bc (2)')).toBe(0)
     expect(carryCaret('teh cat', place(''), 'the cat')).toBe(0)
+    expect(carryCaret('a😀 draft', place(''), 'a😀 done')).toBe(0)
+    expect(carryCaret('xyz', place(''), 'x-yz')).toBe(0)
     expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)

@@ -44,12 +44,13 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
   if (at === 0 && !atEnd) {
     // The new text is what a cut at either end left of the old, or was changed only further on:
     // its first two letters are the same, or its first and last two. Fewer can be by chance, as
-    // in a mask that puts brackets around the text.
+    // in a mask that puts brackets around the text. Half of an emoji is not a letter.
     const before = letters(text)
     const after = letters(next)
+    const [first, second = ''] = before
     return before.includes(after) ||
-      after.startsWith(before.slice(0, 2)) ||
-      (after.endsWith(before.slice(-2)) && after.codePointAt(0) === before.codePointAt(0))
+      after.startsWith(first + second) ||
+      (after.startsWith(first) && after.endsWith(before.slice(-2)))
       ? at
       : null
   }
