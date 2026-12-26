@@ -304,28 +304,43 @@ module.exports = function migrate(file, api, options = {}) {
       ? value
       : undefined
   }
-  // The names, from the outermost in, of the namespace this path is in.
+  // Whether this path is in a part marked `declare`, where all but an import is exported.
+  const ambient = (at) => {
+    for (let path = at; path; path = path.parent) {
+      if (path.node.declare) return true
+    }
+    return false
+  }
+  // What tells the namespace this path is in from others: the names from the outermost in, and
+  // for one that its parent does not export, the part of the parent it is in.
   const namespaceOf = (at) => {
     const names = []
     for (let path = at; path; path = path.parent) {
-      if (path.node.type === 'TSModuleDeclaration') names.unshift(path.node.id.name)
+      if (path.node.type !== 'TSModuleDeclaration') continue
+      names.unshift(path.node.id.name)
+      if (path.parent.node.type === 'TSModuleBlock' && !ambient(path)) {
+        names.unshift(path.parent.node.start)
+      }
     }
     return names.join('.')
   }
-  // What the parts of a namespace declared more than once export. Each part sees it, though the
-  // name is declared in another. All that a part marked `declare` has is exported.
-  const sharedBindings = (declaration) => {
+  // The names that the parts of a namespace declared more than once export, each to the others.
+  const sharedNames = (declaration) => {
     const namespace = namespaceOf(declaration)
-    return cached(sharedCache, namespace, (map) => {
+    return cached(sharedCache, namespace, (names) => {
       for (const part of root.find(j.TSModuleBlock).paths()) {
         if (namespaceOf(part) !== namespace) continue
-        for (const id of Array.from(regionBindings(part).values()).flat()) {
-          let statement = id
-          while (statement.parent.node !== part.node) statement = statement.parent
-          const { type, isExport } = statement.node
-          if (type === 'ExportNamedDeclaration' || isExport || part.parent.node.declare) {
-            addBinding(map, id)
-          }
+        for (const [name, ids] of regionBindings(part)) {
+          const exported = ids.some((id) => {
+            let statement = id
+            while (statement.parent.node !== part.node) statement = statement.parent
+            const { type, isExport } = statement.node
+            return (
+              type === 'ExportNamedDeclaration' ||
+              (type === 'TSImportEqualsDeclaration' ? isExport : ambient(part))
+            )
+          })
+          if (exported) names.set(name, true)
         }
       }
     })
@@ -333,7 +348,9 @@ module.exports = function migrate(file, api, options = {}) {
   // The declaration of a name that the code at this path sees, walking outward by lexical
   // region without ast-types Scope (which omits blocks, enums, static blocks and class names,
   // and crashes on parameterless catch). Returns undefined when unbound; a region with two
-  // values of the name returns `{ declared: undefined }` so callers still know it is shadowed.
+  // values of the name returns `{ declared: undefined }` so callers still know it is shadowed. So
+  // does a name that another part of the namespace exports, marked `shared`: which declaration
+  // it is, and what is done to it as `Editor.name`, is left to the reader.
   const lookup = (path, name) => {
     for (let prev = null, at = path; at; prev = at, at = at.parentPath) {
       const value = at.value
@@ -366,11 +383,12 @@ module.exports = function migrate(file, api, options = {}) {
         }
         continue
       }
-      const found =
-        regionBindings(at)?.get(name) ??
-        (value?.type === 'TSModuleDeclaration' ? sharedBindings(at).get(name) : undefined)
+      const found = regionBindings(at)?.get(name)
       if (found) {
         return { declared: soleDeclaration(found), isGlobal: value?.type === 'Program' }
+      }
+      if (value?.type === 'TSModuleDeclaration' && sharedNames(at).has(name)) {
+        return { declared: undefined, isGlobal: false, shared: true }
       }
     }
     return undefined
@@ -404,6 +422,11 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return { node, path, names, bindings }
   }
+  // Whether a name at this path is this binding, or may be: another part of its namespace.
+  const reaches = (path, target) => {
+    const seen = lookup(path, target.node.name)
+    return Boolean(seen) && (seen.shared || seen.declared === target)
+  }
   // Whether the file sets or deletes a field of what this binding holds, as in `team.kind = '@'`:
   // the object then is not what its const declares.
   const mutated = (target) => {
@@ -413,7 +436,7 @@ module.exports = function migrate(file, api, options = {}) {
         left: { type: 'MemberExpression', object: { type: 'Identifier', name } },
       })
       .paths()
-    if (writes.some((assignment) => binding(assignment, name) === target)) {
+    if (writes.some((assignment) => reaches(assignment, target))) {
       return true
     }
     const deletes = root
@@ -422,7 +445,7 @@ module.exports = function migrate(file, api, options = {}) {
         argument: { type: 'MemberExpression', object: { type: 'Identifier', name } },
       })
       .paths()
-    return deletes.some((exprPath) => binding(exprPath, name) === target)
+    return deletes.some((exprPath) => reaches(exprPath, target))
   }
   // Whether this binding is assigned to anywhere in the file, including destructuring.
   const assigned = (target, name) =>
