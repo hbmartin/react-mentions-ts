@@ -8,8 +8,17 @@ module.exports = function migrate(file, api, options = {}) {
   // in LF text and made in the file's own, which keeps the line endings of all they don't touch.
   const source = file.source.replace(/\r\n?/g, '\n')
   const returns = Array.from(file.source.matchAll(/\r\n/g), (match, count) => match.index - count)
-  const original = (offset) => offset + returns.filter((at) => at < offset).length
-  const eol = /\r?\n/.exec(file.source)?.[0] ?? '\n'
+  const original = (offset) => {
+    let lo = 0
+    let hi = returns.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (returns[mid] < offset) lo = mid + 1
+      else hi = mid
+    }
+    return offset + lo
+  }
+  const eol = /\r\n?|\n/.exec(file.source)?.[0] ?? '\n'
   const root = j(source)
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
@@ -62,45 +71,272 @@ module.exports = function migrate(file, api, options = {}) {
   const literal = (node) => (typeof node?.value === 'string' ? node.value : undefined)
   // Quoted JSX text over several lines: compilers differ in what they make of the line break.
   const spansLines = (attribute) =>
-    literal(attribute?.value) !== undefined && read(attribute.value).includes('\n')
+    literal(attribute?.value) !== undefined &&
+    source.slice(attribute.value.start, attribute.value.end).includes('\n')
   // The format 6.0.0 stores for a trigger with no markup. A trigger that looks like a template
   // gets the default one.
   const formatOf = (trigger = '@') =>
     (/__(?:id|display)__/u.test(trigger) ? '@' : trigger) + '[__display__](__id__)'
-  // The node whose code sees this declaration. ast-types gives every name inside a function or
-  // the module to the whole of it, but all save a var or a parameter belong to their block. For
-  // a switch that is its list of cases: the value it tests does not see their names.
-  const regionOf = (declared, scope) => {
-    for (let path = declared.parent; path && path.node !== scope.node; path = path.parent) {
-      const { type, kind } = path.node
-      if (/^(?:Class|Function)Declaration$/u.test(type) || /^(?:const|let|using)$/u.test(kind)) {
-        do {
-          path = path.parent
-        } while (/^(?:Export\w+Declaration|LabeledStatement)$/u.test(path.node.type))
-        return path.node.type === 'SwitchCase' ? path.parentPath.value : path.node
-      }
+  // Walk all identifier paths bound or written by a pattern (plain, destructured, or TS param).
+  const walkPattern = (patternPath, visit) => {
+    const node = patternPath?.value
+    if (!node) return
+    switch (node.type) {
+      case 'Identifier':
+        visit(patternPath)
+        break
+      case 'AssignmentPattern':
+        walkPattern(patternPath.get('left'), visit)
+        break
+      case 'RestElement':
+        walkPattern(patternPath.get('argument'), visit)
+        break
+      case 'TSParameterProperty':
+        walkPattern(patternPath.get('parameter'), visit)
+        break
+      case 'ArrayPattern':
+        patternPath.get('elements').each((elementPath) => walkPattern(elementPath, visit))
+        break
+      case 'ObjectPattern':
+        patternPath.get('properties').each((propPath) => {
+          walkPattern(
+            propPath.value?.type === 'RestElement' ? propPath : propPath.get('value'),
+            visit
+          )
+        })
+        break
+      default:
+        break
     }
-    return scope.node
   }
-  // The declaration of a name that the code at this path sees, and its scope. The innermost
-  // region wins; one that declares the name twice has no single declaration.
-  const lookup = (path, name) => {
-    const around = []
-    for (let at = path; at; at = at.parentPath) {
-      around.push(at.value)
-    }
-    for (let scope = path.scope?.lookup(name); scope; scope = scope.parent?.lookup(name)) {
-      const bindings = scope.getBindings()
-      const depths = new Map()
-      for (const declared of Object.hasOwn(bindings, name) ? bindings[name] : []) {
-        const depth = around.indexOf(regionOf(declared, scope))
-        if (depth !== -1) {
-          depths.set(depth, [...(depths.get(depth) ?? []), declared])
-        }
+  const addBinding = (map, idPath) => {
+    if (idPath?.value?.type !== 'Identifier') return
+    const name = idPath.value.name
+    const list = map.get(name)
+    if (list) list.push(idPath)
+    else map.set(name, [idPath])
+  }
+  const addPattern = (map, patternPath) => walkPattern(patternPath, (id) => addBinding(map, id))
+  const isInstantiatedNamespace = (node) => {
+    const body = node?.body
+    if (!body) return false
+    if (body.type === 'TSModuleDeclaration') return isInstantiatedNamespace(body)
+    if (body.type !== 'TSModuleBlock') return false
+    return body.body.some((statement) => {
+      const inner = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+      if (!inner) return false
+      if (inner.type === 'TSModuleDeclaration') return isInstantiatedNamespace(inner)
+      if (/^(?:TS(?:TypeAlias|Interface)Declaration|EmptyStatement)$/u.test(inner.type)) {
+        return false
       }
-      if (depths.size) {
-        const nearest = depths.get(Math.min(...depths.keys()))
-        return nearest.length === 1 ? { declared: nearest[0], scope } : undefined
+      if (
+        (inner.type === 'ImportDeclaration' || inner.type === 'TSImportEqualsDeclaration') &&
+        inner.importKind === 'type'
+      ) {
+        return false
+      }
+      return true
+    })
+  }
+  const collectLexicalStmt = (map, stmtPath) => {
+    const node = stmtPath?.value
+    if (!node) return
+    switch (node.type) {
+      case 'ExportNamedDeclaration':
+      case 'ExportDefaultDeclaration':
+        if (node.declaration) collectLexicalStmt(map, stmtPath.get('declaration'))
+        break
+      case 'LabeledStatement':
+        collectLexicalStmt(map, stmtPath.get('body'))
+        break
+      case 'ImportDeclaration':
+        if (node.importKind !== 'type') {
+          stmtPath.get('specifiers').each((specPath) => {
+            if (specPath.value?.importKind !== 'type') addBinding(map, specPath.get('local'))
+          })
+        }
+        break
+      case 'TSImportEqualsDeclaration':
+        if (node.importKind !== 'type') addBinding(map, stmtPath.get('id'))
+        break
+      case 'VariableDeclaration':
+        if (node.kind !== 'var') {
+          stmtPath.get('declarations').each((declPath) => addPattern(map, declPath.get('id')))
+        }
+        break
+      case 'FunctionDeclaration':
+      case 'ClassDeclaration':
+      case 'TSEnumDeclaration':
+        if (node.id) addBinding(map, stmtPath.get('id'))
+        break
+      case 'TSDeclareFunction':
+        if (node.declare && node.id) addBinding(map, stmtPath.get('id'))
+        break
+      case 'TSModuleDeclaration':
+        if (node.id?.type === 'Identifier' && isInstantiatedNamespace(node)) {
+          addBinding(map, stmtPath.get('id'))
+        }
+        break
+      default:
+        break
+    }
+  }
+  const collectVars = (map, stmtPath) => {
+    const node = stmtPath?.value
+    if (!node) return
+    if (Array.isArray(node)) {
+      stmtPath.each((item) => collectVars(map, item))
+      return
+    }
+    switch (node.type) {
+      case 'VariableDeclaration':
+        if (node.kind === 'var') {
+          stmtPath.get('declarations').each((declPath) => addPattern(map, declPath.get('id')))
+        }
+        break
+      case 'ExportNamedDeclaration':
+        if (node.declaration) collectVars(map, stmtPath.get('declaration'))
+        break
+      case 'BlockStatement':
+      case 'LabeledStatement':
+      case 'WhileStatement':
+      case 'DoWhileStatement':
+      case 'WithStatement':
+        collectVars(map, stmtPath.get('body'))
+        break
+      case 'IfStatement':
+        collectVars(map, stmtPath.get('consequent'))
+        if (node.alternate) collectVars(map, stmtPath.get('alternate'))
+        break
+      case 'SwitchStatement':
+        stmtPath.get('cases').each((casePath) => collectVars(map, casePath.get('consequent')))
+        break
+      case 'ForStatement':
+        if (node.init?.type === 'VariableDeclaration') collectVars(map, stmtPath.get('init'))
+        collectVars(map, stmtPath.get('body'))
+        break
+      case 'ForInStatement':
+      case 'ForOfStatement':
+        if (node.left?.type === 'VariableDeclaration') collectVars(map, stmtPath.get('left'))
+        collectVars(map, stmtPath.get('body'))
+        break
+      case 'TryStatement':
+        collectVars(map, stmtPath.get('block'))
+        if (node.handler) collectVars(map, stmtPath.get('handler', 'body'))
+        if (node.finalizer) collectVars(map, stmtPath.get('finalizer'))
+        break
+      default:
+        break
+    }
+  }
+  const isFunction = (node) =>
+    /^(?:Arrow)?Function(?:Declaration|Expression)$|^(?:Object|Class(?:Private)?)Method$/u.test(
+      node?.type
+    )
+  const regionCache = new Map()
+  const paramCache = new Map()
+  const exprNameCache = new Map()
+  const cached = (cache, key, build) => {
+    let map = cache.get(key)
+    if (!map) {
+      map = new Map()
+      build(map)
+      cache.set(key, map)
+    }
+    return map
+  }
+  // Bindings introduced directly by a region (block, module, static block, switch case list,
+  // loop header, catch parameter), plus var declarations hoisted to a var-scope body.
+  const regionBindings = (at) => {
+    const value = at.value
+    if (Array.isArray(value)) {
+      if (at.name === 'cases' && at.parentPath?.value?.type === 'SwitchStatement') {
+        return cached(regionCache, value, (map) => {
+          at.each((casePath) =>
+            casePath.get('consequent').each((stmtPath) => collectLexicalStmt(map, stmtPath))
+          )
+        })
+      }
+      return undefined
+    }
+    switch (value?.type) {
+      case 'Program':
+      case 'StaticBlock':
+      case 'TSModuleBlock':
+        return cached(regionCache, value, (map) => {
+          const body = at.get('body')
+          body.each((stmtPath) => collectLexicalStmt(map, stmtPath))
+          collectVars(map, body)
+        })
+      case 'BlockStatement':
+        return cached(regionCache, value, (map) => {
+          const body = at.get('body')
+          body.each((stmtPath) => collectLexicalStmt(map, stmtPath))
+          if (at.name === 'body' && isFunction(at.parentPath?.value)) collectVars(map, body)
+        })
+      case 'ForStatement':
+        return cached(regionCache, value, (map) => {
+          if (value.init?.type === 'VariableDeclaration') {
+            collectLexicalStmt(map, at.get('init'))
+          }
+        })
+      case 'ForInStatement':
+      case 'ForOfStatement':
+        return cached(regionCache, value, (map) => {
+          if (value.left?.type === 'VariableDeclaration') {
+            collectLexicalStmt(map, at.get('left'))
+          }
+        })
+      case 'CatchClause':
+        return cached(regionCache, value, (map) => {
+          if (value.param) addPattern(map, at.get('param'))
+        })
+      default:
+        return undefined
+    }
+  }
+  // The declaration of a name that the code at this path sees, walking outward by lexical
+  // region without ast-types Scope (which omits blocks, enums, static blocks and class names,
+  // and crashes on parameterless catch). Returns undefined when unbound; a region that declares
+  // the name twice returns `{ declared: undefined }` so callers still know it is shadowed.
+  const lookup = (path, name) => {
+    for (let prev = null, at = path; at; prev = at, at = at.parentPath) {
+      const value = at.value
+      if (isFunction(value)) {
+        if (prev && (prev.name === 'body' || prev.name === 'params')) {
+          const params = cached(paramCache, value, (map) => {
+            at.get('params').each((paramPath) => addPattern(map, paramPath))
+          })
+          const found = params.get(name)
+          if (found) {
+            return { declared: found.length === 1 ? found[0] : undefined, isGlobal: false }
+          }
+          if (value.type === 'FunctionExpression' && value.id?.name === name) {
+            const idPath = exprNameCache.get(value) ?? at.get('id')
+            exprNameCache.set(value, idPath)
+            return { declared: idPath, isGlobal: false }
+          }
+        }
+        continue
+      }
+      if (value?.type === 'ClassExpression') {
+        if (
+          prev &&
+          (prev.name === 'body' || prev.name === 'superClass') &&
+          value.id?.name === name
+        ) {
+          const idPath = exprNameCache.get(value) ?? at.get('id')
+          exprNameCache.set(value, idPath)
+          return { declared: idPath, isGlobal: false }
+        }
+        continue
+      }
+      const found = regionBindings(at)?.get(name)
+      if (found) {
+        return {
+          declared: found.length === 1 ? found[0] : undefined,
+          isGlobal: value?.type === 'Program',
+        }
       }
     }
     return undefined
@@ -134,32 +370,6 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return { node, path, names, bindings }
   }
-  // Target identifier names written by an assignment left-hand side (plain or destructured).
-  const patternNames = (node, names = []) => {
-    if (!node) return names
-    switch (node.type) {
-      case 'Identifier':
-        names.push(node.name)
-        break
-      case 'AssignmentPattern':
-        patternNames(node.left, names)
-        break
-      case 'RestElement':
-        patternNames(node.argument, names)
-        break
-      case 'ArrayPattern':
-        for (const element of node.elements) patternNames(element, names)
-        break
-      case 'ObjectPattern':
-        for (const prop of node.properties) {
-          patternNames(prop.type === 'RestElement' ? prop : prop.value, names)
-        }
-        break
-      default:
-        break
-    }
-    return names
-  }
   // Whether the file sets or deletes a field of what this binding holds, as in `team.kind = '@'`:
   // the object then is not what its const declares.
   const mutated = (target) => {
@@ -185,10 +395,13 @@ module.exports = function migrate(file, api, options = {}) {
     root
       .find(j.AssignmentExpression)
       .paths()
-      .some(
-        (assignment) =>
-          patternNames(assignment.node.left).includes(name) && binding(assignment, name) === target
-      )
+      .some((assignment) => {
+        let hit = false
+        walkPattern(assignment.get('left'), (idPath) => {
+          if (idPath.value.name === name) hit = true
+        })
+        return hit && binding(assignment, name) === target
+      })
   // Whether the name called at this path is the library's export, under any local name.
   const exported = (path, callee, name) => {
     const specifier = binding(path, callee.name)?.parent
@@ -204,7 +417,7 @@ module.exports = function migrate(file, api, options = {}) {
       (Boolean(options.factoryInScope) &&
         !local('createMarkupSerializer') &&
         callee.name === factory &&
-        !callPath.scope?.lookup(factory)))
+        !lookup(callPath, factory)))
   // A regex literal, new RegExp(...) or the library's makeTriggerRegex(...), and not a
   // function of the file's own that goes by one of those names.
   const pattern = ({ node, path }) =>
@@ -213,7 +426,7 @@ module.exports = function migrate(file, api, options = {}) {
     ((node?.type === 'NewExpression' || node?.type === 'CallExpression') &&
       node.callee.type === 'Identifier' &&
       (node.callee.name === 'RegExp'
-        ? !path.scope.lookup('RegExp')
+        ? !lookup(path, 'RegExp')
         : exported(path, node.callee, 'makeTriggerRegex')))
   const statementOf = (path) => {
     while (path.parent && path.parent.node.type !== 'Program') {
@@ -229,10 +442,10 @@ module.exports = function migrate(file, api, options = {}) {
     if (!transform) {
       return top
     }
-    const { declared, scope } =
+    const { declared, isGlobal } =
       (transform.type === 'Identifier' && lookup(path, transform.name)) || {}
     const statement = declared && statementOf(declared)
-    if (!statement || !scope.isGlobal) {
+    if (!statement || !isGlobal) {
       return undefined
     }
     const declaration = statement.declaration ?? statement
@@ -459,8 +672,13 @@ module.exports = function migrate(file, api, options = {}) {
   for (const [at, declarations] of placed) {
     if (at !== top) {
       const line = source.slice(source.lastIndexOf('\n', at - 1) + 1)
-      const indent = eol + /^[\t ]*/u.exec(line)[0]
-      edits.push([at, at, closed(at, indent + declarations.join(indent))])
+      const margin = /^[\t ]*/u.exec(line)[0]
+      if (source[at] === '\n') {
+        edits.push([at + 1, at + 1, closed(at + 1, margin + declarations.join(eol + margin)) + eol])
+      } else {
+        const indent = eol + margin
+        edits.push([at, at, closed(at, indent + declarations.join(indent))])
+      }
     }
   }
   const declarations = Array.from(
@@ -473,19 +691,19 @@ module.exports = function migrate(file, api, options = {}) {
         'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
       )
     }
-    // The block takes the indentation of what it goes above.
-    let margin = top
-    while (source[margin - 1] === ' ' || source[margin - 1] === '\t') {
-      margin -= 1
+    if (above) {
+      // The block takes the indentation of what it goes above.
+      let margin = top
+      while (source[margin - 1] === ' ' || source[margin - 1] === '\t') {
+        margin -= 1
+      }
+      const indent = eol + source.slice(margin, top)
+      edits.push([top, top, closed(top, declarations.join(indent)) + indent])
+    } else if (source[top] === '\n') {
+      edits.push([top + 1, top + 1, closed(top + 1, declarations.join(eol)) + eol + eol])
+    } else {
+      edits.push([top, top, eol + closed(top, declarations.join(eol)) + eol])
     }
-    const indent = eol + source.slice(margin, top)
-    edits.push([
-      top,
-      top,
-      above
-        ? closed(top, declarations.join(indent)) + indent
-        : eol + closed(top, declarations.join(eol)) + eol,
-    ])
   }
   // From the end of the file up. Of two edits at one place, what is taken out goes before what
   // is put in.
