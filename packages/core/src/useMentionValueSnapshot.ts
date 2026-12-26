@@ -1,4 +1,5 @@
 import { kindOf } from './utils/iterateMentionsMarkup'
+import { generateMarkupForTrigger } from './utils/readConfigFromChildren'
 import { useMemo, useRef, useLayoutEffect } from 'react'
 import { prepareMentionsInputChildren } from './MentionsInputChildren'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
@@ -20,12 +21,14 @@ function sameDefinitions<Extra extends Record<string, unknown>>(
   const definitions = new Map(right.map((rule) => [kindOf(rule), rule]))
   return left.every((rule) => {
     const other = definitions.get(kindOf(rule))
+    const serializer = rule.definition?.serializer ?? undefined
     return (
       other !== undefined &&
       rule.displayTransform === other.displayTransform &&
-      rule.definition?.serializer === other.definition?.serializer &&
+      serializer === (other.definition?.serializer ?? undefined) &&
       // Without a serializer of its own, a rule stores what its trigger does.
-      (rule.definition?.serializer !== undefined || String(rule.trigger) === String(other.trigger))
+      (serializer !== undefined ||
+        generateMarkupForTrigger(rule.trigger) === generateMarkupForTrigger(other.trigger))
     )
   })
 }

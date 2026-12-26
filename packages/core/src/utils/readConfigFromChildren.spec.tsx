@@ -64,6 +64,14 @@ describe('readConfigFromChildren', () => {
       />
     )
     expect(readConfigFromChildren([word, mark])).toHaveLength(2)
+    // A JS caller passing serializer: null gets the same derived format and collision checks.
+    const withNull = { kind: 'null-tag', serializer: null } as unknown as { kind: string }
+    expect(() =>
+      readConfigFromChildren([
+        <Mention key="a" data={[]} trigger="#" definition={withNull} />,
+        <Mention key="b" data={[]} trigger="#" />,
+      ])
+    ).toThrow('Mentions "null-tag" and "#" have no serializer and would be stored alike')
   })
   it('keeps historical markers and pipe-containing ids bound to stable kinds across child reordering', () => {
     const person = {

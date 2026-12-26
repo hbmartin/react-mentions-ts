@@ -27,7 +27,7 @@ function buildRenderConfig({
   }
   // The types require a serializer here, which a JavaScript caller can still leave out.
   const bare = definitions.find(
-    (item: { serializer?: MentionDefinition['serializer'] }) => item.serializer === undefined
+    (item: { serializer?: MentionDefinition['serializer'] | null }) => !item.serializer
   )
   if (bare) {
     throw new TypeError(
