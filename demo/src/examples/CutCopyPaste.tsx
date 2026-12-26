@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
@@ -103,7 +103,7 @@ const MultiMention = ({
       definition={{ kind: '@', serializer: personSerializer }}
       trigger="@"
       data={data}
-      renderSuggestion={(suggestion, search, highlightedDisplay, index, focused) => (
+      renderSuggestion={(suggestion, _search, highlightedDisplay, _index, focused) => (
         <div
           className={clsx(
             'flex items-center justify-between rounded-xl px-4 py-2.5 text-sm transition',
