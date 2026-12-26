@@ -23,7 +23,9 @@ export interface Pending {
   readonly target: object
 }
 
-const sameLetters = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
+// Lower case first, then upper: Σ has two small forms, chosen by what follows it in the text.
+const letters = (text: string) => text.toLowerCase().toUpperCase()
+const sameLetters = (left: string, right: string) => letters(left) === letters(right)
 
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed

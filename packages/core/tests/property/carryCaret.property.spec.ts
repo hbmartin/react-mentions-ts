@@ -6,13 +6,13 @@ import { TRICKY_FRAGMENTS } from './arbitraries/text'
 
 // carryCaret: where a caret in one text belongs in the text an app put in its place.
 
+// Letters whose case depends on their place (Σ) or changes their length (İ, ß).
+const LETTERS = ['a', 'A', 'b', ' ', 'σ', 'ς', 'Σ', 'İ', 'i\u0307', 'ı', 'ß', 'ẞ', 'SS']
 const text = fc
-  .array(fc.constantFrom(...TRICKY_FRAGMENTS, 'a', 'A', 'b', ' ', 'İ', 'i\u0307', 'ß', 'SS'), {
-    maxLength: 6,
-  })
+  .array(fc.constantFrom(...TRICKY_FRAGMENTS, ...LETTERS), { maxLength: 6 })
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
-const fold = (value: string) => value.toLowerCase()
+const fold = (value: string) => value.toLowerCase().toUpperCase()
 
 describe('carryCaret', () => {
   test.prop([text, text])('leaves a caret where it is in an unchanged text', (before, after) => {
@@ -22,6 +22,15 @@ describe('carryCaret', () => {
   test.prop([text, text, text])('follows the text after it', (before, after, other) => {
     expect(carryCaret(before + after, place(before), other + after)).toBe(other.length)
   })
+
+  test.prop([text, text, fc.constantFrom('toUpperCase' as const, 'toLowerCase' as const)])(
+    'stays between the same letters in another case',
+    (before, after, change) => {
+      const [start, end] = [before[change]().length, after[change]().length]
+      fc.pre(start === before.length || end === after.length)
+      expect(carryCaret(before + after, place(before), (before + after)[change]())).toBe(start)
+    }
+  )
 
   it('is nowhere when the other case of a letter has another length and neither side is left', () => {
     expect(carryCaret('aİ', place('a'), 'i\u0307')).toBeNull()

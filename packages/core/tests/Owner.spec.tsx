@@ -75,6 +75,7 @@ describe('a caret in a value the owner made of an edit', () => {
 
   it.each([
     ['another letter case', 'ab', 1, 'x', upperCase, 'AXB', 2],
+    ['a letter with two small forms', 'ος', 1, 'σ', upperCase, 'ΟΣΣ', 2],
     ['a trimmed start', 'ab', 0, ' x', (value) => value.trimStart(), 'xab', 1],
     ['a trimmed end', 'ab', 2, 'x ', (value) => value.trimEnd(), 'abx', 3],
     ['collapsed spaces', 'a b', 2, ' x', (value) => value.replaceAll(/ +/g, ' '), 'a xb', 3],
