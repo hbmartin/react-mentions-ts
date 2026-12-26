@@ -1,14 +1,10 @@
 import { useState } from 'react'
 
 import { twMerge } from 'tailwind-merge'
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
+  MentionDefinition,
   MentionSearchContext,
   MentionsInputChangeEvent,
 } from 'react-mentions-ts'

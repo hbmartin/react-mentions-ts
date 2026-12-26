@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type {
+  MentionDataItem,
+  MentionDefinition,
+  MentionsInputChangeEvent,
 } from 'react-mentions-ts'
-import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,

@@ -54,15 +54,14 @@ function LocalStateController() {
         {isExpanded ? 'Collapse localized state' : 'Expand localized state'}
       </button>
       {isExpanded ? (
-        <div
+        <section
           id={detailsId}
-          role="region"
           aria-label="Localized state details"
           className="mt-4 rounded-2xl border border-emerald-200/20 bg-emerald-950/30 p-4 text-sm leading-relaxed text-emerald-50"
         >
           Only this controller should rerender as the state flips. The sibling panel next to it
           should keep its render count flat.
-        </div>
+        </section>
       ) : null}
     </section>
   )

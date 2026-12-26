@@ -45,7 +45,7 @@ export default function MultipleTriggers({ data }: { data: MentionDataItem[] }) 
           suggestionItemFocused: clsx(suggestionRow, 'bg-indigo-50/80 text-indigo-600'),
         })}
         placeholder="Mention people using '@'"
-        a11ySuggestionsListLabel={'Suggested mentions'}
+        a11ySuggestionsListLabel="Suggested mentions"
       >
         <Mention
           definition={{ kind: '@', serializer: personSerializer }}
@@ -60,11 +60,9 @@ export default function MultipleTriggers({ data }: { data: MentionDataItem[] }) 
               )}
             >
               <span className="truncate font-medium">{highlightedDisplay}</span>
-              {typeof suggestion === 'object' && suggestion ? (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
-                  @{suggestion.id}
-                </span>
-              ) : null}
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">
+                @{suggestion.id}
+              </span>
             </div>
           )}
           className={mentionPillClass}

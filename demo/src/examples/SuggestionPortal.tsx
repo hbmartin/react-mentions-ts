@@ -40,8 +40,8 @@ export default function SuggestionPortal({ data }: { data: MentionDataItem[] }) 
             onMentionsChange={({ value }) => setValue(value)}
             className="mentions"
             classNames={portalClassNames}
-            placeholder={"Mention people using '@'"}
-            a11ySuggestionsListLabel={'Suggested mentions'}
+            placeholder="Mention people using '@'"
+            a11ySuggestionsListLabel="Suggested mentions"
             suggestionsPortalHost={portalHost}
           >
             <Mention data={data} className={mentionPillClass} />
@@ -59,8 +59,8 @@ export default function SuggestionPortal({ data }: { data: MentionDataItem[] }) 
               input: 'h-32 overflow-auto',
               highlighter: 'h-32 overflow-hidden',
             })}
-            placeholder={"Mention people using '@'"}
-            a11ySuggestionsListLabel={'Suggested mentions'}
+            placeholder="Mention people using '@'"
+            a11ySuggestionsListLabel="Suggested mentions"
             suggestionsPortalHost={portalHost}
           >
             <Mention data={data} className={mentionPillClass} />

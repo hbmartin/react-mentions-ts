@@ -13,7 +13,7 @@
     "typecheck:bombadil": "tsc --project bombadil/tsconfig.json",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "oxlint packages/*/src",
+    "lint": "oxlint packages/*/src demo/src",
     "lint:rule-counts": "node ./scripts/oxlint-rule-counts.mjs",
     "lint:all-rules": "node ./scripts/write-oxlint-all-rules.mjs",
     "publint": "for p in packages/*; do (cd $p && npx --no-install publint --pack npm) || exit 1; done",

@@ -1313,6 +1313,29 @@
         "onTestFinished": "writable"
       },
       "plugins": ["vitest", "typescript", "unicorn", "react-perf"]
+    },
+    {
+      "files": ["demo/src/**/*.{ts,tsx}"],
+      "rules": {
+        // The examples show props the way an app writes them, and are not measured.
+        "react-perf/jsx-no-new-array-as-prop": "off",
+        "react-perf/jsx-no-new-function-as-prop": "off",
+        "react-perf/jsx-no-new-object-as-prop": "off",
+        "react-perf/jsx-no-jsx-as-prop": "off",
+        // An interface does not fit `Extra extends Record<string, unknown>`; a type does.
+        "typescript/consistent-type-definitions": "off",
+        // The examples and the render trace report what they receive.
+        "no-console": "off"
+      },
+      "plugins": ["typescript", "react-perf"]
+    },
+    {
+      // Bombadil's test page. It reloads on every change instead of refreshing components.
+      "files": ["demo/src/bombadil/**/*.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      },
+      "plugins": ["react"]
     }
   ]
 }

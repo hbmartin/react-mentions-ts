@@ -1,20 +1,13 @@
-export function waitForAbortableDelay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(signal.reason)
-      return
-    }
-
-    let timer: ReturnType<typeof setTimeout>
-    const onAbort = () => {
+export async function waitForAbortableDelay(delayMs: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  await new Promise<void>((resolve) => {
+    const finish = () => {
       clearTimeout(timer)
-      reject(signal.reason)
-    }
-
-    timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort)
+      signal.removeEventListener('abort', finish)
       resolve()
-    }, ms)
-    signal.addEventListener('abort', onAbort, { once: true })
+    }
+    const timer = setTimeout(finish, delayMs)
+    signal.addEventListener('abort', finish, { once: true })
   })
+  signal.throwIfAborted()
 }

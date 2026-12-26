@@ -2,14 +2,10 @@ import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
+  MentionDefinition,
   MentionSearchContext,
   MentionsInputChangeEvent,
 } from 'react-mentions-ts'
@@ -97,7 +93,7 @@ function fuzzyMatch(display: string, query: string): { start: number; end: numbe
       return null
     }
     const last = ranges.at(-1)
-    if (last && last.end === index) {
+    if (last?.end === index) {
       last.end = index + 1
     } else {
       ranges.push({ start: index, end: index + 1 })

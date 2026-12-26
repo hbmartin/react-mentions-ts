@@ -4,7 +4,7 @@ import type { MentionsInputChangeEvent } from 'react-mentions-ts'
  * What the page last heard from onMentionsChange, and how its triggers are set
  * up. Plain JSON: Bombadil's extractors return it as is.
  */
-export type ProbeState = {
+export interface ProbeState {
   /** The fixture that mounted: the spec checks it is the one the URL names. */
   fixture: string
   /** `suggestionsDisplay="inline"`: suggestions show as a hint at the caret, with no list. */
@@ -61,7 +61,7 @@ export const toProbeChange = (
   cause: event.cause.type,
   removed: event.removedAtomic.length,
   mentions: event.mentions.map((mention) => ({
-    id: String(mention.id),
+    id: mention.id,
     display: mention.display,
     kind: mention.kind,
     plainTextIndex: toControlText(event.plainTextValue.slice(0, mention.plain.start), singleLine)

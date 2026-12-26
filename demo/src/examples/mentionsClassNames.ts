@@ -67,7 +67,7 @@ export function extendClassNames(
   const merged: MentionsClassNameStrings = { ...base }
   for (const key of Object.keys(overrides) as Array<keyof MentionsClassNameStrings>) {
     const value = overrides[key]
-    if (!value) {
+    if (value === undefined || value === '') {
       continue
     }
     merged[key] = clsx(base[key], value)

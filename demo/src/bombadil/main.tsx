@@ -59,7 +59,7 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
 
   return (
     <main style={{ width: 480, padding: 24 }}>
-      <style>{`${TAILWIND_LAYOUT_CSS}\n${fixture.css ?? ''}`}</style>
+      <style>{`${TAILWIND_LAYOUT_CSS}\n${fixture.extraCss ?? ''}`}</style>
       <h1>Fixture: {fixture.id}</h1>
       <MentionsInput
         value={value}
@@ -88,9 +88,9 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
   )
 }
 
-const fixtureId = new URLSearchParams(window.location.search).get('fixture') ?? 'default'
+const fixtureId = new URLSearchParams(globalThis.location.search).get('fixture') ?? 'default'
 const fixture = FIXTURES.find(({ id }) => id === fixtureId)
-const container = document.getElementById('root')
+const container = document.querySelector('#root')
 if (container === null) {
   throw new Error('Root container not found')
 }
