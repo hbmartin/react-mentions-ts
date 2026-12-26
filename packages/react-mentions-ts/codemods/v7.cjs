@@ -68,15 +68,16 @@ module.exports = function migrate(file, api, options = {}) {
   const formatOf = (trigger = '@') =>
     (/__(?:id|display)__/u.test(trigger) ? '@' : trigger) + '[__display__](__id__)'
   // The node whose code sees this declaration. ast-types gives every name inside a function or
-  // the module to the whole of it, but all save a var or a parameter belong to their block.
+  // the module to the whole of it, but all save a var or a parameter belong to their block. For
+  // a switch that is its list of cases: the value it tests does not see their names.
   const regionOf = (declared, scope) => {
     for (let path = declared.parent; path && path.node !== scope.node; path = path.parent) {
       const { type, kind } = path.node
       if (/^(?:Class|Function)Declaration$/u.test(type) || /^(?:const|let|using)$/u.test(kind)) {
         do {
           path = path.parent
-        } while (/^(?:Export\w+Declaration|SwitchCase|LabeledStatement)$/u.test(path.node.type))
-        return path.node
+        } while (/^(?:Export\w+Declaration|LabeledStatement)$/u.test(path.node.type))
+        return path.node.type === 'SwitchCase' ? path.parentPath.value : path.node
       }
     }
     return scope.node
@@ -85,8 +86,8 @@ module.exports = function migrate(file, api, options = {}) {
   // region wins; one that declares the name twice has no single declaration.
   const lookup = (path, name) => {
     const around = []
-    for (let at = path; at; at = at.parent) {
-      around.push(at.node)
+    for (let at = path; at; at = at.parentPath) {
+      around.push(at.value)
     }
     for (let scope = path.scope?.lookup(name); scope; scope = scope.parent?.lookup(name)) {
       const bindings = scope.getBindings()
