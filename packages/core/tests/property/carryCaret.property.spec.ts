@@ -13,6 +13,7 @@ const text = fc
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
+const endsInSpace = (value: string) => /[^\S\n]$/.test(value)
 
 describe('carryCaret', () => {
   test.prop([text, text])('leaves a caret where it is in an unchanged text', (before, after) => {
@@ -25,9 +26,32 @@ describe('carryCaret', () => {
   })
 
   test.prop([text, text])('stays before text appended at the end', (before, appended) => {
-    fc.pre(before.length > 0)
+    fc.pre(before.length > 0 && !endsInSpace(appended))
     expect(carryCaret(before, place(before), before + appended)).toBe(before.length)
   })
+
+  test.prop([text, text, fc.constantFrom(' ', '\t', '\u00a0')])(
+    'goes after text appended at the end that ends in a space',
+    (before, appended, space) => {
+      const next = before + appended + space
+      expect(carryCaret(before, place(before), next)).toBe(next.length)
+    }
+  )
+
+  test.prop([text, text, text])(
+    'stays at the start when what followed it loses its start or its end',
+    (start, kept, end) => {
+      expect(carryCaret(start + kept + end, place(''), kept)).toBe(0)
+    }
+  )
+
+  test.prop([text, text, text])(
+    'has a place at the start when what followed it still starts alike',
+    (start, after, other) => {
+      fc.pre(start.length > 0)
+      expect(carryCaret(start + after, place(''), start + other)).not.toBeNull()
+    }
+  )
 
   test.prop([text, text, text])(
     'follows non-empty text before it when what followed it is gone',
@@ -60,6 +84,20 @@ describe('carryCaret', () => {
   it('stays before text appended at the end of a string', () => {
     expect(carryCaret('abx', place('abx'), 'abx!')).toBe(3)
     expect(carryCaret('5', place('5'), '5%')).toBe(1)
+    expect(carryCaret('ab', place('ab'), 'ab\n')).toBe(2)
+  })
+
+  it('goes after text appended at the end that ends in a space', () => {
+    expect(carryCaret('a,', place('a,'), 'a, ')).toBe(3)
+    expect(carryCaret('- a\n', place('- a\n'), '- a\n- ')).toBe(6)
+  })
+
+  it('stays at the start when the text after it is trimmed or changed further on', () => {
+    expect(carryCaret(',234', place(''), '234')).toBe(0)
+    expect(carryCaret(' bc', place(''), 'BC')).toBe(0)
+    expect(carryCaret('bc (3)', place(''), 'bc (2)')).toBe(0)
+    expect(carryCaret('ß', place(''), 'SS')).toBe(0)
+    expect(carryCaret('bc', place(''), '')).toBe(0)
   })
 
   test.prop([text, text, text])(
@@ -82,6 +120,8 @@ describe('carryCaret', () => {
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
+        at === 0 && fold(next).codePointAt(0) === fold(after).codePointAt(0),
+        at === 0 && fold(after).includes(fold(next)),
       ]).toContain(true)
     }
   )

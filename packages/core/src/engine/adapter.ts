@@ -30,22 +30,29 @@ const sameLetters = (left: string, right: string) =>
 
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
- * it, or else after what preceded it, if that is still there in any letter case.
+ * it, or else after what preceded it, if that is still there in any letter case. A caret at the
+ * start stays there unless the text after it is gone or has more before it. One at the end goes
+ * after what the owner added only if that ends in a space, as after a comma, to type on from.
  */
 export function carryCaret(text: string, at: Control, next: string): Control | null {
-  if (at < text.length) {
-    const from = next.length - (text.length - at)
-    if (from >= 0 && sameLetters(next.slice(from), text.slice(at))) {
-      return from as Control
-    }
-    if (at === 0 && sameLetters(next, text)) {
-      return 0 as Control
-    }
+  const from = next.length - (text.length - at)
+  const atEnd = at === text.length
+  if (!atEnd && from >= 0 && sameLetters(next.slice(from), text.slice(at))) {
+    return from as Control
   }
-  if (at > 0 && sameLetters(next.slice(0, at), text.slice(0, at))) {
+  if (at === 0 && !atEnd) {
+    // The new text starts with the same letter, or is what a cut at either end left of the old.
+    const [before, after] = [letters(text), letters(next)]
+    return before.codePointAt(0) === after.codePointAt(0) || before.includes(after) ? at : null
+  }
+  if (
+    at > 0 &&
+    sameLetters(next.slice(0, at), text.slice(0, at)) &&
+    !(atEnd && /[^\S\n]$/.test(next.slice(at)))
+  ) {
     return Math.min(at, next.length) as Control
   }
-  return at === text.length ? (next.length as Control) : null
+  return atEnd ? (next.length as Control) : null
 }
 
 // The proposed selection in the value an owner made of the edit, unless it has moved since. A
