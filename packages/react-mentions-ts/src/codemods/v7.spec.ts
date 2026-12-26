@@ -684,7 +684,7 @@ describe('names of a block', () => {
   })
 
   it('reads the const of a case in the cases, and not in the value they are tested for', () => {
-    const { output } = run(`import { Mention } from 'react-mentions-ts'
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
       const FORMAT = '#__id__'
       function Editor({ pick }) {
         switch (pick(<Box><Mention trigger="#" markup={FORMAT} /></Box>)) {
@@ -694,12 +694,356 @@ describe('names of a block', () => {
             return <Box><Mention trigger="@" markup={FORMAT} /></Box>
         }
       }`)
-    expect(output).toMatch(
-      /Serializer1 = createMarkupSerializer\("#__id__"\)[^]*Serializer2 = createMarkupSerializer\("other:__id__"\)/u
+    expect(output).toContain('const mentionSerializer1 = createMarkupSerializer("#__id__")')
+    expect(output).toContain('const mentionSerializer2 = createMarkupSerializer("other:__id__")')
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition2 = { kind: "@", serializer: mentionSerializer2 }'
     )
     expect(output).toMatch(
       /pick\(<Box><Mention definition=\{mentionDefinition1\}[^]*return <Box><Mention definition=\{mentionDefinition2\}/u
     )
+    expect(report).toHaveBeenCalledTimes(2)
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('resolves nested switch and block declarations within the same function scope', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      function Editor({ on, pick }) {
+        const FORMAT = 'fn:__id__'
+        if (on) {
+          const FORMAT = 'if:__id__'
+          switch (pick(<Box><Mention trigger="#" markup={FORMAT} /></Box>)) {
+            case 1: {
+              const FORMAT = 'block:__id__'
+              return <Box><Mention trigger="!" markup={FORMAT} /></Box>
+            }
+            case 2:
+              const FORMAT = 'case:__id__'
+              switch (pick(<Box><Mention trigger="$" markup={FORMAT} /></Box>)) {
+                case 3:
+                  const FORMAT = 'inner:__id__'
+                default:
+                  return <Box><Mention trigger="@" markup={FORMAT} /></Box>
+              }
+          }
+        }
+        return <Box><Mention trigger=":" markup={FORMAT} /></Box>
+      }`)
+    expect(output).toContain('const mentionSerializer1 = createMarkupSerializer("if:__id__")')
+    expect(output).toContain('const mentionSerializer2 = createMarkupSerializer("block:__id__")')
+    expect(output).toContain('const mentionSerializer3 = createMarkupSerializer("case:__id__")')
+    expect(output).toContain('const mentionSerializer4 = createMarkupSerializer("inner:__id__")')
+    expect(output).toContain('const mentionSerializer5 = createMarkupSerializer("fn:__id__")')
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition2 = { kind: "!", serializer: mentionSerializer2 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition3 = { kind: "$", serializer: mentionSerializer3 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition4 = { kind: "@", serializer: mentionSerializer4 }'
+    )
+    expect(output).toContain(
+      'const mentionDefinition5 = { kind: ":", serializer: mentionSerializer5 }'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('finds a write or reassignment in a switch expression when a case declares a namesake', () => {
+    const mutatedRes = run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      function configure() {
+        switch ((team.kind = '@')) {
+          case '@':
+            const team = { kind: 'local' }
+            log(team)
+        }
+      }
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+    expect(mutatedRes.output).toBeUndefined()
+    expect(mutatedRes.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic definition')
+    )
+
+    const reassignedRes = run(`import { Mention } from 'react-mentions-ts'
+      function format(id) { return String(id) }
+      function configure() {
+        switch ((format = (id) => String(id).toUpperCase())) {
+          case 1:
+            let format = 1
+            log(format)
+        }
+      }
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>`)
+    expect(reassignedRes.output).not.toContain('mentionDefinition')
+    expect(reassignedRes.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('stays inline')
+    )
+  })
+
+  it('treats await using as block-scoped for markup, mutations and reassignments', () => {
+    const markupRes = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      async function Editor(on: boolean) {
+        if (on) { await using FORMAT = get(); log(FORMAT) }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(markupRes.output).toContain('createMarkupSerializer("#__id__")')
+
+    const mutatedRes = run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      async function configure(on: boolean) {
+        if (on) { await using team = get(); log(team) }
+        team.kind = '@'
+      }
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+    expect(mutatedRes.output).toBeUndefined()
+    expect(mutatedRes.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic definition')
+    )
+
+    const reassignedRes = run(`import { Mention } from 'react-mentions-ts'
+      function format(id: string) { return String(id) }
+      async function configure(on: boolean) {
+        if (on) { await using format = get(); log(format) }
+        format = (id) => String(id).toUpperCase()
+      }
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>`)
+    expect(reassignedRes.output).not.toContain('mentionDefinition')
+    expect(reassignedRes.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('stays inline')
+    )
+  })
+
+  it('keeps block-scoped RegExp and createMarkupSerializer out of other blocks and switch expressions', () => {
+    const regexInBlock = run(`import { Mention } from 'react-mentions-ts'
+      function Editor({ on }) {
+        if (on) { const RegExp = custom; log(RegExp) }
+        return <Box><Mention trigger={new RegExp('@(\\\\w+)')} /></Box>
+      }`)
+    expect(regexInBlock.output).toContain('createMarkupSerializer("@[__display__](__id__)")')
+    expect(regexInBlock.report).not.toHaveBeenCalled()
+
+    const regexInSwitch = run(`import { Mention } from 'react-mentions-ts'
+      function Editor({ pick }) {
+        switch (pick(<Box><Mention trigger={new RegExp('@(\\\\w+)')} /></Box>)) {
+          case 1:
+            const RegExp = custom
+            log(RegExp)
+        }
+      }`)
+    expect(regexInSwitch.output).toContain('createMarkupSerializer("@[__display__](__id__)")')
+    expect(regexInSwitch.report).not.toHaveBeenCalled()
+
+    const dupVarRegex = run(`import { Mention } from 'react-mentions-ts'
+      function Editor() {
+        var RegExp = custom1
+        var RegExp = custom2
+        return <Box><Mention trigger={new RegExp('@(\\\\w+)')} /></Box>
+      }`)
+    expect(dupVarRegex.output).toBeUndefined()
+    expect(dupVarRegex.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic')
+    )
+
+    const factoryInBlock = run(
+      `import { Mention } from 'react-mentions-ts'
+      function Editor({ on }) {
+        if (on) { const createMarkupSerializer = custom; log(createMarkupSerializer) }
+        return (
+          <Box>
+            <Mention definition={{ kind: 'a', serializer: createMarkupSerializer('@[__display__](__id__)') }} />
+            <Mention />
+          </Box>
+        )
+      }`,
+      { factoryInScope: true }
+    )
+    expect(factoryInBlock.output).toContain('createMarkupSerializer("@[__display__](__id__)|0")')
+    expect(factoryInBlock.report).not.toHaveBeenCalled()
+  })
+
+  it('handles optional and destructured catch bindings without crashing or leaking outer names', () => {
+    const outerCatch = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        try {} catch {
+          return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(outerCatch.output).toContain('createMarkupSerializer("#__id__")')
+
+    const localOptionalCatch = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        try {} catch {
+          const FORMAT = 'catch:__id__'
+          return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(localOptionalCatch.output).toContain('createMarkupSerializer("catch:__id__")')
+
+    const destructuredCatchLocal = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        try {} catch ({ msg }) {
+          const FORMAT = 'catch:__id__'
+          return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(destructuredCatchLocal.output).toContain('createMarkupSerializer("catch:__id__")')
+
+    const destructuredCatchShadow = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        try {} catch ({ FORMAT }) {
+          return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(destructuredCatchShadow.output).toBeUndefined()
+    expect(destructuredCatchShadow.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic')
+    )
+  })
+
+  it('scopes class static blocks, named expressions, enums, namespaces and overloaded functions accurately', () => {
+    const staticLocal = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      class Foo {
+        static {
+          const FORMAT = 'static:__id__'
+          const el = <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(staticLocal.output).toContain('createMarkupSerializer("static:__id__")')
+
+    const staticVarDoesNotLeak = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        class Foo {
+          static {
+            var FORMAT = 'static-var:__id__'
+          }
+        }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(staticVarDoesNotLeak.output).toContain('createMarkupSerializer("#__id__")')
+
+    const namedClassInside = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      const C = class FORMAT {
+        el = <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(namedClassInside.output).toBeUndefined()
+    expect(namedClassInside.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic')
+    )
+
+    const namedClassOutside = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        const C = class FORMAT { static x = 1 }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(namedClassOutside.output).toContain('createMarkupSerializer("#__id__")')
+
+    const enumSameBlock = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        enum FORMAT { A = 'x' }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(enumSameBlock.output).toBeUndefined()
+    expect(enumSameBlock.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic')
+    )
+
+    const enumOtherBlock = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor(on: boolean) {
+        if (on) { enum FORMAT { A = 'x' } }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(enumOtherBlock.output).toContain('createMarkupSerializer("#__id__")')
+
+    const valueNamespace = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        namespace FORMAT { export const x = 1 }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(valueNamespace.output).toBeUndefined()
+    expect(valueNamespace.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic')
+    )
+
+    const typeOnlyNamespace = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        namespace FORMAT { export type T = string }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(typeOnlyNamespace.output).toContain('createMarkupSerializer("#__id__")')
+
+    const overloadedFn = run(`import { Mention } from 'react-mentions-ts'
+      function format(id: string): string
+      function format(id: number): string
+      function format(id: string | number) { return String(id) }
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>`)
+    expect(overloadedFn.output).toContain(
+      'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: format }'
+    )
+    expect(overloadedFn.report).not.toHaveBeenCalled()
+  })
+
+  it('keeps a function body var out of default parameter expressions and method parameters out of computed keys', () => {
+    const defaultParamMarkup = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor(x = <Box><Mention trigger="#" markup={FORMAT} /></Box>) {
+        var FORMAT = 'body:__id__'
+        return x
+      }`)
+    expect(defaultParamMarkup.output).toContain('createMarkupSerializer("#__id__")')
+
+    const defaultParamMutation =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      function configure(x = (team.kind = '@')) {
+        var team = { kind: 'local' }
+        return x
+      }
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+    expect(defaultParamMutation.output).toBeUndefined()
+    expect(defaultParamMutation.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic definition')
+    )
+
+    const computedMethodKey = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      const obj = {
+        [pick(<Box><Mention trigger="#" markup={FORMAT} /></Box>)](FORMAT) {
+          return FORMAT
+        },
+      }`)
+    expect(computedMethodKey.output).toContain('createMarkupSerializer("#__id__")')
   })
 
   it.each(["team.kind = '@'", 'delete team.kind'])(
@@ -782,6 +1126,75 @@ describe('line endings', () => {
     expect(output!.slice(before.length, output!.indexOf('const a'))).not.toContain('\r')
   })
 
+  it('preserves anchor line endings in mixed-EOL files for both top and placed declarations', () => {
+    const topMixed =
+      "import React from 'react'\n" +
+      "import { Mention } from 'react-mentions-ts'\r\n" +
+      'const a = <Box><Mention trigger="#" markup="#__id__" /></Box>\r\n'
+    const topOut = run(topMixed).output!
+    expect(topOut).toBe(
+      "import React from 'react'\n" +
+        "import { Mention } from 'react-mentions-ts'\r\n" +
+        'import { createMarkupSerializer } from "react-mentions-ts"\n' +
+        'const mentionSerializer1 = createMarkupSerializer("#__id__")\n' +
+        'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n\n' +
+        'const a = <Box><Mention definition={mentionDefinition1} trigger="#" /></Box>\r\n'
+    )
+    expect(run(topOut).output).toBeUndefined()
+
+    const placedLfWithCrlfAnchor =
+      "import { Mention } from 'react-mentions-ts'\n" +
+      'const format = (id) => String(id)\r\n' +
+      'const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>\r\n'
+    const placedLfOut = run(placedLfWithCrlfAnchor).output!
+    expect(placedLfOut).toContain(
+      'const format = (id) => String(id)\r\n' +
+        'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: format }\n' +
+        'const a = '
+    )
+    expect(run(placedLfOut).output).toBeUndefined()
+
+    const placedCrlfWithLfAnchor =
+      "import { Mention } from 'react-mentions-ts'\r\n" +
+      'const format = (id) => String(id)\n' +
+      'const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>\r\n'
+    const placedCrlfOut = run(placedCrlfWithLfAnchor).output!
+    expect(placedCrlfOut).toContain(
+      'const format = (id) => String(id)\n' +
+        'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: format }\r\n' +
+        'const a = '
+    )
+    expect(run(placedCrlfOut).output).toBeUndefined()
+  })
+
+  it('removes multiline attributes cleanly in CRLF files and preserves CR-only endings', () => {
+    const crlfAttrs = [
+      "import { Mention } from 'react-mentions-ts'",
+      'const a = <Box><Mention',
+      '  trigger="#"',
+      '  markup="#__id__"',
+      '  data={p}',
+      '/></Box>',
+      '',
+    ].join('\r\n')
+    const crlfOut = run(crlfAttrs).output!
+    expect(crlfOut).not.toMatch(/(?<!\r)\n/u)
+    expect(crlfOut).toContain(
+      '<Mention definition={mentionDefinition1}\r\n  trigger="#"\r\n  data={p}\r\n/>'
+    )
+    expect(run(crlfOut).output).toBeUndefined()
+
+    const crOnly =
+      "import { Mention } from 'react-mentions-ts'\r" +
+      'const a = <Box><Mention trigger="#" markup="#__id__" /></Box>\r'
+    const crOut = run(crOnly).output!
+    expect(crOut).not.toContain('\n')
+    expect(crOut).toContain(
+      "import { Mention } from 'react-mentions-ts'\rimport { createMarkupSerializer }"
+    )
+    expect(run(crOut).output).toBeUndefined()
+  })
+
   it('copies an inline transform with the line endings it has', () => {
     const transform = '(id) => {\r\n  return `a\n${id}`\r\n}'
     const { output } = run(
@@ -794,7 +1207,9 @@ describe('line endings', () => {
   it.each([
     ['markup', 'trigger="#" markup="#\n__id__"'],
     ['markup', 'trigger="#" markup="#\r\n__id__"'],
+    ['markup', 'trigger="#" markup="#\r__id__"'],
     ['trigger', 'trigger="a\r\nb" displayTransform={format}'],
+    ['trigger', 'trigger="a\rb" displayTransform={format}'],
   ])('reports a %s that spans lines, whose text depends on the compiler', (_name, props) => {
     for (const options of [{}, { serializerExpressions: true }]) {
       const { output, report } = run(
