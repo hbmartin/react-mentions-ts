@@ -333,33 +333,64 @@ it('review 15 preserves focus across an overlay to inline change and Escape adva
   expect(trace).toEqual(['my', 'da', 'my'])
 })
 
-it('warns in development when the owner transforms an edit and the caret jumps', async () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  function Shouting() {
-    const [value, setValue] = useState('ab cd')
+const answering = async (initial: string, transform: (value: string) => string) => {
+  function Answering() {
+    const [value, setValue] = useState(initial)
     return (
-      <MentionsInput
-        value={value}
-        onMentionsChange={(change) => setValue(change.value.toUpperCase())}
-      >
+      <MentionsInput value={value} onMentionsChange={(change) => setValue(transform(change.value))}>
         <Mention data={people} />
       </MentionsInput>
     )
   }
+  await renderBrowser(<Answering />)
+}
+
+it('keeps the caret by the text beside it when the owner transforms an edit', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    await renderBrowser(<Shouting />)
+    await answering('ab cd', (value) => value.toUpperCase())
     const input = await place(2)
-    await userEvent.keyboard('x')
+    await userEvent.keyboard('xy')
+    await paint()
+    expect(input.value).toBe('ABXY CD')
+    expect(input.selectionStart).toBe(4)
+    await userEvent.keyboard('{Backspace}')
     await paint()
     expect(input.value).toBe('ABX CD')
-    // The edit left the caret after the x. The browser puts it at the end of a value the
-    // page sets, and the input no longer moves it back.
+    expect(input.selectionStart).toBe(3)
+    await userEvent.keyboard(' @a')
+    await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    expect(input.value).toBe('ABX @A CD')
     expect(input.selectionStart).toBe(6)
-    expect(warn).toHaveBeenCalledOnce()
-    await place(6)
-    await userEvent.keyboard('y')
+    await userEvent.keyboard('{Enter}')
     await paint()
-    expect(input.value).toBe('ABX CDY')
+    expect(input.value).toBe('ABX ADA CD')
+    expect(input.selectionStart).toBe(7)
+    expect(document.querySelector('[role=option]')).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+it('warns in development when the owner keeps neither side of the caret and it jumps', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const paired = (value: string) =>
+    value.replaceAll('-', '').replaceAll(/(..)(?=.)/g, (pair) => `${pair}-`)
+  try {
+    await answering('12-34-5', paired)
+    const input = await place(5)
+    await userEvent.keyboard('9')
+    await paint()
+    expect(input.value).toBe('12-34-95')
+    // The edit left the caret after the 9, in 12-349-5. The browser puts it at the end of a
+    // value the page sets, and nothing in this one tells the input where to move it back to.
+    expect(input.selectionStart).toBe(8)
+    expect(warn).toHaveBeenCalledOnce()
+    await place(2)
+    await userEvent.keyboard('8')
+    await paint()
+    expect(input.value).toBe('12-83-49-5')
     expect(warn).toHaveBeenCalledOnce()
   } finally {
     warn.mockRestore()

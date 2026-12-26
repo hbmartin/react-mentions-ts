@@ -29,8 +29,8 @@ const entries = (name, directory, limits) => [
 
 export default [
   ...entries('react-mentions-ts', 'react-mentions-ts', {
-    components: '28.3 kB',
-    everything: '29.3 kB',
+    components: '28.5 kB',
+    everything: '29.5 kB',
   }),
-  ...entries('react-mentions-ts-core', 'core', { components: '26.8 kB', everything: '27.7 kB' }),
+  ...entries('react-mentions-ts-core', 'core', { components: '27.1 kB', everything: '27.9 kB' }),
 ]

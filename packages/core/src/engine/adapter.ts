@@ -23,6 +23,48 @@ export interface Pending {
   readonly target: object
 }
 
+// Lower case first, then upper: Σ has two small forms, chosen by what follows it in the text.
+const letters = (text: string) => text.toLowerCase().toUpperCase()
+const sameLetters = (left: string, right: string) => letters(left) === letters(right)
+
+/**
+ * Where a caret in `text` belongs in the text an owner put in its place: before what followed
+ * it, or else after what preceded it, if that is still there in any letter case.
+ */
+export function carryCaret(text: string, at: Control, next: string): Control | null {
+  const from = next.length - (text.length - at)
+  if (from >= 0 && sameLetters(next.slice(from), text.slice(at))) {
+    return from as Control
+  }
+  return sameLetters(next.slice(0, at), text.slice(0, at))
+    ? (Math.min(at, next.length) as Control)
+    : null
+}
+
+// The proposed selection in the value an owner made of the edit, unless it has moved since. A
+// value that is the edit's own or the old one was not made of it: only the definitions differ.
+function carrySelection(
+  { base, change }: Pending,
+  view: Projection,
+  range: BoundFrame['selection']
+): BoundFrame['selection'] {
+  const { doc, selection, queries } = change
+  const { value } = view.doc
+  if (
+    // The IME owns the selection while it composes.
+    queries === 'suspend' ||
+    value === doc.value ||
+    value === base.doc.value ||
+    selection.start !== range?.start ||
+    selection.end !== range.end
+  ) {
+    return null
+  }
+  const start = carryCaret(change.view.text, selection.start, view.text)
+  const end = carryCaret(change.view.text, selection.end, view.text)
+  return start === null || end === null || start > end ? null : { start, end }
+}
+
 export function reconcile(
   previous: BoundFrame | null,
   pending: Pending | null,
@@ -35,7 +77,8 @@ export function reconcile(
   restore: BoundFrame['selection']
 } {
   const prior = previous?.view
-  if (previous && prior?.singleLine === singleLine && (!pending || prior === pending.base)) {
+  const answers = prior?.singleLine === singleLine && (!pending || prior === pending.base)
+  if (previous && prior && answers) {
     if (pending?.change.doc === doc) {
       const { view, selection, restoreSelection } = pending.change
       const current = selection.start === range?.start && selection.end === range.end
@@ -58,10 +101,11 @@ export function reconcile(
       }
     }
   }
+  const view = project(doc, singleLine)
   return {
     type: 'replace',
-    frame: { view: project(doc, singleLine), selection: null },
-    restore: null,
+    frame: { view, selection: null },
+    restore: pending && answers ? carrySelection(pending, view, range) : null,
   }
 }
 

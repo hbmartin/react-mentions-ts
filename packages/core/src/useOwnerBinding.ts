@@ -13,8 +13,8 @@ import { useEventCallback } from './utils/useEventCallback'
 declare const process: { readonly env: { readonly NODE_ENV?: string } }
 
 const DROPPED_CARET_WARNING =
-  'MentionsInput: after onMentionsChange, `value` was set to something other than ' +
-  '`change.value` or the previous value, so the caret was not restored and is where the ' +
+  'MentionsInput: after onMentionsChange, `value` was set to something that keeps neither the ' +
+  'text before the caret nor the text after it, so the caret was not restored and is where the ' +
   'browser left it. Store `change.value` as it is and transform it later, for example on blur ' +
   'or submit, or set the selection yourself after the update. Shown once per input, in ' +
   'development only. See https://github.com/hbmartin/react-mentions-ts#onmentionschange-payload'
@@ -74,15 +74,11 @@ export function useOwnerBinding(
       return
     }
     const focused = isFocused(input)
-    if (
-      type === 'echo' &&
-      observed?.target === input &&
-      restore &&
-      focused &&
-      input.value === frame.view.text
-    ) {
+    if (restore && observed?.target === input && focused && input.value === frame.view.text) {
       input.setSelectionRange(restore.start, restore.end)
-      return
+      if (type === 'echo') {
+        return
+      }
     }
     if (
       type === 'echo' &&
@@ -97,13 +93,14 @@ export function useOwnerBinding(
     const actual = focused ? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0) : null
     committed.current = { view: frame.view, selection: actual }
     try {
-      // The owner answered an edit with a value of its own, and the caret is not where the
-      // edit left it. An emptied field, as after a submit, has one place for a caret. A
-      // bundler removes this block from a production build.
+      // The owner answered an edit with a value of its own that keeps neither side of the
+      // caret, which is not where the edit left it. An emptied field, as after a submit, has
+      // one place for a caret. A bundler removes this block from a production build.
       if (
         process.env.NODE_ENV !== 'production' &&
         !warned.current &&
         type === 'replace' &&
+        !restore &&
         actual &&
         observed?.target === input &&
         observed.base === replaced &&

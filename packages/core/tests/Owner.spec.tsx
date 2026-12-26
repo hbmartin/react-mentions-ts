@@ -14,7 +14,7 @@ function caret(at: number) {
 }
 
 it.each(['echo', 'reject', 'transform'] as const)(
-  'binds a proposed caret only on an owner echo (%s)',
+  'binds a proposed caret unless the owner rejects the edit (%s)',
   (mode) => {
     const ref = createRef<MentionsInputHandle>()
     const changes = vi.fn()
@@ -44,10 +44,146 @@ it.each(['echo', 'reject', 'transform'] as const)(
     act(() => ref.current?.insertText('x'))
     expect(changes).toHaveBeenCalledOnce()
     expect(input.value).toBe({ echo: 'axb', reject: 'ab', transform: 'AXB' }[mode])
-    expect(restore).toHaveBeenCalledTimes(mode === 'echo' ? 1 : 0)
-    if (mode === 'echo') expect(input.selectionStart).toBe(2)
+    expect(restore).toHaveBeenCalledTimes(mode === 'reject' ? 0 : 1)
+    if (mode !== 'reject') expect(input.selectionStart).toBe(2)
   }
 )
+
+const upperCase = (value: string) => value.toUpperCase()
+/** Keeps neither the text before a caret nor the text after it. */
+const masked = (value: string) => `(${[...value].join('-')})`
+
+describe('a caret in a value the owner made of an edit', () => {
+  function Changing({
+    initial,
+    transform,
+    ...props
+  }: { initial: string; transform: (value: string) => string } & Partial<
+    React.ComponentProps<typeof MentionsInput>
+  >) {
+    const [value, setValue] = useState(initial)
+    return (
+      <MentionsInput
+        {...props}
+        value={value}
+        onMentionsChange={(change) => setValue(transform(change.value))}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  }
+
+  it.each([
+    ['another letter case', 'ab', 1, 'x', upperCase, 'AXB', 2],
+    ['a letter with two small forms', 'ος', 1, 'σ', upperCase, 'ΟΣΣ', 2],
+    ['a trimmed start', 'ab', 0, ' x', (value) => value.trimStart(), 'xab', 1],
+    ['a trimmed end', 'ab', 2, 'x ', (value) => value.trimEnd(), 'abx', 3],
+    ['collapsed spaces', 'a b', 2, ' x', (value) => value.replaceAll(/ +/g, ' '), 'a xb', 3],
+    ['a replaced shortcut', 'a:b', 2, ')', (value) => value.replace(':)', '☺'), 'a☺b', 2],
+    ['a length limit', 'abcd', 1, 'x', (value) => value.slice(0, 4), 'axbc', 2],
+    ['text put before it', 'ab', 1, 'x', (value) => `# ${value}`, '# axb', 4],
+    ['text put after it', 'ab', 1, 'x', (value) => `${value}!`, 'axb!', 2],
+    ['a mention before it', '@[Ada](7)ab', 4, 'x', upperCase, 'ADAAXB', 5],
+  ] satisfies [string, string, number, string, (value: string) => string, string, number][])(
+    'stays by the text beside it: %s',
+    (_name, initial, at, text, transform, shown, expected) => {
+      const ref = createRef<MentionsInputHandle>()
+      render(<Changing ref={ref} initial={initial} transform={transform} />)
+      const input = caret(at)
+      act(() => ref.current?.insertText(text))
+      expect(input.value).toBe(shown)
+      expect([input.selectionStart, input.selectionEnd]).toEqual([expected, expected])
+    }
+  )
+
+  it('counts the text a single-line input shows', () => {
+    const ref = createRef<MentionsInputHandle>()
+    render(<Changing ref={ref} singleLine initial={'a\nbc'} transform={upperCase} />)
+    const input = caret(2)
+    act(() => ref.current?.insertText('x'))
+    expect(input.value).toBe('ABXC')
+    expect(input.selectionStart).toBe(3)
+  })
+
+  it('keeps both ends of a range, as a native undo can leave', () => {
+    render(<Changing initial="abcd" transform={upperCase} />)
+    const input = caret(1)
+    fireEvent.input(input, { target: { value: 'axxbcd', selectionStart: 1, selectionEnd: 3 } })
+    expect(input.value).toBe('AXXBCD')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
+  })
+
+  it('keeps the suggestions open, and closes them on a pick', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    render(<Changing ref={ref} initial="@ zz" transform={upperCase} />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('a'))
+    expect(input.value).toBe('@A ZZ')
+    expect(input.selectionStart).toBe(2)
+    await screen.findByRole('option')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('ADA ZZ')
+    expect(input.selectionStart).toBe(3)
+    fireEvent(document, new Event('selectionchange'))
+    expect(screen.queryByRole('option')).toBeNull()
+  })
+
+  it('is left to the IME while it composes', () => {
+    render(<Changing initial="ab" transform={upperCase} />)
+    const input = caret(1)
+    const restore = vi.spyOn(input, 'setSelectionRange')
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, {
+      target: { value: 'axb', selectionStart: 2, selectionEnd: 2 },
+      isComposing: true,
+      inputType: 'insertCompositionText',
+      data: 'x',
+    })
+    expect(input.value).toBe('AXB')
+    expect(restore).not.toHaveBeenCalled()
+  })
+
+  it('is left alone in a field that lost focus', () => {
+    const ref = createRef<MentionsInputHandle>()
+    const inputRef = createRef<HTMLTextAreaElement>()
+    const leave = (value: string) => {
+      inputRef.current?.blur()
+      return value.toUpperCase()
+    }
+    render(<Changing ref={ref} inputRef={inputRef} initial="ab" transform={leave} />)
+    const input = caret(1)
+    const restore = vi.spyOn(input, 'setSelectionRange')
+    act(() => ref.current?.insertText('x'))
+    expect(input.value).toBe('AXB')
+    expect(restore).not.toHaveBeenCalled()
+  })
+
+  it("gives way to the owner's own place for it", () => {
+    const ref = createRef<MentionsInputHandle>()
+    const inputRef = createRef<HTMLTextAreaElement>()
+    function Placing() {
+      const [value, setValue] = useState('ab')
+      useLayoutEffect(() => {
+        if (value !== 'ab') inputRef.current?.setSelectionRange(1, 1)
+      }, [value])
+      return (
+        <MentionsInput
+          ref={ref}
+          inputRef={inputRef}
+          value={value}
+          onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Placing />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('x'))
+    expect(input.value).toBe('AXB')
+    expect(input.selectionStart).toBe(1)
+  })
+})
 
 describe('the development warning for a dropped caret', () => {
   const flushMicrotasks = () => new Promise<void>((resolve) => queueMicrotask(resolve))
@@ -74,7 +210,6 @@ describe('the development warning for a dropped caret', () => {
       insert: (text: string) => act(() => ref.current?.insertText(text)),
     }
   }
-  const upperCase = (value: string) => value.toUpperCase()
   let warn: ReturnType<typeof vi.spyOn>
   beforeEach(() => {
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -84,17 +219,17 @@ describe('the development warning for a dropped caret', () => {
     warn.mockRestore()
   })
 
-  it('warns once when the owner transforms an edit and the caret moves', async () => {
-    const { input, insert } = type(1, upperCase)
-    expect(input.value).toBe('AXB')
-    expect(input.selectionStart).toBe(3)
+  it('warns once when the owner keeps neither side of the caret and it moves', async () => {
+    const { input, insert } = type(1, masked)
+    expect(input.value).toBe('(a-x-b)')
+    expect(input.selectionStart).toBe(7)
     await flushMicrotasks()
     expect(warn).toHaveBeenCalledOnce()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('the caret was not restored'))
     caret(1)
     insert('y')
     await flushMicrotasks()
-    expect(input.value).toBe('AYXB')
+    expect(input.value).toBe('((-y-a---x---b-))')
     expect(warn).toHaveBeenCalledOnce()
   })
 
@@ -102,6 +237,7 @@ describe('the development warning for a dropped caret', () => {
     ['accepts the edit', 1, (value: string) => value, 'axb'],
     ['keeps the old value', 1, () => null, 'ab'],
     ['transforms it where the caret stays', 2, upperCase, 'ABX'],
+    ['keeps the text beside the caret', 1, upperCase, 'AXB'],
     ['empties the field', 1, () => '', ''],
   ] as const)('stays silent when the owner %s', async (_name, at, transform, shown) => {
     expect(type(at, transform).input.value).toBe(shown)
@@ -127,8 +263,8 @@ describe('the development warning for a dropped caret', () => {
           inputRef={inputRef}
           value={value}
           onMentionsChange={(change) => {
-            nextCaret.current = 2
-            setValue(change.value.toUpperCase())
+            nextCaret.current = 4
+            setValue(masked(change.value))
           }}
         >
           <Mention data={people} />
@@ -139,8 +275,8 @@ describe('the development warning for a dropped caret', () => {
     const input = caret(1)
     act(() => ref.current?.insertText('x'))
     await flushMicrotasks()
-    expect(input.value).toBe('AXB')
-    expect(input.selectionStart).toBe(2)
+    expect(input.value).toBe('(a-x-b)')
+    expect(input.selectionStart).toBe(4)
     expect(warn).not.toHaveBeenCalled()
   })
 
@@ -155,8 +291,8 @@ describe('the development warning for a dropped caret', () => {
           inputRef={inputRef}
           value={value}
           onMentionsChange={(change) => {
-            flushSync(() => setValue(change.value.toUpperCase()))
-            inputRef.current?.setSelectionRange(2, 2)
+            flushSync(() => setValue(masked(change.value)))
+            inputRef.current?.setSelectionRange(4, 4)
           }}
         >
           <Mention data={people} />
@@ -167,18 +303,18 @@ describe('the development warning for a dropped caret', () => {
     const input = caret(1)
     act(() => ref.current?.insertText('x'))
     await flushMicrotasks()
-    expect(input.value).toBe('AXB')
-    expect(input.selectionStart).toBe(2)
+    expect(input.value).toBe('(a-x-b)')
+    expect(input.selectionStart).toBe(4)
     expect(warn).not.toHaveBeenCalled()
   })
 
   it('stays silent when the input unmounts or blurs before the microtask runs', async () => {
-    const first = type(1, upperCase)
+    const first = type(1, masked)
     first.unmount()
     await flushMicrotasks()
     expect(warn).not.toHaveBeenCalled()
 
-    const second = type(1, upperCase)
+    const second = type(1, masked)
     act(() => second.input.blur())
     await flushMicrotasks()
     expect(warn).not.toHaveBeenCalled()
@@ -186,7 +322,7 @@ describe('the development warning for a dropped caret', () => {
 
   it('stays silent in production', async () => {
     vi.stubEnv('NODE_ENV', 'production')
-    expect(type(1, upperCase).input.value).toBe('AXB')
+    expect(type(1, masked).input.value).toBe('(a-x-b)')
     await flushMicrotasks()
     expect(warn).not.toHaveBeenCalled()
   })
@@ -194,7 +330,7 @@ describe('the development warning for a dropped caret', () => {
   it('stays silent, and keeps working, where there is no process', async () => {
     vi.stubGlobal('process', undefined)
     try {
-      expect(type(1, upperCase).input.value).toBe('AXB')
+      expect(type(1, masked).input.value).toBe('(a-x-b)')
       await flushMicrotasks()
     } finally {
       vi.unstubAllGlobals()

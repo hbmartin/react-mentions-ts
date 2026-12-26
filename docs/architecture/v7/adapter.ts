@@ -10,8 +10,8 @@ export interface Binding {
 }
 
 export type BindingResult =
-  | { readonly type: 'echo'; readonly frame: Frame; readonly restore: Selection | null }
-  | { readonly type: 'reuse' | 'replace' | 'reject'; readonly frame: Frame; readonly restore: null }
+  | { readonly type: 'echo' | 'replace'; readonly frame: Frame; readonly restore: Selection | null }
+  | { readonly type: 'reuse' | 'reject'; readonly frame: Frame; readonly restore: null }
 
 export declare function reconcile(
   previous: Frame | null,
