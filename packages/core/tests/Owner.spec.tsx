@@ -127,6 +127,13 @@ describe('a caret in a value the owner made of an edit', () => {
       'ello world',
     ],
     [
+      'digits grouped in twos',
+      '06 12 34 56 78',
+      '6 12 34 56 78',
+      (value: string) => value.replaceAll(' ', '').replaceAll(/\d{2}(?=\d)/g, '$& '),
+      '61 23 45 67 8',
+    ],
+    [
       'a corrected first word',
       'ateh cat',
       'teh cat',
@@ -514,6 +521,7 @@ describe('the development warning for a dropped caret', () => {
   it.each([
     ['wrapped', 'ab', 'b', masked, '(b)'],
     ['wrapped with the same leading character', 'a(b)', '(b)', masked, '((-b-))'],
+    ['wrapped when it had two brackets', 'a((b))', '((b))', masked, '((-(-b-)-))'],
     ['replaced with text sharing the first letter', 'abc', 'bc', () => 'banana', 'banana'],
   ] as const)(
     'warns when the caret is at the start and the owner keeps nothing that followed it: %s',

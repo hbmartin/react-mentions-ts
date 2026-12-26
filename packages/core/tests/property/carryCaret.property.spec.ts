@@ -14,6 +14,7 @@ const text = fc
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
+const bare = (value: string) => value.replaceAll(/[\p{P}\s]/gu, '')
 const endsInHorizontalSpace = (value: string) => /[\t\p{Zs}]$/u.test(value)
 
 describe('carryCaret', () => {
@@ -50,11 +51,32 @@ describe('carryCaret', () => {
     'stays at the start when text is put in or cut from what followed it, past its first letter',
     (start, middle, end) => {
       const [long, short] = [start + middle + end, start + end]
-      fc.pre(start.length > 0 && middle.length > 0 && Array.from(fold(short)).length > 2)
+      fc.pre(middle.length > 0 && bare(start.slice(0, 1)) !== '')
+      fc.pre(Array.from(bare(fold(short))).length > 2)
       expect(carryCaret(long, place(''), short)).toBe(0)
       // Text put in that repeats what is there can also be read as put before it.
       fc.pre(fold(long.slice(-short.length)) !== fold(short))
       expect(carryCaret(short, place(''), long)).toBe(0)
+    }
+  )
+
+  test.prop([
+    fc.stringMatching(/^\d{2,16}$/),
+    fc.integer({ min: 1, max: 5 }),
+    fc.integer({ min: 1, max: 5 }),
+    fc.constantFrom(' ', '-', '.', '/', '\u00a0'),
+  ])('stays at the start when a number is grouped anew', (digits, from, to, separator) => {
+    const grouped = (size: number) =>
+      digits.replaceAll(new RegExp(`\\d{${size}}(?=\\d)`, 'g'), `$&${separator}`)
+    expect(carryCaret(grouped(from), place(''), grouped(to))).toBe(0)
+  })
+
+  test.prop([fc.stringMatching(/^[a-z\d]{1,6}$/), fc.integer({ min: 1, max: 3 })])(
+    'is nowhere at the start of text in brackets that a mask wraps again',
+    (inner, depth) => {
+      const wrapped = `${'('.repeat(depth)}${inner}${')'.repeat(depth)}`
+      expect(carryCaret(wrapped, place(''), `(${wrapped})`)).toBeNull()
+      expect(carryCaret(wrapped, place(''), `(${[...wrapped].join('-')})`)).toBeNull()
     }
   )
 
@@ -104,6 +126,9 @@ describe('carryCaret', () => {
     // The two emoji start with the same half of a surrogate pair.
     expect(carryCaret('😀bc', place(''), '😁bc')).toBeNull()
     expect(carryCaret('a😀 draft', place(''), 'a😁 done')).toBeNull()
+    expect(carryCaret('(x))', place(''), '((-x-)-))')).toBeNull()
+    // One letter is left, by chance.
+    expect(carryCaret('b.', place(''), 'banana')).toBeNull()
   })
 
   it('stays before non-space text, line breaks, and BOM appended at the end of a string', () => {
@@ -133,6 +158,11 @@ describe('carryCaret', () => {
     expect(carryCaret('teh cat', place(''), 'the cat')).toBe(0)
     expect(carryCaret('a😀 draft', place(''), 'a😀 done')).toBe(0)
     expect(carryCaret('xyz', place(''), 'x-yz')).toBe(0)
+    expect(carryCaret('bc', place(''), 'b-c')).toBe(0)
+    expect(carryCaret('teh cat...', place(''), 'the cat...')).toBe(0)
+    expect(carryCaret('i ma', place(''), 'i am')).toBe(0)
+    expect(carryCaret(':) helo', place(''), ':) hello')).toBe(0)
+    expect(carryCaret('😀😀 x', place(''), '😀😀 y')).toBe(0)
     expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
