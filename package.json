@@ -9,7 +9,7 @@
     "build": "pnpm --recursive build",
     "build:demo": "vite build --config demo/vite.config.ts",
     "dupes": "jscpd",
-    "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json && tsc --project demo/tsconfig.json && tsc --project bombadil/tsconfig.json",
+    "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.test.json && tsc --project demo/tsconfig.json && tsc --project bombadil/tsconfig.json",
     "typecheck:bombadil": "tsc --project bombadil/tsconfig.json",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
