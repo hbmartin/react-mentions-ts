@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import ExampleCard from './ExampleCard'
 import RenderTraceBadge from './profiling/RenderTraceBadge'
 import { useRenderTrace } from './profiling/useRenderTrace'

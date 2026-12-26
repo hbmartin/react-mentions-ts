@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
@@ -19,8 +19,6 @@ import emojisData from './emojis.json'
 
 const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 const emojiSerializer = createMarkupSerializer(':[__display__](__id__)')
-
-const neverMatchingRegex = /($a)/
 
 type EmojiEntry = {
   emoji: string

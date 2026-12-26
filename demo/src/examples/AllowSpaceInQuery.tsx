@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 
 import { twMerge } from 'tailwind-merge'
 import { createMarkupSerializer, makeTriggerRegex, Mention, MentionsInput } from 'react-mentions-ts'
