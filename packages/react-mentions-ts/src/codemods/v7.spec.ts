@@ -1135,6 +1135,17 @@ describe('names of a block', () => {
       expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
     })
 
+    it('migrates beside a definition when a namespace changes its own namesake', () => {
+      const { output, report } = lines(
+        "import { createMarkupSerializer } from 'react-mentions-ts'",
+        `${team}; ${beside}`,
+        "namespace Editor { export const team = { kind: 'local' } }",
+        "namespace Editor { team.kind = '#' }"
+      )
+      expect(output).toContain('const mentionDefinition1 = { kind: "#"')
+      expect(report).not.toHaveBeenCalled()
+    })
+
     it('still migrates beside a definition of its own part', () => {
       const { output } = lines(
         "import { createMarkupSerializer } from 'react-mentions-ts'",
