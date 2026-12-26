@@ -108,6 +108,12 @@ describe('parseMentionsMarkup', () => {
       // @ts-expect-error Saved text has no trigger, so its definitions need a serializer.
       parseMentionsMarkup('hey @[Walter](walter)', { definitions: [{ kind: 'person' }] })
     ).toThrow('the "person" definition needs a serializer')
+    expect(() =>
+      parseMentionsMarkup('hey @[Walter](walter)', {
+        // @ts-expect-error A JS caller passing null gets the same actionable error.
+        definitions: [{ kind: 'person', serializer: null }],
+      })
+    ).toThrow('the "person" definition needs a serializer')
   })
 })
 

@@ -4,7 +4,11 @@
 // constant below the imports.
 module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
-  const root = j(file.source)
+  // recast normalizes line endings to LF before assigning AST offsets, so edit against LF and
+  // restore CRLF at the end when the input used it.
+  const crlf = file.source.includes('\r\n')
+  const source = file.source.replace(/\r\n?/g, '\n')
+  const root = j(source)
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
     (node) =>
@@ -17,10 +21,8 @@ module.exports = function migrate(file, api, options = {}) {
   }
   const local = (name) =>
     imports
-      .filter(
-        (source) => source.source.value === library.source.value && source.importKind !== 'type'
-      )
-      .flatMap((source) => source.specifiers)
+      .filter((imp) => imp.source.value === library.source.value && imp.importKind !== 'type')
+      .flatMap((imp) => imp.specifiers)
       .find((spec) => spec.importKind !== 'type' && spec.imported?.name === name)?.local?.name
   const component = local('Mention') || options.component
   if (!component) {
@@ -29,6 +31,15 @@ module.exports = function migrate(file, api, options = {}) {
   const edits = []
   const constants = new Map()
   const definitions = new Map()
+  // The end of the line containing `from`, unless more code follows there. One comment may.
+  const endOfLineIfClear = (from) => {
+    const newline = source.indexOf('\n', from)
+    const end = newline === -1 ? source.length : newline
+    const rest = source.slice(from, end).trim()
+    const comment =
+      rest.startsWith('//') || (rest.startsWith('/*') && rest.indexOf('*/', 2) === rest.length - 2)
+    return rest === '' || comment ? end : undefined
+  }
   // Where the serializers go, and most definitions with them: below the imports that open
   // the file, so that they are set before any other code of the module runs. An import
   // further down is hoisted and stays where it is. In a file that opens with other code,
@@ -37,25 +48,29 @@ module.exports = function migrate(file, api, options = {}) {
   const other = statements.findIndex((statement) => statement.type !== 'ImportDeclaration')
   const opening = other === -1 ? statements.length : other
   const above = opening === 0
-  const top = above ? statements[0].start : statements[opening - 1].end
+  const top = above
+    ? statements[0].start
+    : (endOfLineIfClear(statements[opening - 1].end) ?? statements[opening - 1].end)
   // The definitions to declare, by the place each goes.
   const placed = new Map()
   const factory = local('createMarkupSerializer') || 'createMarkupSerializer'
-  const read = (node) => file.source.slice(node.start, node.end)
+  const read = (node) => source.slice(node.start, node.end)
   const attr = (node, name) => node.attributes.find((item) => item.name?.name === name)
   const expr = (attribute) => attribute?.value?.expression ?? attribute?.value
   const literal = (node) => (typeof node?.value === 'string' ? node.value : undefined)
   // The one declaration of a name that the code at this path sees.
   const binding = (path, name) => {
-    const found = path.scope?.lookup(name)?.getBindings()[name]
+    const bindings = path.scope?.lookup(name)?.getBindings()
+    const found = bindings && Object.hasOwn(bindings, name) ? bindings[name] : undefined
     return found?.length === 1 ? found[0] : undefined
   }
   // Follow a name to the value of its const in this file, and to the place whose names that
   // value reads: a name inside it can mean something else where the element is. An import,
   // a parameter or a reassigned variable has no value to read here, and comes back as the
-  // name it is. The names followed come back too.
+  // name it is. The names and bindings followed come back too.
   const resolve = (path, node) => {
     const names = []
+    const bindings = []
     for (let hops = 0; hops < 5; hops++) {
       while (/^(TSAs|TSSatisfies|TSNonNull|Parenthesized)Expression$/u.test(node?.type)) {
         node = node.expression
@@ -71,17 +86,67 @@ module.exports = function migrate(file, api, options = {}) {
         break
       }
       names.push(node.name)
+      bindings.push(declared)
       path = declared
       node = declarator.init
     }
-    return { node, path, names }
+    return { node, path, names, bindings }
   }
-  // Whether the file sets a field of what this name holds, as in `team.kind = '@'`: the
-  // object then is not what its const declares.
-  const mutated = (name) =>
-    root.find(j.AssignmentExpression, {
-      left: { type: 'MemberExpression', object: { type: 'Identifier', name } },
-    }).length > 0
+  // Target identifier names written by an assignment left-hand side (plain or destructured).
+  const patternNames = (node, names = []) => {
+    if (!node) return names
+    switch (node.type) {
+      case 'Identifier':
+        names.push(node.name)
+        break
+      case 'AssignmentPattern':
+        patternNames(node.left, names)
+        break
+      case 'RestElement':
+        patternNames(node.argument, names)
+        break
+      case 'ArrayPattern':
+        for (const element of node.elements) patternNames(element, names)
+        break
+      case 'ObjectPattern':
+        for (const prop of node.properties) {
+          patternNames(prop.type === 'RestElement' ? prop : prop.value, names)
+        }
+        break
+      default:
+        break
+    }
+    return names
+  }
+  // Whether the file sets or deletes a field of what this binding holds, as in `team.kind = '@'`:
+  // the object then is not what its const declares.
+  const mutated = (target) => {
+    const name = target.node.name
+    const writes = root
+      .find(j.AssignmentExpression, {
+        left: { type: 'MemberExpression', object: { type: 'Identifier', name } },
+      })
+      .paths()
+    if (writes.some((assignment) => binding(assignment, name) === target)) {
+      return true
+    }
+    const deletes = root
+      .find(j.UnaryExpression, {
+        operator: 'delete',
+        argument: { type: 'MemberExpression', object: { type: 'Identifier', name } },
+      })
+      .paths()
+    return deletes.some((exprPath) => binding(exprPath, name) === target)
+  }
+  // Whether this binding is assigned to anywhere in the file, including destructuring.
+  const assigned = (target, name) =>
+    root
+      .find(j.AssignmentExpression)
+      .paths()
+      .some(
+        (assignment) =>
+          patternNames(assignment.node.left).includes(name) && binding(assignment, name) === target
+      )
   // Whether the name called at this path is the library's export, under any local name.
   const exported = (path, callee, name) => {
     const specifier = binding(path, callee.name)?.parent
@@ -91,6 +156,13 @@ module.exports = function migrate(file, api, options = {}) {
       specifier.parent.node.source.value === library.source.value
     )
   }
+  const isSerializerFactory = (callPath, callee) =>
+    callee?.type === 'Identifier' &&
+    (exported(callPath, callee, 'createMarkupSerializer') ||
+      (Boolean(options.factoryInScope) &&
+        !local('createMarkupSerializer') &&
+        callee.name === factory &&
+        !callPath.scope?.lookup(factory)))
   // A regex literal, new RegExp(...) or the library's makeTriggerRegex(...), and not a
   // function of the file's own that goes by one of those names.
   const pattern = ({ node, path }) =>
@@ -126,10 +198,7 @@ module.exports = function migrate(file, api, options = {}) {
     }
     if (declaration.type === 'FunctionDeclaration') {
       // A function that is assigned to later would be read here before that.
-      const assigned = root.find(j.AssignmentExpression, {
-        left: { type: 'Identifier', name: transform.name },
-      })
-      return assigned.length ? undefined : top
+      return assigned(declared, transform.name) ? undefined : top
     }
     if (
       declaration.type !== 'VariableDeclaration' ||
@@ -138,13 +207,7 @@ module.exports = function migrate(file, api, options = {}) {
     ) {
       return undefined
     }
-    // The end of its line, unless more code follows there. One comment may.
-    const newline = file.source.indexOf('\n', statement.end)
-    const end = newline === -1 ? file.source.length : newline
-    const rest = file.source.slice(statement.end, end).trim()
-    const comment =
-      rest.startsWith('//') || (rest.startsWith('/*') && rest.indexOf('*/', 2) === rest.length - 2)
-    return rest === '' || comment ? end : undefined
+    return endOfLineIfClear(statement.end)
   }
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
@@ -163,30 +226,37 @@ module.exports = function migrate(file, api, options = {}) {
           object.path,
           properties?.find((property) => (property.key?.name ?? property.key?.value) === name)
             ?.value
-        ).node
+        )
       const writer = field('serializer')
       const template =
-        writer?.type === 'CallExpression' && writer.callee.name === factory
-          ? literal(writer.arguments[0])
+        writer.node?.type === 'CallExpression' &&
+        isSerializerFactory(writer.path, writer.node.callee)
+          ? literal(resolve(writer.path, writer.node.arguments[0]).node)
           : undefined
       const dynamic =
         properties?.some((property) => property.computed || !property.key) ||
-        object.names.some(mutated) ||
+        object.bindings.some(mutated) ||
         element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute')
-      group.push({ existing: true, kind: dynamic ? undefined : literal(field('kind')), template })
+      group.push({
+        existing: true,
+        kind: dynamic ? undefined : literal(field('kind').node),
+        template,
+      })
       return
     }
     const triggerValue = resolve(path, expr(attr(element, 'trigger')))
     const trigger = triggerValue.node ? literal(triggerValue.node) : '@'
     const markup = expr(attr(element, 'markup'))
     const transform = expr(attr(element, 'displayTransform'))
-    const base = markup
-      ? literal(resolve(path, markup).node)
+    const markupResolved = markup ? resolve(path, markup) : undefined
+    const base = markupResolved
+      ? literal(markupResolved.node)
       : (trigger ?? '@') + '[__display__](__id__)'
+    const markupName = markupResolved?.names[0]
     const uncertain =
       element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute') ||
       (trigger === undefined && !pattern(triggerValue) && !markup)
-    group.push({ path, element, trigger, base, markup, transform, uncertain })
+    group.push({ path, element, trigger, base, markup, markupName, transform, uncertain })
   })
   for (const siblings of groups.values()) {
     const group = siblings.filter((item) => !item.existing)
@@ -213,7 +283,7 @@ module.exports = function migrate(file, api, options = {}) {
       continue
     }
     for (const item of group) {
-      const { path, element, trigger, markup, transform, base } = item
+      const { path, element, trigger, markup, markupName, transform, base } = item
       const duplicate =
         existing.has(trigger) || group.filter((other) => other.trigger === trigger).length > 1
       const shared =
@@ -246,7 +316,7 @@ module.exports = function migrate(file, api, options = {}) {
         if (!constants.has(template)) {
           let suffix = constants.size + 1
           while (
-            file.source.includes('mentionSerializer' + suffix) ||
+            source.includes('mentionSerializer' + suffix) ||
             [...constants.values()].includes('mentionSerializer' + suffix)
           ) {
             suffix++
@@ -267,11 +337,11 @@ module.exports = function migrate(file, api, options = {}) {
           edits.push([node.start, node.end, ''])
         }
       }
-      if (markup?.type === 'Identifier' && base !== undefined) {
+      if (markupName && base !== undefined) {
         // Its text is copied: a serializer is declared before the constant is set.
         api.report(
           'Remove ' +
-            markup.name +
+            markupName +
             ' if nothing else reads it: line ' +
             element.loc.start.line +
             ' no longer does'
@@ -279,7 +349,8 @@ module.exports = function migrate(file, api, options = {}) {
       }
       // A stable definition is a module constant. One whose parts exist only inside the
       // component stays where it is, with its serializer already a constant.
-      const place = base === undefined ? undefined : placeOf(path, transform)
+      const transformPlace = placeOf(path, transform)
+      const place = base === undefined ? undefined : transformPlace
       let value = '{' + fields.join(', ') + '}'
       if (place !== undefined) {
         const text = '{ ' + fields.join(', ') + ' }'
@@ -287,7 +358,7 @@ module.exports = function migrate(file, api, options = {}) {
         if (name === undefined) {
           let suffix = definitions.size + 1
           while (
-            file.source.includes('mentionDefinition' + suffix) ||
+            source.includes('mentionDefinition' + suffix) ||
             [...definitions.values()].includes('mentionDefinition' + suffix)
           ) {
             suffix++
@@ -297,7 +368,7 @@ module.exports = function migrate(file, api, options = {}) {
           placed.set(place, [...(placed.get(place) ?? []), 'const ' + name + ' = ' + text])
         }
         value = name
-      } else if (transform) {
+      } else if (transform && transformPlace === undefined) {
         api.report(
           'Keep displayTransform stable between renders at line ' +
             element.loc.start.line +
@@ -317,11 +388,11 @@ module.exports = function migrate(file, api, options = {}) {
   // A statement that starts like these would carry on the declaration above it.
   const closed = (at, text) => {
     const next = statements.find((statement) => statement.start >= at)
-    return text + (next && /[([`+\-/<]/u.test(file.source[next.start]) ? ';' : '')
+    return text + (next && /[([`+\-/<]/u.test(source[next.start]) ? ';' : '')
   }
   for (const [at, declarations] of placed) {
     if (at !== top) {
-      const line = file.source.slice(file.source.lastIndexOf('\n', at - 1) + 1)
+      const line = source.slice(source.lastIndexOf('\n', at - 1) + 1)
       const indent = '\n' + /^[\t ]*/u.exec(line)[0]
       edits.push([at, at, closed(at, indent + declarations.join(indent))])
     }
@@ -338,10 +409,10 @@ module.exports = function migrate(file, api, options = {}) {
     }
     // The block takes the indentation of what it goes above.
     let margin = top
-    while (file.source[margin - 1] === ' ' || file.source[margin - 1] === '\t') {
+    while (source[margin - 1] === ' ' || source[margin - 1] === '\t') {
       margin -= 1
     }
-    const indent = '\n' + file.source.slice(margin, top)
+    const indent = '\n' + source.slice(margin, top)
     edits.push([
       top,
       top,
@@ -350,12 +421,13 @@ module.exports = function migrate(file, api, options = {}) {
         : '\n' + closed(top, declarations.join('\n')) + '\n',
     ])
   }
-  return edits
+  const output = edits
     .sort((a, b) => b[0] - a[0])
     .reduce(
-      (source, [start, end, text]) => source.slice(0, start) + text + source.slice(end),
-      file.source
+      (text, [start, end, replacement]) => text.slice(0, start) + replacement + text.slice(end),
+      source
     )
+  return crlf ? output.replace(/\n/g, '\r\n') : output
 }
 module.exports.parser = 'tsx'
 

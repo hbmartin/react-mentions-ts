@@ -19,7 +19,7 @@ import { stripStatefulRegexFlags } from './regexFlags'
  * This ensures each trigger has a unique markup pattern to avoid collisions
  * when multiple Mentions use different triggers.
  */
-const generateMarkupForTrigger = (trigger: string | RegExp | undefined): string => {
+export const generateMarkupForTrigger = (trigger: string | RegExp | undefined): string => {
   // For RegExp triggers or undefined, fall back to the default markup
   if (trigger === undefined || trigger instanceof RegExp) {
     return DEFAULT_MENTION_PROPS.markup

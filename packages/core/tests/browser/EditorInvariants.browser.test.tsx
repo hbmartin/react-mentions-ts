@@ -1,5 +1,5 @@
 // Regression traces from the review of bce95d3.
-import { createRef, useState } from 'react'
+import { createRef, useLayoutEffect, useRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -361,6 +361,44 @@ it('warns in development when the owner transforms an edit and the caret jumps',
     await paint()
     expect(input.value).toBe('ABX CDY')
     expect(warn).toHaveBeenCalledOnce()
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+it('stays silent in development when the owner restores the caret in a layout effect', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  function ShoutingWithCaret() {
+    const [value, setValue] = useState('ab cd')
+    const inputRef = useRef<HTMLTextAreaElement>(null)
+    const pendingCaret = useRef<number | null>(null)
+    useLayoutEffect(() => {
+      if (pendingCaret.current !== null && inputRef.current) {
+        inputRef.current.setSelectionRange(pendingCaret.current, pendingCaret.current)
+        pendingCaret.current = null
+      }
+    }, [value])
+    return (
+      <MentionsInput
+        inputRef={inputRef}
+        value={value}
+        onMentionsChange={(change) => {
+          pendingCaret.current = 3
+          setValue(change.value.toUpperCase())
+        }}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  }
+  try {
+    await renderBrowser(<ShoutingWithCaret />)
+    const input = await place(2)
+    await userEvent.keyboard('x')
+    await paint()
+    expect(input.value).toBe('ABX CD')
+    expect(input.selectionStart).toBe(3)
+    expect(warn).not.toHaveBeenCalled()
   } finally {
     warn.mockRestore()
   }

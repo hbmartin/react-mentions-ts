@@ -110,4 +110,42 @@ describe('useMentionValueSnapshot', () => {
     )
     expect(getApi().currentSnapshot).toBe(read)
   })
+  it('reparses when switching between string trigger "/@/" and RegExp trigger /@/, and reuses across RegExp triggers', () => {
+    const definition = { kind: 'person' }
+    const value = '/@/[Ada](1) @[Bo](2)'
+    const { getApi, rerender, onApi } = renderSnapshotHarness({
+      value,
+      children: <Mention trigger="/@/" definition={definition} data={[]} />,
+    })
+    expect(getApi().currentSnapshot.plainText).toBe('Ada @[Bo](2)')
+    rerender(
+      <SnapshotHarness value={value} onApi={onApi}>
+        <Mention trigger={/@/} definition={definition} data={[]} />
+      </SnapshotHarness>
+    )
+    expect(getApi().currentSnapshot.plainText).toBe('/@/[Ada](1) Bo')
+    const regexSnapshot = getApi().currentSnapshot
+    // Two RegExp triggers without a serializer share the default template, so the snapshot is reused.
+    rerender(
+      <SnapshotHarness value={value} onApi={onApi}>
+        <Mention trigger={/#/} definition={definition} data={[]} />
+      </SnapshotHarness>
+    )
+    expect(getApi().currentSnapshot).toBe(regexSnapshot)
+  })
+  it('treats a runtime null serializer the same as omitted when comparing definitions', () => {
+    const value = '@[Ada](1) #[Bo](2)'
+    const withNull = { kind: 'person', serializer: null } as unknown as { kind: string }
+    const { getApi, rerender, onApi } = renderSnapshotHarness({
+      value,
+      children: <Mention trigger="@" definition={withNull} data={[]} />,
+    })
+    expect(getApi().currentSnapshot.plainText).toBe('Ada #[Bo](2)')
+    rerender(
+      <SnapshotHarness value={value} onApi={onApi}>
+        <Mention trigger="#" definition={withNull} data={[]} />
+      </SnapshotHarness>
+    )
+    expect(getApi().currentSnapshot.plainText).toBe('@[Ada](1) Bo')
+  })
 })

@@ -1,4 +1,10 @@
-import { Mention, MentionsText, createMarkupSerializer } from 'react-mentions-ts-core'
+import {
+  Mention,
+  MentionsText,
+  createMarkupSerializer,
+  parseMentionsMarkup,
+  renderMentionsToReact,
+} from 'react-mentions-ts-core'
 import type {
   MentionDefinition,
   MentionsInputChangeEvent,
@@ -47,6 +53,12 @@ describe('a definition without a serializer', () => {
     assertType(<MentionsText value="" definitions={[display]} />)
     // @ts-expect-error So does a MentionDefinition.
     assertType<MentionDefinition>(display)
+    assertType(parseMentionsMarkup('', { definitions: [person] }))
+    // @ts-expect-error parseMentionsMarkup needs the serializer.
+    assertType(parseMentionsMarkup('', { definitions: [display] }))
+    assertType(renderMentionsToReact('', { definitions: [person] }))
+    // @ts-expect-error renderMentionsToReact needs the serializer.
+    assertType(renderMentionsToReact('', { definitions: [display] }))
   })
 })
 
