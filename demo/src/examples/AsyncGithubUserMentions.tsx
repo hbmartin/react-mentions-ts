@@ -2,14 +2,10 @@ import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
+  MentionDefinition,
   MentionSearchContext,
   MentionsInputChangeEvent,
 } from 'react-mentions-ts'
@@ -29,7 +25,7 @@ async function fetchUsers(
   { signal }: MentionSearchContext
 ): Promise<MentionDataItem[]> {
   if (!query) {
-    return Promise.resolve([])
+    return []
   }
 
   const response = await fetch(`https://api.github.com/search/users?q=${query}`, { signal })
@@ -70,7 +66,7 @@ export default function AsyncGithubUserMentions() {
         className="mentions"
         classNames={githubSuggestions}
         placeholder="Mention any GitHub user using @username"
-        a11ySuggestionsListLabel={'Suggested GitHub users for mention'}
+        a11ySuggestionsListLabel="Suggested GitHub users for mention"
       >
         <Mention
           definition={personDefinition}
@@ -86,11 +82,9 @@ export default function AsyncGithubUserMentions() {
               )}
             >
               <span className="truncate font-medium">{highlightedDisplay}</span>
-              {typeof suggestion === 'object' && suggestion ? (
-                <code className="rounded bg-slate-900/60 px-2 py-0.5 text-xs text-sky-300">
-                  @{suggestion.id}
-                </code>
-              ) : null}
+              <code className="rounded bg-slate-900/60 px-2 py-0.5 text-xs text-sky-300">
+                @{suggestion.id}
+              </code>
             </div>
           )}
           className={mentionPillClass}

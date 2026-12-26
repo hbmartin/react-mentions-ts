@@ -12,8 +12,8 @@ interface ExampleCardProps {
 function ExampleCard({ title, description, actions, children, className }: ExampleCardProps) {
   const id = title
     .toLowerCase()
-    .replace(/\s+/g, '-')
-    .replace(/[^\w-]/g, '')
+    .replaceAll(/\s+/g, '-')
+    .replaceAll(/[^\w-]/g, '')
 
   return (
     <section
@@ -32,11 +32,13 @@ function ExampleCard({ title, description, actions, children, className }: Examp
               {title}
             </a>
           </h3>
-          {description ? (
+          {description === undefined ? null : (
             <p className="mt-1 text-sm font-medium text-slate-300/90">{description}</p>
-          ) : null}
+          )}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions === undefined ? null : (
+          <div className="flex shrink-0 items-center gap-2">{actions}</div>
+        )}
       </header>
       <div className="mt-5 space-y-5 text-slate-100">{children}</div>
     </section>

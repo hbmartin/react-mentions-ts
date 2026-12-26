@@ -2,13 +2,8 @@ import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
-import type { MentionDataItem } from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
+import type { MentionDataItem, MentionDefinition } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import {
   mentionPillClass,
@@ -20,7 +15,7 @@ import emojisData from './emojis.json'
 const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 const emojiSerializer = createMarkupSerializer(':[__display__](__id__)')
 
-type EmojiEntry = {
+interface EmojiEntry {
   emoji: string
   name: string
 }
@@ -41,7 +36,7 @@ const personDefinition: MentionDefinition = {
 const emojiDefinition: MentionDefinition = {
   kind: ':',
   serializer: emojiSerializer,
-  displayTransform: (id) => String(id),
+  displayTransform: String,
 }
 
 export default function Emojis({ data }: { data: MentionDataItem[] }) {
@@ -69,7 +64,7 @@ export default function Emojis({ data }: { data: MentionDataItem[] }) {
         onMentionsChange={({ value }) => setValue(value)}
         className="mentions"
         classNames={emojiClassNames}
-        placeholder={"Press ':' for emojis, mention people using '@'"}
+        placeholder="Press ':' for emojis, mention people using '@'"
       >
         <Mention
           definition={personDefinition}

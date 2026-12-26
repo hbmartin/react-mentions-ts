@@ -35,6 +35,8 @@ if (shouldEnableWhyDidYouRender) {
   ]
 
   const trackedComponents = [...coreComponentsToTrack, ...demoWrapperComponentsToTrack]
+  // The names are the constants above.
+  // eslint-disable-next-line security/detect-non-literal-regexp
   const includePatterns = trackedComponents.map((name) => new RegExp(`^${name}$`))
 
   whyDidYouRender(React, {

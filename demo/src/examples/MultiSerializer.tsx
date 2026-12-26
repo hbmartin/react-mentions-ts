@@ -1,14 +1,10 @@
 import { useState } from 'react'
 
 import { twMerge } from 'tailwind-merge'
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
+  MentionDefinition,
   MentionSerializer,
   MentionSerializerMatch,
   MentionsInputChangeEvent,
@@ -31,9 +27,7 @@ const tagSerializer: MentionSerializer = {
   },
   findAll: (value) => {
     const matches: MentionSerializerMatch[] = []
-    const regex = new RegExp(TAG_PATTERN.source, 'g')
-    let match: RegExpExecArray | null
-    while ((match = regex.exec(value)) !== null) {
+    for (const match of value.matchAll(TAG_PATTERN)) {
       const [markup, tag] = match
       if (typeof tag !== 'string') {
         continue

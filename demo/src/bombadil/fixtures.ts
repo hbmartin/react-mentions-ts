@@ -33,7 +33,7 @@ export interface Fixture {
   readonly suggestionsDisplay?: 'overlay' | 'inline'
   readonly classNames?: MentionsInputClassNames
   /** Consumer CSS for the class names above. */
-  readonly css?: string
+  readonly extraCss?: string
   /**
    * The known bugs (packages/core/tests/property/knownBugs.ts) this fixture shows, each with
    * the properties of bombadil/mentions.spec.ts it violates.
@@ -164,14 +164,14 @@ export const FIXTURES: ReadonlyArray<Fixture> = [
     id: 'styled-input',
     mentions: [people],
     classNames: { input: 'bombadil-input' },
-    css: STYLED_INPUT_CSS,
+    extraCss: STYLED_INPUT_CSS,
     expected: {},
   },
   {
     id: 'control-border',
     mentions: [people],
     classNames: { control: 'bombadil-control' },
-    css: '.bombadil-control { border: 9px solid #888; }',
+    extraCss: '.bombadil-control { border: 9px solid #888; }',
     expected: {},
   },
   {

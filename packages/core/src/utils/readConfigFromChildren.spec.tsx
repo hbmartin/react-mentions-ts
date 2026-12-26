@@ -1,6 +1,6 @@
 import Mention from '../Mention'
 import createMarkupSerializer from './createMarkupSerializer'
-import getMentionsAndPlainText from './getMentionsAndPlainText'
+import { parse } from '../engine/document'
 import readConfigFromChildren, { collectMentionElements } from './readConfigFromChildren'
 
 describe('readConfigFromChildren', () => {
@@ -28,7 +28,7 @@ describe('readConfigFromChildren', () => {
       config.map((child) => child.serializer.insert({ id: '7', display: 'Ada' }).markup)
     ).toEqual(['#[Ada](7)', '@[Ada](7)'])
     expect(config[0]?.displayTransform).toBe(shout)
-    expect(getMentionsAndPlainText('#[Ada](7) @[Bo](8)', config)).toMatchObject({
+    expect(parse('#[Ada](7) @[Bo](8)', config)).toMatchObject({
       plainText: 'ADA Bo',
       occurrences: [
         { id: '7', kind: 'tag' },
@@ -87,7 +87,7 @@ describe('readConfigFromChildren', () => {
       readConfigFromChildren(children),
       readConfigFromChildren(children.toReversed()),
     ]) {
-      const doc = getMentionsAndPlainText('@[Alice](alice|ops)|0 @[Ops](team|1)', config)
+      const doc = parse('@[Alice](alice|ops)|0 @[Ops](team|1)', config)
       expect(doc.occurrences.map((item) => [item.id, item.kind])).toEqual([
         ['alice|ops', 'person'],
         ['team', 'team'],

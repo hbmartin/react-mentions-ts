@@ -1,11 +1,11 @@
 import { useState } from 'react'
 
 import { twMerge } from 'tailwind-merge'
-import { makeTriggerRegex, Mention, MentionsInput } from 'react-mentions-ts'
+import { createMarkupSerializer, makeTriggerRegex, Mention, MentionsInput } from 'react-mentions-ts'
 import type { MentionDataItem, MentionsInputChangeEvent } from 'react-mentions-ts'
 import ExampleCard from './ExampleCard'
 import { mentionPillClass, singleLineMentionsClassNames } from './mentionsClassNames'
-import { createMarkupSerializer } from 'react-mentions-ts'
+
 const personSerializer = createMarkupSerializer('@[__display__](__id__)')
 
 export default function SingleLineIgnoringAccents({ data }: { data: MentionDataItem[] }) {
@@ -25,7 +25,7 @@ export default function SingleLineIgnoringAccents({ data }: { data: MentionDataI
         className="mentions"
         classNames={singleLineMentionsClassNames}
         placeholder="Mention people using '@'"
-        a11ySuggestionsListLabel={'Suggested mentions'}
+        a11ySuggestionsListLabel="Suggested mentions"
       >
         <Mention
           definition={{ kind: 'mention', serializer: personSerializer }}

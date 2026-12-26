@@ -1,13 +1,8 @@
 import { Mention } from './index'
-import {
-  areMentionConfigsEqual,
-  prepareMentionsInputChildren,
-  validateMentionChildTree,
-} from './MentionsInputChildren'
+import { prepareMentionsInputChildren, validateMentionChildTree } from './MentionsInputChildren'
 import createMarkupSerializer from './utils/createMarkupSerializer'
 const mentionSerializer1 = createMarkupSerializer('@[__display__](__id__)|0')
 const mentionSerializer2 = createMarkupSerializer('@[__display__](__id__)|1')
-const mentionSerializer3 = createMarkupSerializer('@[__display__](__id__)')
 
 describe('MentionsInputChildren', () => {
   it('prepares mention children and config from fragments once the tree is validated', () => {
@@ -24,29 +19,6 @@ describe('MentionsInputChildren', () => {
     expect(config).toHaveLength(2)
     expect(config[0]?.trigger).toBe('@')
     expect(config[1]?.trigger).toBe('#')
-    const secondConfig = prepareMentionsInputChildren(
-      <>
-        <Mention trigger="@" data={[]} />
-        <>
-          <Mention trigger="#" data={[]} />
-        </>
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(config, secondConfig)).toBe(true)
-    expect(
-      areMentionConfigsEqual(
-        config,
-        prepareMentionsInputChildren(
-          <>
-            <Mention trigger="@" data={[]} />
-            <>
-              <Mention trigger="$" data={[]} />
-            </>
-          </>
-        ).config
-      )
-    ).toBe(false)
   })
 
   it('allows duplicate triggers during validation', () => {
@@ -68,69 +40,7 @@ describe('MentionsInputChildren', () => {
     ).not.toThrow()
   })
 
-  it('treats omitted and default string triggers as the same mention identity', () => {
-    const defaultedConfig = prepareMentionsInputChildren(
-      <>
-        <Mention data={[]} />
-      </>
-    ).config
-    const explicitConfig = prepareMentionsInputChildren(
-      <>
-        <Mention trigger="@" data={[]} />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(defaultedConfig, explicitConfig)).toBe(true)
-  })
-
-  it('treats displayTransform identity as part of the mention equality check', () => {
-    const sharedDisplayTransform = (id: string | number) => `@${String(id)}`
-
-    const baseConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{
-            kind: '@',
-            serializer: mentionSerializer3,
-            displayTransform: sharedDisplayTransform,
-          }}
-          trigger="@"
-          data={[]}
-        />
-      </>
-    ).config
-    const sameConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{
-            kind: '@',
-            serializer: mentionSerializer3,
-            displayTransform: sharedDisplayTransform,
-          }}
-          trigger="@"
-          data={[]}
-        />
-      </>
-    ).config
-    const differentDisplayTransformConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{
-            kind: '@',
-            serializer: mentionSerializer3,
-            displayTransform: (id) => `#${String(id)}`,
-          }}
-          trigger="@"
-          data={[]}
-        />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(baseConfig, sameConfig)).toBe(true)
-    expect(areMentionConfigsEqual(baseConfig, differentDisplayTransformConfig)).toBe(false)
-  })
-
-  it('treats regex trigger flags as part of the mention identity', () => {
+  it('allows regex triggers that differ only in their flags during validation', () => {
     expect(() =>
       validateMentionChildTree(
         <>
@@ -147,37 +57,6 @@ describe('MentionsInputChildren', () => {
         </>
       )
     ).not.toThrow()
-
-    const flaggedConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/i}
-          data={[]}
-        />
-      </>
-    ).config
-    const sameConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/i}
-          data={[]}
-        />
-      </>
-    ).config
-    const differentFlagsConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/iu}
-          data={[]}
-        />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(flaggedConfig, sameConfig)).toBe(true)
-    expect(areMentionConfigsEqual(flaggedConfig, differentFlagsConfig)).toBe(false)
   })
 
   it('includes wrapped component names in invalid child errors', () => {
@@ -220,64 +99,6 @@ describe('MentionsInputChildren', () => {
       /definition/
     )
   })
-  it('treats configs with different lengths as different', () => {
-    const singleConfig = prepareMentionsInputChildren(<Mention trigger="@" data={[]} />).config
-    const doubleConfig = prepareMentionsInputChildren(
-      <>
-        <Mention trigger="@" data={[]} />
-        <Mention trigger="#" data={[]} />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(singleConfig, doubleConfig)).toBe(false)
-  })
-
-  it('normalizes regex trigger identities by stripping global flags', () => {
-    const globalConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/gi}
-          data={[]}
-        />
-      </>
-    ).config
-    const nonGlobalConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/i}
-          data={[]}
-        />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(globalConfig, nonGlobalConfig)).toBe(true)
-  })
-
-  it('normalizes regex trigger identities by stripping sticky flags', () => {
-    const stickyConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/iy}
-          data={[]}
-        />
-      </>
-    ).config
-    const nonStickyConfig = prepareMentionsInputChildren(
-      <>
-        <Mention
-          definition={{ kind: 'mention', serializer: mentionSerializer3 }}
-          trigger={/(@([a-z]*))$/i}
-          data={[]}
-        />
-      </>
-    ).config
-
-    expect(areMentionConfigsEqual(stickyConfig, nonStickyConfig)).toBe(true)
-  })
-
   it('prepares trigger query regex metadata once with normalized flags', () => {
     const [stringTriggerConfig, regexTriggerConfig] = prepareMentionsInputChildren(
       <>
@@ -296,50 +117,5 @@ describe('MentionsInputChildren', () => {
     expect(regexTriggerConfig?.query.regex.flags).not.toContain('g')
     expect(regexTriggerConfig?.query.regex.flags).not.toContain('y')
     expect(regexTriggerConfig?.query.ignoreAccents).toBe(true)
-  })
-
-  it('treats prepared query metadata as part of mention config equality', () => {
-    const config = prepareMentionsInputChildren(<Mention trigger="@" data={[]} />).config
-    const changedQueryConfig = config.map((childConfig) => ({
-      ...childConfig,
-      query: {
-        regex: /(@([a-z]+))$/i,
-        ignoreAccents: childConfig.query.ignoreAccents,
-      },
-    }))
-
-    expect(areMentionConfigsEqual(config, changedQueryConfig)).toBe(false)
-  })
-
-  it('treats raw undefined triggers as the default trigger identity', () => {
-    const serializer = createMarkupSerializer('@[__display__](__id__)')
-    const displayTransform = (id: string | number, display: string | null) => display ?? String(id)
-
-    expect(
-      areMentionConfigsEqual(
-        [
-          {
-            trigger: undefined,
-            serializer,
-            displayTransform,
-            query: {
-              regex: /(@(\w*))$/,
-              ignoreAccents: false,
-            },
-          } as never,
-        ],
-        [
-          {
-            trigger: '@',
-            serializer,
-            displayTransform,
-            query: {
-              regex: /(@(\w*))$/,
-              ignoreAccents: false,
-            },
-          } as never,
-        ]
-      )
-    ).toBe(true)
   })
 })

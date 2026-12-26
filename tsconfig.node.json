@@ -13,5 +13,6 @@
     "vitest.browser.config.ts",
     "demo/vite.config.ts",
     "scripts/**/*.ts"
-  ]
+  ],
+  "exclude": ["scripts/**/*.spec.ts"]
 }

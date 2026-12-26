@@ -1,8 +1,7 @@
 import { test } from '@fast-check/vitest'
 import { describe, expect } from 'vitest'
+import { parse } from '../../src/engine/document'
 import type { Occurrence } from '../../src/engine/document'
-import getMentionsAndPlainText from '../../src/utils/getMentionsAndPlainText'
-import getPlainText from '../../src/utils/getPlainText'
 import iterateMentionsMarkup, { kindOf } from '../../src/utils/iterateMentionsMarkup'
 import { domainConfig, domainValueModel } from './arbitraries/domain'
 import { anyString } from './arbitraries/text'
@@ -14,9 +13,9 @@ import type { ValueModel } from './arbitraries/value'
 // reports its id, its display as shown, its kind, and its range in the markup
 // (`stored`) and in the plain text (`plain`).
 //
-// v7: `getMentionsAndPlainText` is the engine's `parse` and returns a Document
-// (`plainText`, `idValue`, `spans`, `occurrences`). getMentions, getEndOfLastMention and
-// findStartOfMentionInPlainText are gone; their properties read `occurrences` and `spans`.
+// v7: the engine's `parse` returns a Document (`plainText`, `idValue`, `spans`,
+// `occurrences`). getMentions, getEndOfLastMention and findStartOfMentionInPlainText are
+// gone; their properties read `occurrences` and `spans`.
 // A mention whose markup is exactly what it shows is edited as text, any other atomically.
 
 const expectedOccurrences = (model: ValueModel): Occurrence[] => {
@@ -44,15 +43,15 @@ const expectedOccurrences = (model: ValueModel): Occurrence[] => {
   return occurrences
 }
 
-const parse = (model: ValueModel) => getMentionsAndPlainText(model.value, model.configCase.config)
+const parseModel = (model: ValueModel) => parse(model.value, model.configCase.config)
 
 describe('plain text and mention properties', () => {
-  test.prop([domainValueModel()])('getPlainText shows each mention as its display', (model) => {
-    expect(getPlainText(model.value, model.configCase.config)).toBe(model.plain)
+  test.prop([domainValueModel()])('the plain text shows each mention as its display', (model) => {
+    expect(parseModel(model).plainText).toBe(model.plain)
   })
 
   test.prop([domainValueModel()])('parse reports every mention in order', (model) => {
-    expect(parse(model).occurrences).toEqual(expectedOccurrences(model))
+    expect(parseModel(model).occurrences).toEqual(expectedOccurrences(model))
   })
 
   test.prop([domainValueModel()])(
@@ -61,7 +60,7 @@ describe('plain text and mention properties', () => {
       const idValue = model.segments
         .map((segment) => (segment.kind === 'text' ? segment.text : segment.id))
         .join('')
-      const doc = parse(model)
+      const doc = parseModel(model)
 
       expect({ value: doc.value, plainText: doc.plainText, idValue: doc.idValue }).toEqual({
         value: model.value,
@@ -74,7 +73,7 @@ describe('plain text and mention properties', () => {
   test.prop([domainValueModel()])(
     'each mention reads as its display in the plain text',
     (model) => {
-      const doc = parse(model)
+      const doc = parseModel(model)
 
       for (const { plain, display } of doc.occurrences) {
         expect(doc.plainText.slice(plain.start, plain.end)).toBe(display)
@@ -85,7 +84,7 @@ describe('plain text and mention properties', () => {
   test.prop([domainValueModel()])(
     'spans tile the value and the plain text in order, and text spans are verbatim',
     (model) => {
-      const doc = parse(model)
+      const doc = parseModel(model)
       let stored = 0
       let plain = 0
       for (const span of doc.spans) {
@@ -128,9 +127,8 @@ describe('plain text and mention properties', () => {
   test.prop([domainConfig, anyString(40)])(
     'any string parses without throwing, and a value without mentions is its own plain text',
     (configCase, value) => {
-      const { occurrences, plainText } = getMentionsAndPlainText(value, configCase.config)
+      const { occurrences, plainText } = parse(value, configCase.config)
 
-      expect(getPlainText(value, configCase.config)).toBe(plainText)
       if (occurrences.length === 0) {
         expect(plainText).toBe(value)
       }
@@ -138,7 +136,7 @@ describe('plain text and mention properties', () => {
   )
 
   test.prop([domainConfig])('an empty value has no mentions and no plain text', (configCase) => {
-    expect(getMentionsAndPlainText('', configCase.config)).toEqual({
+    expect(parse('', configCase.config)).toEqual({
       value: '',
       plainText: '',
       idValue: '',

@@ -68,8 +68,8 @@ export default function MentionSelectionExample({ data }: { data: MentionDataIte
             onMentionSelectionChange={setSelection}
             className="mentions"
             classNames={selectionAwareClassNames}
-            placeholder={"Mention teammates using '@'"}
-            a11ySuggestionsListLabel={'Suggested mentions'}
+            placeholder="Mention teammates using '@'"
+            a11ySuggestionsListLabel="Suggested mentions"
           >
             <Mention trigger="@" data={data} className={mentionChipClass} />
           </MentionsInput>

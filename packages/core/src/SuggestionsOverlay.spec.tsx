@@ -2,9 +2,10 @@ import React from 'react'
 import { render, fireEvent } from '@testing-library/react'
 import RowsOverlay from './SuggestionsOverlay'
 import { collectMentionElements } from './utils/readConfigFromChildren'
-import flattenSuggestions from './utils/flattenSuggestions'
 import { Mention } from './index'
-import type { SuggestionsMap } from './types'
+import type { QueryInfo, SuggestionDataItem } from './types'
+
+type SuggestionsMap = Record<number, { queryInfo: QueryInfo; results: SuggestionDataItem[] }>
 
 function SuggestionsOverlay({
   children,
@@ -15,7 +16,9 @@ function SuggestionsOverlay({
   suggestions?: SuggestionsMap
 }) {
   const mentionChildren = collectMentionElements(children)
-  const rows = flattenSuggestions(mentionChildren, suggestions)
+  const rows = Object.values(suggestions ?? {}).flatMap(({ results, queryInfo }) =>
+    results.map((result) => ({ result, queryInfo }))
+  )
   return <RowsOverlay {...props} mentionChildren={mentionChildren} rows={rows} />
 }
 

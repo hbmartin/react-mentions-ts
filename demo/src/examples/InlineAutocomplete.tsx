@@ -33,7 +33,7 @@ export default function InlineAutocomplete({ data }: { data: MentionDataItem[] }
         className="mentions"
         classNames={inlineItalicClasses}
         suggestionsDisplay="inline"
-        placeholder={'Inline hint'}
+        placeholder="Inline hint"
       >
         <Mention data={data} className={mentionPillClass} />
       </MentionsInput>

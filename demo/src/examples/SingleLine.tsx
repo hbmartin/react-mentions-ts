@@ -24,7 +24,7 @@ export default function SingleLine({ data }: { data: MentionDataItem[] }) {
         onMentionsChange={onMentionsChange}
         className="mentions"
         placeholder="Mention people using '@'"
-        a11ySuggestionsListLabel={'Suggested mentions'}
+        a11ySuggestionsListLabel="Suggested mentions"
       >
         <Mention data={data} />
       </MentionsInput>

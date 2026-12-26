@@ -2,9 +2,9 @@ import { parse, project } from '../engine/document'
 import { copy, selection } from '../engine/edits'
 import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
 import type { MentionChildConfig } from '../types'
+import { clipboardHtmlOf } from '../../tests/clipboardPayload'
 import createMarkupSerializer from './createMarkupSerializer'
 import {
-  buildMentionsClipboardHtml,
   clipboardHtml,
   extractMentionsMarkupFromHtml,
   getTrustedClipboardMarkup,
@@ -19,10 +19,10 @@ const config: MentionChildConfig[] = [
   },
 ]
 
-describe('buildMentionsClipboardHtml', () => {
+describe('clipboardHtml', () => {
   it('renders mentions as strong elements and carries the raw markup on the wrapper', () => {
     const markup = "Hi @[First](first), let's go"
-    const html = buildMentionsClipboardHtml(markup, config)
+    const html = clipboardHtmlOf(markup, config)
 
     expect(html).toBe(
       `<span ${MENTIONS_MARKUP_HTML_ATTRIBUTE}="Hi @[First](first), let&#39;s go">` +
@@ -31,7 +31,7 @@ describe('buildMentionsClipboardHtml', () => {
   })
 
   it('escapes HTML in text, ids, and displays', () => {
-    const html = buildMentionsClipboardHtml('<b>&</b> @[<script>](x"y)', config)
+    const html = clipboardHtmlOf('<b>&</b> @[<script>](x"y)', config)
 
     expect(html).not.toContain('<b>')
     expect(html).not.toContain('<script>')
@@ -41,14 +41,12 @@ describe('buildMentionsClipboardHtml', () => {
   })
 
   it('converts newlines to <br> in the visible content but preserves them in the attribute', () => {
-    const html = buildMentionsClipboardHtml('line one\nline two', config)
+    const html = clipboardHtmlOf('line one\nline two', config)
 
     expect(html).toContain('line one<br>line two')
     expect(html).toContain(`${MENTIONS_MARKUP_HTML_ATTRIBUTE}="line one&#10;line two"`)
   })
-})
 
-describe('clipboardHtml', () => {
   it('shows the selected part, and carries markup that holds more than it', () => {
     const value = '\n@[First](first)\n'
     const html = clipboardHtml(parse(value, config), {
@@ -65,7 +63,7 @@ describe('clipboardHtml', () => {
 describe('extractMentionsMarkupFromHtml', () => {
   it('round-trips markup through the HTML payload', () => {
     const markup = 'Hi @[First](first),\nsee "quotes" & <tags>'
-    const html = buildMentionsClipboardHtml(markup, config)
+    const html = clipboardHtmlOf(markup, config)
 
     expect(extractMentionsMarkupFromHtml(html)).toEqual({ markup, offset: 0 })
   })

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
+import { parseConfigFileTextToJson } from 'typescript'
 
 const projectRoot = resolve(import.meta.dirname, '..')
 const [schemaArgument, configArgument] = process.argv.slice(2)
@@ -36,7 +37,12 @@ console.log(
 )
 
 function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'))
+  // The configuration holds comments.
+  const { config, error } = parseConfigFileTextToJson(path, readFileSync(path, 'utf8'))
+  if (error) {
+    throw new Error(`Could not parse ${relative(projectRoot, path)}`)
+  }
+  return config
 }
 
 function readJsonIfExists(path) {

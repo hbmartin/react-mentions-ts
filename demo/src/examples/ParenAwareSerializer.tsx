@@ -18,7 +18,7 @@ const escapePart = (value: string) => value.replace(STRUCTURAL_CHARS, (char) => 
 const unescapePart = (value: string) => value.replace(ESCAPE_SEQUENCE, '$1')
 
 // Matches @[display](id) where display and id may contain escaped \ [ ] ( ).
-const PAREN_AWARE_PATTERN = /@\[((?:\\[\\[\]()]|[^\\\]])+)\]\(((?:\\[\\[\]()]|[^\\)])+)\)/
+const PAREN_AWARE_PATTERN = /@\[((?:\\[\\[\]()]|[^\\\]])+)\]\(((?:\\[\\[\]()]|[^\\)])+)\)/g
 
 const parenAwareSerializer: MentionSerializer = {
   insert: ({ id, display }) => {
@@ -27,9 +27,7 @@ const parenAwareSerializer: MentionSerializer = {
   },
   findAll: (value) => {
     const matches: MentionSerializerMatch[] = []
-    const regex = new RegExp(PAREN_AWARE_PATTERN.source, 'g')
-    let match: RegExpExecArray | null
-    while ((match = regex.exec(value)) !== null) {
+    for (const match of value.matchAll(PAREN_AWARE_PATTERN)) {
       const [markup, rawDisplay, rawId] = match
       if (typeof rawDisplay !== 'string' || typeof rawId !== 'string') {
         continue

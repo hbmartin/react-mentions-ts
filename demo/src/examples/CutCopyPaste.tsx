@@ -29,7 +29,7 @@ const multiMentionClasses = extendClassNames(multilineMentionsClassNames, {
 
 function CutCopyPaste({
   data,
-  disabledSource,
+  disabledSource = false,
 }: {
   data: MentionDataItem[]
   disabledSource?: boolean
@@ -95,8 +95,8 @@ const MultiMention = ({
     onMentionsChange={onMentionsChange}
     className="mentions"
     classNames={multiMentionClasses}
-    placeholder={"Mention people using '@'"}
-    a11ySuggestionsListLabel={'Suggested mentions'}
+    placeholder="Mention people using '@'"
+    a11ySuggestionsListLabel="Suggested mentions"
     disabled={disabled}
   >
     <Mention
@@ -111,9 +111,7 @@ const MultiMention = ({
           )}
         >
           <span className="truncate font-medium">{highlightedDisplay}</span>
-          {typeof suggestion === 'object' && suggestion ? (
-            <span className="text-xs font-semibold text-slate-400">@{suggestion.id}</span>
-          ) : null}
+          <span className="text-xs font-semibold text-slate-400">@{suggestion.id}</span>
         </div>
       )}
       className={mentionPillClass}

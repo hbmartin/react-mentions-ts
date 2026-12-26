@@ -25,26 +25,10 @@ const escapeHtmlAttribute = (text: string): string =>
   escapeHtml(text).replaceAll('\r', '&#13;').replaceAll('\n', '&#10;')
 
 /**
- * Serializes a markup fragment to an HTML clipboard payload: mentions become
- * `<strong data-mention-id>` elements for rich-text targets, and the raw markup is
- * carried on a wrapper attribute so another MentionsInput can restore it losslessly
- * even when the custom `text/react-mentions` clipboard type is stripped.
- */
-export const buildMentionsClipboardHtml = <
-  Extra extends Record<string, unknown> = Record<string, unknown>,
->(
-  markupValue: string,
-  config: ReadonlyArray<MentionChildConfig<Extra>>
-): string => {
-  const whole = { start: 0, end: markupValue.length }
-  return clipboardHtml(parse(markupValue, config), {
-    shown: whole,
-    offset: 0,
-    markup: markupValue,
-  })
-}
-
-/**
+ * The HTML clipboard payload: mentions become `<strong data-mention-id>` elements for rich-text
+ * targets, and a wrapper attribute carries the raw markup, so another MentionsInput can restore
+ * it losslessly even when the custom `text/react-mentions` clipboard type is stripped.
+ *
  * Rich-text targets get `shown`, the part of `doc` that was selected. The markup can hold more
  * than that, and show more than the copied text, which starts `offset` into what it shows.
  */

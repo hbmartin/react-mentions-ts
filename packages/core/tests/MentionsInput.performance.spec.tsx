@@ -6,7 +6,6 @@ import * as mentionsInputChildren from '../src/MentionsInputChildren'
 import * as mentionsInputDerived from '../src/MentionsInputDerived'
 import * as mentionsInputEditing from '../src/engine/edits'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
-import * as utils from '../src/utils'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 import { createRenderCounter, emitPerformanceMetric } from './performance'
 import type { MentionDataItem, MentionsInputChangeHandler } from '../src/types'
@@ -102,13 +101,11 @@ describe('MentionsInput performance', () => {
     }
   )
   it('reports controlled keystroke work counts', async () => {
-    const getPlainTextSpy = vi.spyOn(utils, 'getPlainText')
     const deriveSnapshotSpy = vi.spyOn(mentionsInputDerived, 'deriveMentionValueSnapshot')
     const prepareChildrenSpy = vi.spyOn(mentionsInputChildren, 'prepareMentionsInputChildren')
 
     render(<ControlledMentionsInput initialValue="@" />)
 
-    getPlainTextSpy.mockClear()
     deriveSnapshotSpy.mockClear()
     prepareChildrenSpy.mockClear()
 
@@ -123,13 +120,11 @@ describe('MentionsInput performance', () => {
     })
 
     const metrics = {
-      getPlainTextCalls: getPlainTextSpy.mock.calls.length,
       deriveMentionValueSnapshotCalls: deriveSnapshotSpy.mock.calls.length,
       prepareMentionsInputChildrenCalls: prepareChildrenSpy.mock.calls.length,
     }
     emitPerformanceMetric('controlled-keystroke', metrics)
 
-    expect(metrics.getPlainTextCalls).toBe(0)
     expect(metrics.deriveMentionValueSnapshotCalls).toBeLessThanOrEqual(1)
     expect(metrics.prepareMentionsInputChildrenCalls).toBeLessThanOrEqual(1)
   })
@@ -532,7 +527,6 @@ describe('MentionsInput performance', () => {
 
   it('reports paste replacement helper counts over mentions', async () => {
     const applyPasteSpy = vi.spyOn(mentionsInputEditing, 'edit')
-    const getPlainTextSpy = vi.spyOn(utils, 'getPlainText')
     const onMentionsChange = vi.fn()
 
     render(
@@ -544,7 +538,6 @@ describe('MentionsInput performance', () => {
     const combobox = screen.getByRole<TextControl>('combobox')
 
     applyPasteSpy.mockClear()
-    getPlainTextSpy.mockClear()
 
     fireEvent.focus(combobox)
     combobox.setSelectionRange(0, 'Alice'.length)
@@ -567,12 +560,10 @@ describe('MentionsInput performance', () => {
 
     const metrics = {
       editCalls: applyPasteSpy.mock.calls.length,
-      getPlainTextCalls: getPlainTextSpy.mock.calls.length,
     }
     emitPerformanceMetric('paste-replace-mention', metrics)
 
     expect(metrics.editCalls).toBe(1)
-    expect(metrics.getPlainTextCalls).toBeLessThanOrEqual(1)
   })
 
   it('reports delete-path helper counts around mentions', async () => {

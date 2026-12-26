@@ -2,15 +2,11 @@ import { useState } from 'react'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-import {
-  createMarkupSerializer,
-  Mention,
-  MentionsInput,
-  type MentionDefinition,
-} from 'react-mentions-ts'
+import { createMarkupSerializer, Mention, MentionsInput } from 'react-mentions-ts'
 import type {
   MentionDataItem,
   MentionDataPage,
+  MentionDefinition,
   MentionSearchContext,
   MentionsInputChangeEvent,
 } from 'react-mentions-ts'
@@ -33,14 +29,17 @@ const TOTAL_USERS = 120
 const PAGE_SIZE = 10
 const SIMULATED_LATENCY_MS = 300
 
-const ALL_USERS: MentionDataItem<UserExtra>[] = Array.from({ length: TOTAL_USERS }, (_, i) => {
-  const department = DEPARTMENTS[i % DEPARTMENTS.length] ?? 'Engineering'
-  return {
-    id: `user-${String(i + 1).padStart(3, '0')}`,
-    display: `User ${String(i + 1).padStart(3, '0')}`,
-    department,
+const ALL_USERS: MentionDataItem<UserExtra>[] = Array.from(
+  { length: TOTAL_USERS },
+  (_user, index) => {
+    const department = DEPARTMENTS[index % DEPARTMENTS.length] ?? 'Engineering'
+    return {
+      id: `user-${String(index + 1).padStart(3, '0')}`,
+      display: `User ${String(index + 1).padStart(3, '0')}`,
+      department,
+    }
   }
-})
+)
 
 async function fetchUserPage(
   query: string,

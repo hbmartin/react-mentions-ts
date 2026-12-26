@@ -1,7 +1,7 @@
-import createMarkupSerializer from './createMarkupSerializer'
-import getMentionsAndPlainText from './getMentionsAndPlainText'
+import createMarkupSerializer from '../utils/createMarkupSerializer'
+import { parse } from './document'
 
-describe('#getMentionsAndPlainText', () => {
+describe('parse', () => {
   const userMarkup = '@[__display__](user:__id__)'
   const emailMarkup = '@[__display__](email:__id__)'
   const defaultDisplayTransform = (id: string | number, display?: string | null) =>
@@ -28,7 +28,7 @@ describe('#getMentionsAndPlainText', () => {
   const displayTransform = (id: string | number) => `<--${id}-->`
 
   it('returns mentions and plain text in a single pass', () => {
-    const { occurrences: mentions, plainText, idValue } = getMentionsAndPlainText(value, config)
+    const { occurrences: mentions, plainText, idValue } = parse(value, config)
     expect(mentions).toMatchObject([
       {
         id: 'johndoe',
@@ -54,7 +54,7 @@ describe('#getMentionsAndPlainText', () => {
       occurrences: mentions,
       plainText,
       idValue,
-    } = getMentionsAndPlainText(
+    } = parse(
       value,
       config.map((c) => ({ ...c, displayTransform }))
     )
