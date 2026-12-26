@@ -75,16 +75,40 @@ describe('what a pick reports', () => {
     assertType(typed)
   })
 
-  it('promises no field that the data may leave out', () => {
-    // The data of an interface that extends Record<string, unknown> may leave `team` out,
+  it('keeps the named fields of an interface that extends Record<string, unknown>', () => {
+    assertType(<Mention<Member> data={[{ id: 1, team: 'core' }]} />)
+    // @ts-expect-error The data of such an interface must have its fields too.
     assertType(<Mention<Member> data={[{ id: 1 }]} />)
+    assertType(
+      <Mention<Member>
+        data={[]}
+        renderSuggestion={(suggestion) => {
+          expectTypeOf(suggestion.team).toEqualTypeOf<string>()
+          return null
+        }}
+      />
+    )
     const extending: MentionsInputChangeHandler<Member> = (change) => {
       const choice = choiceOf(change)
-      // so a pick does not say that it is a string.
-      expectTypeOf(choice?.team).toEqualTypeOf<unknown>()
+      expectTypeOf(choice?.team).toEqualTypeOf<string | undefined>()
       expectTypeOf(choice?.display).toEqualTypeOf<string | undefined>()
     }
     assertType(extending)
+  })
+
+  it('leaves an optional field optional', () => {
+    interface Guest extends Record<string, unknown> {
+      team?: string
+    }
+    assertType(<Mention<Guest> data={[{ id: 1 }, { id: 2, team: 'core' }]} />)
+    // @ts-expect-error The field is a string when it is there.
+    assertType(<Mention<Guest> data={[{ id: 1, team: 5 }]} />)
+    const optional: MentionsInputChangeHandler<Guest> = (change) => {
+      if (change.cause.type === 'pick') {
+        expectTypeOf(change.cause.choice.team).toEqualTypeOf<string | undefined>()
+      }
+    }
+    assertType(optional)
   })
 
   it('knows only the id and display of an item with no type', () => {
