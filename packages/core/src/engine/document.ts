@@ -23,7 +23,7 @@ export interface Occurrence extends Extent {
 }
 export type Span = Occurrence | (Extent & { readonly type: 'text' })
 
-export interface Document<_Extra extends Record<string, unknown> = Record<string, unknown>> {
+export interface Document {
   readonly value: string
   readonly plainText: string
   readonly idValue: string
@@ -34,7 +34,7 @@ export interface Document<_Extra extends Record<string, unknown> = Record<string
 export function parse<Extra extends Record<string, unknown>>(
   value: string,
   config: readonly MentionChildConfig<Extra>[]
-): Document<Extra> {
+): Document {
   const spans: Span[] = []
   const occurrences: Occurrence[] = []
   let plainText = ''

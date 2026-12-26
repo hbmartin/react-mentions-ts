@@ -2,22 +2,15 @@ import { useState } from 'react'
 import type { MentionsInputState } from './types'
 import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
-export type MentionsInputStatePatch<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> = Partial<MentionsInputState<Extra>>
+export type MentionsInputStatePatch = Partial<MentionsInputState>
 
-export type MentionsInputStateUpdate<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> =
-  | MentionsInputStatePatch<Extra>
-  | ((prevState: MentionsInputState<Extra>) => MentionsInputStatePatch<Extra>)
+export type MentionsInputStateUpdate =
+  | MentionsInputStatePatch
+  | ((prevState: MentionsInputState) => MentionsInputStatePatch)
 
-export type SetMentionsInputState<Extra extends Record<string, unknown> = Record<string, unknown>> =
-  (update: MentionsInputStateUpdate<Extra>) => void
+export type SetMentionsInputState = (update: MentionsInputStateUpdate) => void
 
-const createInitialMentionsInputState = <
-  Extra extends Record<string, unknown> = Record<string, unknown>,
->(): MentionsInputState<Extra> => ({
+const createInitialMentionsInputState = (): MentionsInputState => ({
   selectionStart: null,
   selectionEnd: null,
   suggestionsPosition: {},
@@ -26,15 +19,13 @@ const createInitialMentionsInputState = <
   generatedId: null,
 })
 
-export const useMentionsInputState = <
-  Extra extends Record<string, unknown> = Record<string, unknown>,
->() => {
-  const [state, setReactState] = useState<MentionsInputState<Extra>>(() =>
-    createInitialMentionsInputState<Extra>()
+export const useMentionsInputState = () => {
+  const [state, setReactState] = useState<MentionsInputState>(() =>
+    createInitialMentionsInputState()
   )
   const stateRef = useCommittedRef(state)
 
-  const setState = useEventCallback((update: MentionsInputStateUpdate<Extra>) => {
+  const setState = useEventCallback((update: MentionsInputStateUpdate) => {
     setReactState((prevState) => {
       const patch = typeof update === 'function' ? update(prevState) : update
       return {

@@ -63,7 +63,7 @@ export interface Splice {
 export type EditResult<Extra extends Record<string, unknown>> =
   | {
       type: 'changed'
-      doc: Document<Extra>
+      doc: Document
       view: Projection
       selection: Selection
       cause: Cause<Extra>

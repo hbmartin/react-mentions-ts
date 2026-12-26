@@ -249,9 +249,10 @@ export type MentionsInputChangeHandler<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > = (change: MentionsInputChangeEvent<Extra>) => void
 
-export type MentionSelectionChangeHandler<
-  _Extra extends Record<string, unknown> = Record<string, unknown>,
-> = (selection: MentionSelection[], context: MentionSelectionChangeEvent) => void
+export type MentionSelectionChangeHandler = (
+  selection: MentionSelection[],
+  context: MentionSelectionChangeEvent
+) => void
 
 export type MentionsInputKeyDownHandler = (
   event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -314,7 +315,7 @@ export interface MentionsInputProps<
   onMentionBlur?: (event: ReactFocusEvent<InputElement>, clickedSuggestion: boolean) => void
   onChange?: (event: ChangeEvent<InputElement>) => void
   onMentionsChange?: MentionsInputChangeHandler<Extra>
-  onMentionSelectionChange?: MentionSelectionChangeHandler<Extra>
+  onMentionSelectionChange?: MentionSelectionChangeHandler
   onKeyDown?: MentionsInputKeyDownHandler
   onSelect?: (event: SyntheticEvent<InputElement>) => void
   readOnly?: boolean
@@ -349,9 +350,7 @@ export interface MentionsInputProps<
     | Array<ReactElement<MentionComponentProps<Extra>>>
 }
 
-export interface MentionsInputState<
-  _Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
+export interface MentionsInputState {
   selectionStart: number | null
   selectionEnd: number | null
   suggestionsPosition: SuggestionsPosition

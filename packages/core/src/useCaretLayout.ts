@@ -45,9 +45,9 @@ interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
   // Owned by the caller, which reads the control's kind before this hook runs.
   inputElementRef: React.RefObject<InputElement | null>
-  state: MentionsInputState<Extra>
-  stateRef: React.RefObject<MentionsInputState<Extra>>
-  setState: SetMentionsInputState<Extra>
+  state: MentionsInputState
+  stateRef: React.RefObject<MentionsInputState>
+  setState: SetMentionsInputState
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
   getHasInlineSuggestion: () => boolean

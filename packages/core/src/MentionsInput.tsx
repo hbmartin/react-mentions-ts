@@ -48,7 +48,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
   ref,
   ...baseProps
 }: MentionsInputComponentProps<Extra>): ReactElement | null => {
-  const { state, stateRef, setState } = useMentionsInputState<Extra>()
+  const { state, stateRef, setState } = useMentionsInputState()
   const isControlled = baseProps.value !== undefined
   const [uncontrolledValue, setUncontrolledValue] = useState(() => baseProps.defaultValue ?? '')
   const handleUncontrolledMentionsChange = useEventCallback(

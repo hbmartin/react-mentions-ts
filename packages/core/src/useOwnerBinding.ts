@@ -19,12 +19,12 @@ const DROPPED_CARET_WARNING =
   'or submit, or set the selection yourself after the update. Shown once per input, in ' +
   'development only. See https://github.com/hbmartin/react-mentions-ts#onmentionschange-payload'
 
-export function useOwnerBinding<Extra extends Record<string, unknown>>(
+export function useOwnerBinding(
   doc: Document,
   singleLine: boolean,
   inputRef: RefObject<InputElement | null>,
-  state: Pick<MentionsInputState<Extra>, 'selectionStart' | 'selectionEnd'>,
-  setState: SetMentionsInputState<Extra>
+  state: Pick<MentionsInputState, 'selectionStart' | 'selectionEnd'>,
+  setState: SetMentionsInputState
 ) {
   const committed = useRef<BoundFrame | null>(null)
   const pending = useRef<Pending | null>(null)
