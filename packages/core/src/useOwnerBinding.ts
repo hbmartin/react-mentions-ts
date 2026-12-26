@@ -8,6 +8,10 @@ import type { SetMentionsInputState } from './MentionsInputState'
 import { isFocused } from './utils/shadowRoot'
 import { useEventCallback } from './utils/useEventCallback'
 
+// Minimal ambient shape so browser-only tsconfigs checking source do not need `@types/node`,
+// while keeping the literal `process.env.NODE_ENV` check that bundlers statically replace.
+declare const process: { readonly env: { readonly NODE_ENV?: string } }
+
 const DROPPED_CARET_WARNING =
   'MentionsInput: after onMentionsChange, `value` was set to something other than ' +
   '`change.value` or the previous value, so the caret was not restored and is where the ' +
@@ -109,8 +113,24 @@ export function useOwnerBinding<Extra extends Record<string, unknown>>(
         (actual.start !== observed.change.selection.start ||
           actual.end !== observed.change.selection.end)
       ) {
-        warned.current = true
-        console.warn(DROPPED_CARET_WARNING)
+        const { view } = frame
+        // Defer past parent layout effects and synchronous calls after flushSync so owners
+        // that restore the selection themselves do not trigger a false warning.
+        queueMicrotask(() => {
+          if (
+            warned.current ||
+            inputRef.current !== input ||
+            committed.current?.view !== view ||
+            !isFocused(input)
+          ) {
+            return
+          }
+          const after = selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
+          if (after.start === actual.start && after.end === actual.end) {
+            warned.current = true
+            console.warn(DROPPED_CARET_WARNING)
+          }
+        })
       }
     } catch {
       // No bundler and no `process`: nothing says this is development.

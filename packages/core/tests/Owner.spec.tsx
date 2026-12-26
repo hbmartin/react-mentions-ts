@@ -1,4 +1,5 @@
-import React, { createRef, useState } from 'react'
+import React, { createRef, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Mention, MentionsInput, createMarkupSerializer } from '../src'
 import type { MentionsInputChangeEvent, MentionsInputHandle, MentionComponentProps } from '../src'
@@ -49,6 +50,7 @@ it.each(['echo', 'reject', 'transform'] as const)(
 )
 
 describe('the development warning for a dropped caret', () => {
+  const flushMicrotasks = () => new Promise<void>((resolve) => queueMicrotask(resolve))
   function type(at: number, transform: (value: string) => string | null) {
     const ref = createRef<MentionsInputHandle>()
     function Controlled() {
@@ -63,10 +65,14 @@ describe('the development warning for a dropped caret', () => {
         </MentionsInput>
       )
     }
-    render(<Controlled />)
+    const rendered = render(<Controlled />)
     const input = caret(at)
     act(() => ref.current?.insertText('x'))
-    return { input, insert: (text: string) => act(() => ref.current?.insertText(text)) }
+    return {
+      input,
+      unmount: rendered.unmount,
+      insert: (text: string) => act(() => ref.current?.insertText(text)),
+    }
   }
   const upperCase = (value: string) => value.toUpperCase()
   let warn: ReturnType<typeof vi.spyOn>
@@ -78,14 +84,16 @@ describe('the development warning for a dropped caret', () => {
     warn.mockRestore()
   })
 
-  it('warns once when the owner transforms an edit and the caret moves', () => {
+  it('warns once when the owner transforms an edit and the caret moves', async () => {
     const { input, insert } = type(1, upperCase)
     expect(input.value).toBe('AXB')
     expect(input.selectionStart).toBe(3)
+    await flushMicrotasks()
     expect(warn).toHaveBeenCalledOnce()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('the caret was not restored'))
     caret(1)
     insert('y')
+    await flushMicrotasks()
     expect(input.value).toBe('AYXB')
     expect(warn).toHaveBeenCalledOnce()
   })
@@ -95,21 +103,99 @@ describe('the development warning for a dropped caret', () => {
     ['keeps the old value', 1, () => null, 'ab'],
     ['transforms it where the caret stays', 2, upperCase, 'ABX'],
     ['empties the field', 1, () => '', ''],
-  ] as const)('stays silent when the owner %s', (_name, at, transform, shown) => {
+  ] as const)('stays silent when the owner %s', async (_name, at, transform, shown) => {
     expect(type(at, transform).input.value).toBe(shown)
+    await flushMicrotasks()
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it('stays silent in production', () => {
+  it('stays silent when the owner restores the selection in a layout effect after the update', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const inputRef = createRef<HTMLTextAreaElement>()
+    function RestoringInLayoutEffect() {
+      const [value, setValue] = useState('ab')
+      const nextCaret = useRef<number | null>(null)
+      useLayoutEffect(() => {
+        if (nextCaret.current !== null && inputRef.current) {
+          inputRef.current.setSelectionRange(nextCaret.current, nextCaret.current)
+          nextCaret.current = null
+        }
+      }, [value])
+      return (
+        <MentionsInput
+          ref={ref}
+          inputRef={inputRef}
+          value={value}
+          onMentionsChange={(change) => {
+            nextCaret.current = 2
+            setValue(change.value.toUpperCase())
+          }}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<RestoringInLayoutEffect />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('x'))
+    await flushMicrotasks()
+    expect(input.value).toBe('AXB')
+    expect(input.selectionStart).toBe(2)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when the owner restores the selection synchronously after flushSync', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const inputRef = createRef<HTMLTextAreaElement>()
+    function RestoringAfterFlushSync() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput
+          ref={ref}
+          inputRef={inputRef}
+          value={value}
+          onMentionsChange={(change) => {
+            flushSync(() => setValue(change.value.toUpperCase()))
+            inputRef.current?.setSelectionRange(2, 2)
+          }}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<RestoringAfterFlushSync />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('x'))
+    await flushMicrotasks()
+    expect(input.value).toBe('AXB')
+    expect(input.selectionStart).toBe(2)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when the input unmounts or blurs before the microtask runs', async () => {
+    const first = type(1, upperCase)
+    first.unmount()
+    await flushMicrotasks()
+    expect(warn).not.toHaveBeenCalled()
+
+    const second = type(1, upperCase)
+    act(() => second.input.blur())
+    await flushMicrotasks()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent in production', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     expect(type(1, upperCase).input.value).toBe('AXB')
+    await flushMicrotasks()
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it('stays silent, and keeps working, where there is no process', () => {
+  it('stays silent, and keeps working, where there is no process', async () => {
     vi.stubGlobal('process', undefined)
     try {
       expect(type(1, upperCase).input.value).toBe('AXB')
+      await flushMicrotasks()
     } finally {
       vi.unstubAllGlobals()
     }
