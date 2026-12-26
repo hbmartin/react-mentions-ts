@@ -313,6 +313,43 @@ describe('a stable definition', () => {
     )
   })
 
+  it('is set before code that calls the component above a later import', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const preview = Editor()
+      import './setup'
+      function Editor() {
+        return <Mention trigger="#" markup="#__id__" />
+      }`)
+    // The constants go below the imports that open the file; the later import stays.
+    expect(output).toContain(
+      `import { Mention } from 'react-mentions-ts'\nimport { createMarkupSerializer } from "react-mentions-ts"\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n`
+    )
+    expect(output).toContain(`const preview = Editor()\n      import './setup'\n`)
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    [`export const runtime = 'edge'`, ''],
+    ['(() => boot())()', ';'],
+  ])('goes above the code that opens a file, as in %s', (statement, end) => {
+    const { output } = run(`#!/usr/bin/env node
+      'use client';
+      // A header.
+      ${statement}
+      import { Mention } from 'react-mentions-ts'
+      const a = <Box><Mention trigger="#" markup="#__id__"/></Box>`)
+    expect(output).toContain(
+      `'use client';\n      // A header.\n      import { createMarkupSerializer } from "react-mentions-ts"\n      const mentionSerializer1 = createMarkupSerializer("#__id__")\n      const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }${end}\n      ${statement}\n      import { Mention } from 'react-mentions-ts'`
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('leaves a file of imports alone', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'`)
+    expect(output).toBeUndefined()
+    expect(report).not.toHaveBeenCalled()
+  })
+
   it('is shared by two inputs that store the same', () => {
     const { output } = run(`import { Mention } from 'react-mentions-ts'
       const a = <Box><Mention trigger="#" markup="#__id__"/></Box>

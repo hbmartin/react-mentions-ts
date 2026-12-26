@@ -29,8 +29,15 @@ module.exports = function migrate(file, api, options = {}) {
   const edits = []
   const constants = new Map()
   const definitions = new Map()
-  // The end of the imports, where the serializers go and most definitions with them.
-  const top = imports.at(-1).end
+  // Where the serializers go, and most definitions with them: below the imports that open
+  // the file, so that they are set before any other code of the module runs. An import
+  // further down is hoisted and stays where it is. In a file that opens with other code,
+  // they go above that code.
+  const statements = root.get().node.program.body
+  const other = statements.findIndex((statement) => statement.type !== 'ImportDeclaration')
+  const opening = other === -1 ? statements.length : other
+  const above = opening === 0
+  const top = above ? statements[0].start : statements[opening - 1].end
   // The definitions to declare, by the place each goes.
   const placed = new Map()
   const factory = local('createMarkupSerializer') || 'createMarkupSerializer'
@@ -122,9 +129,6 @@ module.exports = function migrate(file, api, options = {}) {
       declaration.declarations.length !== 1
     ) {
       return undefined
-    }
-    if (statement.end <= top) {
-      return top
     }
     // The end of its line, unless more code follows there.
     const newline = file.source.indexOf('\n', statement.end)
@@ -301,7 +305,6 @@ module.exports = function migrate(file, api, options = {}) {
     return
   }
   // A statement that starts like these would carry on the declaration above it.
-  const statements = root.get().node.program.body
   const closed = (at, text) => {
     const next = statements.find((statement) => statement.start >= at)
     return text + (next && /[([`+\-/<]/u.test(file.source[next.start]) ? ';' : '')
@@ -323,7 +326,14 @@ module.exports = function migrate(file, api, options = {}) {
         'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
       )
     }
-    edits.push([top, top, '\n' + closed(top, declarations.join('\n')) + '\n'])
+    const indent = '\n' + /[\t ]*$/u.exec(file.source.slice(0, top))[0]
+    edits.push([
+      top,
+      top,
+      above
+        ? closed(top, declarations.join(indent)) + indent
+        : '\n' + closed(top, declarations.join('\n')) + '\n',
+    ])
   }
   return edits
     .sort((a, b) => b[0] - a[0])
