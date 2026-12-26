@@ -354,6 +354,23 @@ describe('a stable definition', () => {
     expect(report).not.toHaveBeenCalled()
   })
 
+  it('reports the siblings of a definition whose fields the file sets later', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      team.kind = '@'
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+    // A kind written for the second child could be the one the first has by then.
+    expect(output).toBeUndefined()
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic definition')
+    )
+  })
+
   it('is shared by two inputs that store the same', () => {
     const { output } = run(`import { Mention } from 'react-mentions-ts'
       const a = <Box><Mention trigger="#" markup="#__id__"/></Box>

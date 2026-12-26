@@ -53,8 +53,9 @@ module.exports = function migrate(file, api, options = {}) {
   // Follow a name to the value of its const in this file, and to the place whose names that
   // value reads: a name inside it can mean something else where the element is. An import,
   // a parameter or a reassigned variable has no value to read here, and comes back as the
-  // name it is.
+  // name it is. The names followed come back too.
   const resolve = (path, node) => {
+    const names = []
     for (let hops = 0; hops < 5; hops++) {
       while (/^(TSAs|TSSatisfies|TSNonNull|Parenthesized)Expression$/u.test(node?.type)) {
         node = node.expression
@@ -69,11 +70,18 @@ module.exports = function migrate(file, api, options = {}) {
       ) {
         break
       }
+      names.push(node.name)
       path = declared
       node = declarator.init
     }
-    return { node, path }
+    return { node, path, names }
   }
+  // Whether the file sets a field of what this name holds, as in `team.kind = '@'`: the
+  // object then is not what its const declares.
+  const mutated = (name) =>
+    root.find(j.AssignmentExpression, {
+      left: { type: 'MemberExpression', object: { type: 'Identifier', name } },
+    }).length > 0
   // Whether the name called at this path is the library's export, under any local name.
   const exported = (path, callee, name) => {
     const specifier = binding(path, callee.name)?.parent
@@ -163,6 +171,7 @@ module.exports = function migrate(file, api, options = {}) {
           : undefined
       const dynamic =
         properties?.some((property) => property.computed || !property.key) ||
+        object.names.some(mutated) ||
         element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute')
       group.push({ existing: true, kind: dynamic ? undefined : literal(field('kind')), template })
       return
