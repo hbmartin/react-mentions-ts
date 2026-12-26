@@ -1,5 +1,5 @@
 // Regression traces from the review of bce95d3.
-import { createRef } from 'react'
+import { createRef, useState } from 'react'
 import { userEvent } from 'vitest/browser'
 import {
   Mention,
@@ -331,4 +331,37 @@ it('review 15 preserves focus across an overlay to inline change and Escape adva
     trace.push(hint())
   }
   expect(trace).toEqual(['my', 'da', 'my'])
+})
+
+it('warns in development when the owner transforms an edit and the caret jumps', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  function Shouting() {
+    const [value, setValue] = useState('ab cd')
+    return (
+      <MentionsInput
+        value={value}
+        onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  }
+  try {
+    await renderBrowser(<Shouting />)
+    const input = await place(2)
+    await userEvent.keyboard('x')
+    await paint()
+    expect(input.value).toBe('ABX CD')
+    // The edit left the caret after the x. The browser puts it at the end of a value the
+    // page sets, and the input no longer moves it back.
+    expect(input.selectionStart).toBe(6)
+    expect(warn).toHaveBeenCalledOnce()
+    await place(6)
+    await userEvent.keyboard('y')
+    await paint()
+    expect(input.value).toBe('ABX CDY')
+    expect(warn).toHaveBeenCalledOnce()
+  } finally {
+    warn.mockRestore()
+  }
 })

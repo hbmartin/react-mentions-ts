@@ -25,6 +25,15 @@ function buildRenderConfig({
   ) {
     throw new TypeError('Expected distinct nonempty mention kinds')
   }
+  // The types require a serializer here, which a JavaScript caller can still leave out.
+  const bare = definitions.find(
+    (item: { serializer?: MentionDefinition['serializer'] }) => item.serializer === undefined
+  )
+  if (bare) {
+    throw new TypeError(
+      `Saved text has no trigger to take a default from, so the ${JSON.stringify(bare.kind)} definition needs a serializer`
+    )
+  }
   return definitions.map((definition) => ({
     definition,
     data: [],

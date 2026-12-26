@@ -88,4 +88,26 @@ describe('useMentionValueSnapshot', () => {
     expect(getApi().preparedChildren.config[0]?.trigger).toBe('#')
     expect(getApi().currentSnapshot).toMatchObject({ plainText: proposal.value, occurrences: [] })
   })
+  it('reads the value again when the trigger of a definition without a serializer changes', () => {
+    const definition = { kind: 'person' }
+    const value = '@[Ada](1) #[Bo](2)'
+    const { getApi, rerender, onApi } = renderSnapshotHarness({
+      value,
+      children: <Mention trigger="@" definition={definition} data={[]} />,
+    })
+    expect(getApi().currentSnapshot.plainText).toBe('Ada #[Bo](2)')
+    rerender(
+      <SnapshotHarness value={value} onApi={onApi}>
+        <Mention trigger="#" definition={definition} data={[]} />
+      </SnapshotHarness>
+    )
+    expect(getApi().currentSnapshot.plainText).toBe('@[Ada](1) Bo')
+    const read = getApi().currentSnapshot
+    rerender(
+      <SnapshotHarness value={value} onApi={onApi}>
+        <Mention trigger="#" definition={definition} data={[]} />
+      </SnapshotHarness>
+    )
+    expect(getApi().currentSnapshot).toBe(read)
+  })
 })

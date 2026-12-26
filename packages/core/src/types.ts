@@ -38,11 +38,17 @@ export interface MentionSerializer {
   findAll: (value: string) => MentionSerializerMatch[]
 }
 
+// An item's fields beside the three the library reads. Not Omit, which keeps no named field
+// of an interface that extends Record<string, unknown>.
+type MentionItemFields<Extra> = {
+  [Key in keyof Extra as Key extends 'id' | 'display' | 'highlights' ? never : Key]: Extra[Key]
+}
+
 export type MentionDataItem<Extra extends Record<string, unknown> = Record<string, unknown>> = {
   id: MentionIdentifier
   display?: string
   highlights?: { start: number; end: number }[]
-} & Omit<Extra, 'id' | 'display' | 'highlights'>
+} & MentionItemFields<Extra>
 
 export type SuggestionDataItem<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionDataItem<Extra>
@@ -144,11 +150,7 @@ export type DisplayTransform = (id: MentionIdentifier, display?: string | null) 
 
 export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
 
-export interface MentionComponentProps<
-  Extra extends Record<string, unknown> = Record<string, unknown>,
-> {
-  definition?: MentionDefinition
-  trigger?: MentionTrigger
+interface MentionSourceProps<Extra extends Record<string, unknown>> {
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
   renderEmpty?: MentionRenderEmpty | null
   renderError?: MentionRenderError | null
@@ -158,6 +160,36 @@ export interface MentionComponentProps<
   debounceMs?: number
   maxSuggestions?: number
   selectionState?: MentionSelectionState
+}
+
+/**
+ * The definition a `Mention` takes: a `MentionDefinition` that may leave its `serializer`
+ * out. The mention is then stored as its trigger alone would store it: the trigger, then
+ * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s of one input
+ * that would be stored alike that way throw. Saved text has no trigger to go by, so
+ * `MentionsText` and the parsing helpers need the serializer.
+ */
+type MentionChildDefinition = Omit<MentionDefinition, 'serializer'> & {
+  readonly serializer?: MentionSerializer
+}
+
+/**
+ * A string trigger has a definition of its own: its kind is the trigger, and it stores
+ * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition`.
+ */
+type MentionTriggerProps =
+  | { trigger?: string; definition?: MentionChildDefinition }
+  | { trigger?: MentionTrigger; definition: MentionChildDefinition }
+
+export type MentionComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
+  MentionSourceProps<Extra> & MentionTriggerProps
+
+/** A `Mention`'s props as the input reads them: any trigger, with or without a definition. */
+interface MentionRuleProps<
+  Extra extends Record<string, unknown>,
+> extends MentionSourceProps<Extra> {
+  definition?: MentionChildDefinition
+  trigger?: MentionTrigger
 }
 
 export interface MentionQueryConfig {
@@ -186,14 +218,24 @@ export interface MentionSelectionChangeEvent {
   readonly idValue: string
   readonly mentions: readonly MentionOccurrence[]
 }
+/**
+ * What a pick chose: a copy of the suggestion's own fields, with the display it was listed
+ * under and without `highlights`, the ranges of the list's search match. What the suggestion
+ * only inherits, such as a getter of its class, is not copied.
+ */
+export type MentionChoice<Extra extends Record<string, unknown>> = {
+  readonly id: MentionIdentifier
+  readonly display: string
+} & Readonly<MentionItemFields<Extra>>
+
 export interface MentionsInputChangeEvent<
-  _Extra extends Record<string, unknown> = Record<string, unknown>,
+  Extra extends Record<string, unknown> = Record<string, unknown>,
 > extends MentionSelectionChangeEvent {
   readonly cause:
     | { readonly type: 'input' | 'paste' | 'cut' | 'insert-text' }
     | {
         readonly type: 'pick'
-        readonly choice: { readonly id: MentionIdentifier; readonly display: string }
+        readonly choice: MentionChoice<Extra>
         readonly mention: MentionOccurrence
       }
   readonly removedAtomic: readonly MentionOccurrence[]
@@ -377,7 +419,7 @@ export type MentionsInputClassNames = Partial<{
 }>
 
 export type MentionChildConfig<Extra extends Record<string, unknown> = Record<string, unknown>> =
-  MentionComponentProps<Extra> & {
+  MentionRuleProps<Extra> & {
     displayTransform: DisplayTransform
     serializer: MentionSerializer
     /** Retained as optional for source-level compatibility; prepared configs always include query metadata. */

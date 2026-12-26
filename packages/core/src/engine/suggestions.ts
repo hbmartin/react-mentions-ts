@@ -9,6 +9,7 @@ import {
   type Stored,
 } from './document'
 import type {
+  MentionChoice,
   MentionIdentifier,
   DisplayTransform,
   MentionPageCursor,
@@ -372,6 +373,20 @@ export function transition<Extra extends Fields>(
   }
   const sessions = new Map([...state.sessions, [kind, { query, items, phase: nextPhase }] as const])
   return { next: present(state.context, sessions, state), effects }
+}
+
+/** What a pick reports: the suggestion with its display filled in, less the list's own field. */
+export const choiceOf = <Extra extends Record<string, unknown>>(
+  suggestion: SuggestionDataItem<Extra>
+): MentionChoice<Extra> => {
+  const data = getSuggestionData(suggestion)
+  // A JavaScript provider can still return bare strings, which have no other fields. For
+  // the rest, a generic hides that what is left is Extra less the names the list keeps.
+  if (typeof suggestion === 'string') {
+    return data as MentionChoice<Extra>
+  }
+  const { highlights: _highlights, ...fields }: Record<string, unknown> = suggestion
+  return { ...fields, ...data } as MentionChoice<Extra>
 }
 
 export const getSuggestionData = <Extra extends Record<string, unknown>>(
