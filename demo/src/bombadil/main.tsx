@@ -2,7 +2,6 @@ import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { Mention, MentionsInput, createMarkupSerializer, makeTriggerRegex } from 'react-mentions-ts'
-import type { MentionDefinition } from 'react-mentions-ts'
 import { TAILWIND_LAYOUT_CSS } from '../../../packages/core/tests/browser/tailwindLayoutCss'
 import { DATA, FIXTURES } from './fixtures'
 import type { Fixture } from './fixtures'
@@ -24,24 +23,21 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
   const [change, setChange] = useState<ProbeState['change']>(null)
   // Built in render, not at module load: makeTriggerRegex threw for some
   // triggers in 6.0.0 (PBT-004), and a throw should surface the way it would in an app.
-  const triggers = useMemo(
-    () =>
-      fixture.mentions.map(({ trigger, regexOptions }) =>
-        regexOptions === undefined ? trigger : makeTriggerRegex(trigger, regexOptions)
-      ),
-    [fixture]
-  )
   // v7 (README "Mention Props"): a regex trigger or a custom format takes a definition,
   // with stable references. A plain string trigger keeps the derived default
   // `${trigger}[__display__](__id__)`.
-  const definitions = useMemo(
+  const sources = useMemo(
     () =>
-      fixture.mentions.map(({ trigger, regexOptions, markup }): MentionDefinition | undefined =>
+      fixture.mentions.map(({ trigger, regexOptions, markup }) =>
         regexOptions === undefined && markup === undefined
-          ? undefined
+          ? { trigger }
           : {
-              kind: trigger,
-              serializer: createMarkupSerializer(markup ?? `${trigger}[__display__](__id__)`),
+              trigger:
+                regexOptions === undefined ? trigger : makeTriggerRegex(trigger, regexOptions),
+              definition: {
+                kind: trigger,
+                serializer: createMarkupSerializer(markup ?? `${trigger}[__display__](__id__)`),
+              },
             }
       ),
     [fixture]
@@ -80,9 +76,8 @@ function FixturePage({ fixture }: Readonly<{ fixture: Fixture }>) {
         {fixture.mentions.map((setup, index) => (
           <Mention
             key={setup.trigger}
-            trigger={triggers[index]}
+            {...sources[index]}
             data={DATA[setup.data]}
-            definition={definitions[index]}
             appendSpaceOnAdd={setup.appendSpaceOnAdd}
           />
         ))}
