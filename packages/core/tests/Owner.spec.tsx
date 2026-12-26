@@ -1,7 +1,7 @@
 import React, { createRef, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Mention, MentionsInput, createMarkupSerializer } from '../src'
+import { Mention, MentionsInput, createMarkupSerializer, createPlainTextSerializer } from '../src'
 import type { MentionsInputChangeEvent, MentionsInputHandle, MentionComponentProps } from '../src'
 
 const people = [{ id: 7, display: 'Ada' }]
@@ -83,6 +83,8 @@ describe('a caret in a value the owner made of an edit', () => {
     ['a length limit', 'abcd', 1, 'x', (value) => value.slice(0, 4), 'axbc', 2],
     ['text put before it', 'ab', 1, 'x', (value) => `# ${value}`, '# axb', 4],
     ['text put after it', 'ab', 1, 'x', (value) => `${value}!`, 'axb!', 2],
+    ['text put after it at the end', 'ab', 2, 'x', (value) => `${value}!`, 'abx!', 3],
+    ['a suffix added to an empty field', '', 0, '5', (value) => `${value}%`, '5%', 1],
     ['a mention before it', '@[Ada](7)ab', 4, 'x', upperCase, 'ADAAXB', 5],
   ] satisfies [string, string, number, string, (value: string) => string, string, number][])(
     'stays by the text beside it: %s',
@@ -95,6 +97,17 @@ describe('a caret in a value the owner made of an edit', () => {
       expect([input.selectionStart, input.selectionEnd]).toEqual([expected, expected])
     }
   )
+
+  it('skips setSelectionRange when the browser already left the caret in place', () => {
+    const ref = createRef<MentionsInputHandle>()
+    render(<Changing ref={ref} initial="ab" transform={upperCase} />)
+    const input = caret(2)
+    const restore = vi.spyOn(input, 'setSelectionRange')
+    act(() => ref.current?.insertText('x'))
+    expect(input.value).toBe('ABX')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([3, 3])
+    expect(restore).not.toHaveBeenCalled()
+  })
 
   it('counts the text a single-line input shows', () => {
     const ref = createRef<MentionsInputHandle>()
@@ -113,6 +126,46 @@ describe('a caret in a value the owner made of an edit', () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
   })
 
+  it('keeps a range before text appended at the end', () => {
+    render(<Changing initial="ab" transform={(value) => `${value}!`} />)
+    const input = caret(2)
+    fireEvent.input(input, { target: { value: 'abx', selectionStart: 1, selectionEnd: 3 } })
+    expect(input.value).toBe('abx!')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
+  })
+
+  it('drops a select-all range when the owner keeps neither side', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<Changing initial="abc" transform={() => 'XYZ'} />)
+      const input = caret(3)
+      const restore = vi.spyOn(input, 'setSelectionRange')
+      fireEvent.input(input, { target: { value: 'abcd', selectionStart: 0, selectionEnd: 4 } })
+      expect(input.value).toBe('XYZ')
+      expect(restore).not.toHaveBeenCalled()
+      await new Promise<void>((resolve) => queueMicrotask(resolve))
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('drops a range when carried start passes carried end', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<Changing initial="abxa" transform={() => 'a'} />)
+      const input = caret(3)
+      const restore = vi.spyOn(input, 'setSelectionRange')
+      fireEvent.input(input, { target: { value: 'aba', selectionStart: 1, selectionEnd: 2 } })
+      expect(input.value).toBe('a')
+      expect(restore).not.toHaveBeenCalled()
+      await new Promise<void>((resolve) => queueMicrotask(resolve))
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('keeps the suggestions open, and closes them on a pick', async () => {
     const ref = createRef<MentionsInputHandle>()
     render(<Changing ref={ref} initial="@ zz" transform={upperCase} />)
@@ -128,19 +181,141 @@ describe('a caret in a value the owner made of an edit', () => {
     expect(screen.queryByRole('option')).toBeNull()
   })
 
-  it('is left to the IME while it composes', () => {
-    render(<Changing initial="ab" transform={upperCase} />)
+  it('opens suggestions when the owner transforms synchronously with flushSync', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    function Flushing() {
+      const [value, setValue] = useState('@ zz')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => {
+            flushSync(() => setValue(change.value.toUpperCase()))
+          }}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Flushing />)
     const input = caret(1)
-    const restore = vi.spyOn(input, 'setSelectionRange')
-    fireEvent.compositionStart(input)
-    fireEvent.input(input, {
-      target: { value: 'axb', selectionStart: 2, selectionEnd: 2 },
-      isComposing: true,
-      inputType: 'insertCompositionText',
-      data: 'x',
+    act(() => ref.current?.insertText('a'))
+    expect(input.value).toBe('@A ZZ')
+    expect(input.selectionStart).toBe(2)
+    expect(await screen.findByRole('option')).toHaveTextContent('Ada')
+  })
+
+  it('keeps existing suggestions and the mounted list while refreshing a transformed query', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const pending: Array<{ query: string; resolve: (items: typeof people) => void }> = []
+    const data = vi.fn(
+      (query: string) =>
+        new Promise<typeof people>((resolve) => {
+          pending.push({ query, resolve })
+        })
+    )
+    function AsyncChanging() {
+      const [value, setValue] = useState('@ zz')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+        >
+          <Mention data={data} debounceMs={10} />
+        </MentionsInput>
+      )
+    }
+    render(<AsyncChanging />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('a'))
+    await waitFor(() => expect(pending.some((entry) => entry.query === 'A')).toBe(true))
+    await act(async () => {
+      pending.at(-1)?.resolve([
+        { id: 7, display: 'Ada' },
+        { id: 8, display: 'Alan' },
+      ])
     })
-    expect(input.value).toBe('AXB')
-    expect(restore).not.toHaveBeenCalled()
+    const listBefore = screen.getByRole('listbox')
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    act(() => ref.current?.insertText('d'))
+    expect(input.value).toBe('@AD ZZ')
+    expect(input.selectionStart).toBe(3)
+    // Existing rows and the listbox DOM node stay intact while the refreshed query loads.
+    expect(screen.getByRole('listbox')).toBe(listBefore)
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    await waitFor(() => expect(pending.some((entry) => entry.query === 'AD')).toBe(true))
+    await act(async () => {
+      pending.at(-1)?.resolve([{ id: 7, display: 'Ada' }])
+    })
+    expect(screen.getByRole('listbox')).toBe(listBefore)
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+  })
+
+  it('opens suggestions when a transform reveals a query', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    render(<Changing ref={ref} initial="@" transform={(value) => value.trimEnd()} />)
+    const input = caret(1)
+    act(() => ref.current?.insertText('a '))
+    expect(input.value).toBe('@a')
+    expect(input.selectionStart).toBe(2)
+    expect(await screen.findByRole('option')).toHaveTextContent('Ada')
+  })
+
+  it('keeps a plain-text mention closed on native select echoes after a transformed pick', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const serializer = createPlainTextSerializer('@')
+    function PlainTextChanging() {
+      const [value, setValue] = useState(' @ zz')
+      return (
+        <MentionsInput
+          ref={ref}
+          value={value}
+          onMentionsChange={(change) => setValue(change.value.trimStart().toUpperCase())}
+        >
+          <Mention
+            definition={{ kind: 'person', serializer }}
+            data={[{ id: 'ada', display: 'Ada' }]}
+          />
+        </MentionsInput>
+      )
+    }
+    render(<PlainTextChanging />)
+    const input = caret(2)
+    act(() => ref.current?.insertText('a'))
+    expect(input.value).toBe('@A ZZ')
+    expect(input.selectionStart).toBe(2)
+    await screen.findByRole('option')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('@ADA ZZ')
+    expect(input.selectionStart).toBe(4)
+    fireEvent.select(input)
+    fireEvent(document, new Event('selectionchange'))
+    expect(screen.queryByRole('option')).toBeNull()
+  })
+
+  it('is left to the IME while it composes without emitting a dropped-caret warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<Changing initial="ab" transform={upperCase} />)
+      const input = caret(1)
+      const restore = vi.spyOn(input, 'setSelectionRange')
+      fireEvent.compositionStart(input)
+      fireEvent.input(input, {
+        target: { value: 'axb', selectionStart: 2, selectionEnd: 2 },
+        isComposing: true,
+        inputType: 'insertCompositionText',
+        data: 'x',
+      })
+      expect(input.value).toBe('AXB')
+      expect(restore).not.toHaveBeenCalled()
+      await new Promise<void>((resolve) => queueMicrotask(resolve))
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('is left alone in a field that lost focus', () => {
@@ -231,6 +406,76 @@ describe('the development warning for a dropped caret', () => {
     await flushMicrotasks()
     expect(input.value).toBe('((-y-a---x---b-))')
     expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it('warns when the caret is at the start and the owner keeps nothing that followed it', async () => {
+    function Deleting() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput value={value} onMentionsChange={(change) => setValue(masked(change.value))}>
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Deleting />)
+    const input = caret(1)
+    fireEvent.input(input, { target: { value: 'b', selectionStart: 0, selectionEnd: 0 } })
+    expect(input.value).toBe('(b)')
+    expect(input.selectionStart).toBe(3)
+    await flushMicrotasks()
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it('stays silent when singleLine toggles on the same commit as a transform', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    function Toggling() {
+      const [state, setState] = useState({ value: 'ab', singleLine: false })
+      return (
+        <MentionsInput
+          ref={ref}
+          singleLine={state.singleLine}
+          value={state.value}
+          onMentionsChange={(change) =>
+            setState({ value: change.value.toUpperCase(), singleLine: true })
+          }
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<Toggling />)
+    caret(1)
+    act(() => ref.current?.insertText('x'))
+    await flushMicrotasks()
+    expect(screen.getByRole<HTMLInputElement>('combobox').value).toBe('AXB')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('stays silent when the selection moved before a transformed commit', async () => {
+    const ref = createRef<MentionsInputHandle>()
+    const inputRef = createRef<HTMLTextAreaElement>()
+    function MovingBeforeTransform() {
+      const [value, setValue] = useState('ab')
+      return (
+        <MentionsInput
+          ref={ref}
+          inputRef={inputRef}
+          value={value}
+          onMentionsChange={(change) => {
+            inputRef.current?.setSelectionRange(0, 0)
+            document.dispatchEvent(new Event('selectionchange'))
+            setValue(change.value.toUpperCase())
+          }}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      )
+    }
+    render(<MovingBeforeTransform />)
+    caret(1)
+    act(() => ref.current?.insertText('x'))
+    await flushMicrotasks()
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it.each([

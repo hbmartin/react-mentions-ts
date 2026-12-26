@@ -107,6 +107,15 @@ function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
     left.definition?.serializer === right.definition?.serializer
   )
 }
+export function sameConfig<Extra extends Fields>(
+  left: readonly Rule<Extra>[],
+  right: readonly Rule<Extra>[]
+): boolean {
+  return (
+    left === right ||
+    (left.length === right.length && left.every((rule, index) => sameRule(rule, right[index])))
+  )
+}
 export function matches<Extra extends Fields>(
   current: Context<Extra>,
   previous: Context<Extra>
@@ -116,9 +125,7 @@ export function matches<Extra extends Fields>(
     current.view.singleLine === previous.view.singleLine &&
     current.caret === previous.caret &&
     current.inline === previous.inline &&
-    (current.config === previous.config ||
-      (current.config.length === previous.config.length &&
-        current.config.every((rule, index) => sameRule(rule, previous.config[index]))))
+    sameConfig(current.config, previous.config)
   )
 }
 

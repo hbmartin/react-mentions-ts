@@ -373,6 +373,72 @@ it('keeps the caret by the text beside it when the owner transforms an edit', as
   }
 })
 
+it('keeps the caret before a suffix appended at the end across keystrokes', async () => {
+  await answering('', (value) => {
+    const digits = value.replaceAll('%', '')
+    return digits ? `${digits}%` : ''
+  })
+  const input = await place(0)
+  await userEvent.keyboard('5')
+  await paint()
+  expect(input.value).toBe('5%')
+  expect(input.selectionStart).toBe(1)
+  await userEvent.keyboard('0')
+  await paint()
+  expect(input.value).toBe('50%')
+  expect(input.selectionStart).toBe(2)
+})
+
+it('keeps a plain-text mention closed and preserves mounted rows on transformed queries', async () => {
+  const serializer = createPlainTextSerializer('@')
+  const pending: Array<{
+    query: string
+    resolve: (items: { id: string; display: string }[]) => void
+  }> = []
+  const data = (query: string) =>
+    new Promise<{ id: string; display: string }[]>((resolve) => {
+      pending.push({ query, resolve })
+    })
+  function PlainTextShouting() {
+    const [value, setValue] = useState('@ zz')
+    return (
+      <MentionsInput
+        value={value}
+        onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+      >
+        <Mention definition={{ kind: 'person', serializer }} debounceMs={10} data={data} />
+      </MentionsInput>
+    )
+  }
+  await renderBrowser(<PlainTextShouting />)
+  const input = await place(1)
+  await userEvent.keyboard('a')
+  await vi.waitFor(() => expect(pending.some((entry) => entry.query === 'A')).toBe(true))
+  pending.at(-1)?.resolve([
+    { id: 'ada', display: 'Ada' },
+    { id: 'abe', display: 'Abe' },
+  ])
+  await vi.waitFor(() => expect(document.querySelectorAll('[role=option]')).toHaveLength(2))
+  const listBefore = document.querySelector('[role=listbox]')
+
+  await userEvent.keyboard('d')
+  await paint()
+  expect(input.value).toBe('@AD ZZ')
+  expect(input.selectionStart).toBe(3)
+  expect(document.querySelector('[role=listbox]')).toBe(listBefore)
+  expect(document.querySelectorAll('[role=option]')).toHaveLength(2)
+
+  await vi.waitFor(() => expect(pending.some((entry) => entry.query === 'AD')).toBe(true))
+  pending.at(-1)?.resolve([{ id: 'ada', display: 'Ada' }])
+  await vi.waitFor(() => expect(document.querySelectorAll('[role=option]')).toHaveLength(1))
+
+  await userEvent.keyboard('{Enter}')
+  await paint()
+  expect(input.value).toBe('@ADA ZZ')
+  expect(input.selectionStart).toBe(4)
+  expect(document.querySelector('[role=option]')).toBeNull()
+})
+
 it('warns in development when the owner keeps neither side of the caret and it jumps', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const paired = (value: string) =>

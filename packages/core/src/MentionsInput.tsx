@@ -123,6 +123,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     propose: owner.propose,
     advanceSelection: owner.advanceSelection,
     nextCommand: owner.nextCommand,
+    committed: owner.committed,
+    answered: owner.answered,
     projection,
     props,
     stateRef,

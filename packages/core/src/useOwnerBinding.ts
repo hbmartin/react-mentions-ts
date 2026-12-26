@@ -30,12 +30,17 @@ export function useOwnerBinding(
   const pending = useRef<Pending | null>(null)
   const warned = useRef(false)
   const observed = pending.current
-  const replaced = committed.current?.view
   const range =
     state.selectionStart === null || state.selectionEnd === null
       ? null
       : selection(state.selectionStart, state.selectionEnd)
-  const { type, frame, restore } = reconcile(committed.current, observed, doc, singleLine, range)
+  const { type, frame, restore, dropped, answered } = reconcile(
+    committed.current,
+    observed,
+    doc,
+    singleLine,
+    range
+  )
   // Commands in a single React batch advance the proposed frame. The owner
   // still gets one proposal per edit and may reject the entire chain.
   const nextCommand = useEventCallback((input: InputElement) => {
@@ -74,7 +79,15 @@ export function useOwnerBinding(
       return
     }
     const focused = isFocused(input)
-    if (restore && observed?.target === input && focused && input.value === frame.view.text) {
+    if (
+      restore &&
+      observed?.target === input &&
+      focused &&
+      input.value === frame.view.text &&
+      (type === 'echo' ||
+        input.selectionStart !== restore.start ||
+        input.selectionEnd !== restore.end)
+    ) {
       input.setSelectionRange(restore.start, restore.end)
       if (type === 'echo') {
         return
@@ -99,14 +112,10 @@ export function useOwnerBinding(
       if (
         process.env.NODE_ENV !== 'production' &&
         !warned.current &&
-        type === 'replace' &&
-        !restore &&
+        dropped &&
         actual &&
         observed?.target === input &&
-        observed.base === replaced &&
         doc.value !== '' &&
-        doc.value !== observed.change.doc.value &&
-        doc.value !== observed.base.doc.value &&
         (actual.start !== observed.change.selection.start ||
           actual.end !== observed.change.selection.end)
       ) {
@@ -141,5 +150,15 @@ export function useOwnerBinding(
       setState({ selectionStart: actual?.start ?? null, selectionEnd: actual?.end ?? null })
     }
   })
-  return { frame, committed, propose, advanceSelection, nextCommand, rejected: type === 'reject' }
+  return {
+    frame,
+    committed,
+    propose,
+    advanceSelection,
+    nextCommand,
+    rejected: type === 'reject',
+    carriedRefresh:
+      restore !== null && answered?.queries === 'refresh' && restore.start === restore.end,
+    answered: answered ?? null,
+  }
 }

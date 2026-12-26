@@ -5,6 +5,7 @@ import {
   contextAt,
   matches,
   pending as pendingRequest,
+  sameConfig,
   transition,
   type Request,
   type Action,
@@ -28,7 +29,12 @@ import { useEventCallback } from './utils/useEventCallback'
 type Fields = Record<string, unknown>
 interface Args<Extra extends Fields> {
   composing: React.RefObject<boolean>
-  owner: { frame: BoundFrame; committed: React.RefObject<BoundFrame | null>; rejected: boolean }
+  owner: {
+    frame: BoundFrame
+    committed: React.RefObject<BoundFrame | null>
+    rejected: boolean
+    carriedRefresh: boolean
+  }
   props: MentionsInputProps<Extra>
   setState: SetMentionsInputState
   mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
@@ -74,10 +80,10 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const { config, props, owner } = args
   const projection = owner.frame.view
   const inline = props.suggestionsDisplay === 'inline'
+  const canQuery = () =>
+    props.readOnly !== true && props.disabled !== true && !args.composing.current
   const eligible = (view: Projection, caret: number) =>
-    props.readOnly === true || props.disabled === true || args.composing.current
-      ? null
-      : contextAt(view, config, caret, inline)
+    canQuery() ? contextAt(view, config, caret, inline) : null
   const observeFrame = (frame: BoundFrame | null) => {
     const range = frame?.selection
     return frame && range && range.start === range.end ? eligible(frame.view, range.start) : null
@@ -85,9 +91,17 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const context = observeFrame(owner.frame)
   const valid =
     !owner.rejected && context && sessions && matches(context, sessions.context) ? sessions : null
-  const status = renderStatus(args, valid)
-  const visible = valid?.visible ?? []
-  const focusIndex = valid?.focusIndex ?? 0
+  // Keep the overlay mounted during the layout pass of a carried edit so the list
+  // does not unmount and lose scroll state before the committed query refreshes it.
+  // `valid` stays null so stale rows remain non-actionable during this render.
+  const shown =
+    valid ??
+    (owner.carriedRefresh && sessions && canQuery() && sameConfig(config, sessions.context.config)
+      ? sessions
+      : null)
+  const status = renderStatus(args, shown)
+  const visible = shown?.visible ?? []
+  const focusIndex = shown?.focusIndex ?? 0
   const focused = visible.at(focusIndex)
   const inlineSuggestionDetails = focused?.hint ?? null
 
@@ -155,11 +169,15 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     }
   })
   useLayoutEffect(() => {
-    if (sessions && !valid && live.current === sessions) {
+    if (live.current === sessions && (owner.carriedRefresh || (sessions && !valid))) {
       const actual = observeFrame(owner.committed.current)
       dispatch(
         actual && !owner.rejected
-          ? { type: 'observe', context: actual, reason: 'external' }
+          ? {
+              type: 'observe',
+              context: actual,
+              reason: owner.carriedRefresh ? 'edit' : 'external',
+            }
           : { type: 'close' }
       )
     }
@@ -230,8 +248,8 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     visible,
     focusIndex,
     inlineSuggestionDetails,
-    inline: context?.inline ?? inline,
-    layoutKey: valid?.sessions ?? null,
+    inline: (context ?? shown?.context)?.inline ?? inline,
+    layoutKey: shown?.sessions ?? null,
     active: valid !== null,
     acceptRow,
     updateMentionsQueries,
