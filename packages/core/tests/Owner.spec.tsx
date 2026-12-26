@@ -112,6 +112,27 @@ describe('a caret in a value the owner made of an edit', () => {
     ['a thousands separator', '1,234', ',234', (value: string) => value.replace(/^,/, ''), '234'],
     ['a trimmed start', 'a bc', ' bc', (value: string) => value.trimStart(), 'bc'],
     ['text put after it', 'abc', 'bc', (value: string) => `${value}!`, 'bc!'],
+    [
+      'digits in groups of four',
+      '1234 5678 9',
+      '234 5678 9',
+      (value: string) => value.replaceAll(' ', '').replaceAll(/(\d{4})(?=\d)/g, '$1 '),
+      '2345 6789',
+    ],
+    [
+      'collapsed spaces further on',
+      'hello  world',
+      'ello  world',
+      (value: string) => value.replaceAll(/ +/g, ' '),
+      'ello world',
+    ],
+    [
+      'a corrected first word',
+      'ateh cat',
+      'teh cat',
+      (value: string) => value.replace('teh', 'the'),
+      'the cat',
+    ],
   ] as const)(
     'stays at the start after its first character is deleted: %s',
     async (_name, initial, left, transform, shown) => {
@@ -190,6 +211,19 @@ describe('a caret in a value the owner made of an edit', () => {
     })
     expect(input.value).toBe('WRITE!!')
     expect([input.selectionStart, input.selectionEnd]).toEqual([5, 6])
+  })
+
+  it.each([
+    ['the text it selects', 5],
+    ['all of the text', 10],
+  ])('keeps a range from the start over %s when text further on changes', (_name, end) => {
+    render(<Changing initial="a" transform={(value) => value.replace('wrld', 'world')} />)
+    const input = caret(1)
+    fireEvent.input(input, {
+      target: { value: 'hello wrld', selectionStart: 0, selectionEnd: end },
+    })
+    expect(input.value).toBe('hello world')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, end === 5 ? 5 : 11])
   })
 
   it('goes after the text an owner puts in a cleared field', () => {
