@@ -35,6 +35,19 @@ it('preserves v6 markers and JSX type arguments, respecting local import names',
   expect(run(output ?? '').output).toBeUndefined()
 })
 
+it('recognizes quoted import names for Mention, createMarkupSerializer, and makeTriggerRegex', () => {
+  const { output, report } = run(`
+    import { "Mention" as Mention, "createMarkupSerializer" as makeSerializer, "makeTriggerRegex" as makeTrigger } from 'react-mentions-ts'
+    const existing = { kind: '#', serializer: makeSerializer('#__id__') }
+    const trigger = makeTrigger('#')
+    const input = <Box><Mention definition={existing} /><Mention trigger={trigger} markup="#__id__" /></Box>
+  `)
+  expect(report).not.toHaveBeenCalled()
+  expect(output).toContain('makeSerializer("#__id__")')
+  expect(output).toContain('definition={mentionDefinition1}')
+  expect(run(output ?? '').output).toBeUndefined()
+})
+
 it('leaves ambiguous sibling groups for review instead of guessing a stored format', () => {
   for (const props of ['markup={writer}', 'trigger={custom}', '{...props}']) {
     const { output, report } = run(`import { Mention } from 'react-mentions-ts'
@@ -1074,6 +1087,10 @@ describe('names of a block', () => {
         'Editor',
         'const f = (prefix: string) => prefix\ndeclare namespace Editor { export { f as RegExp } }',
       ],
+      [
+        'Editor',
+        'const f = (prefix: string) => prefix\ndeclare namespace Editor { export { f as "RegExp" } }',
+      ],
       ['App.Editor', 'namespace App.Editor { export const RegExp = (prefix: string) => prefix }'],
       ['App.Editor', 'namespace App { export const RegExp = (prefix: string) => prefix }'],
       [
@@ -1104,6 +1121,10 @@ describe('names of a block', () => {
       [
         'an alias in quotes',
         'declare namespace Editor { function f(): string; export { f as "FORMAT" } }',
+      ],
+      [
+        'a merged local type and value in an export list',
+        'declare namespace Editor { type T = string; const T: string; export { T as "FORMAT" } }',
       ],
     ])('leaves a name that another part exports for review: %s', (_name, part) => {
       const { output, report } = lines(
@@ -1148,6 +1169,34 @@ describe('names of a block', () => {
         'a type-only alias in an ambient export list',
         'declare namespace Editor { type T = string; export { T as FORMAT } }',
       ],
+      [
+        'a local type shadowing an outer value in an ambient export list',
+        'const T = "@__id__"\ndeclare namespace Editor { type T = string; export { T as FORMAT } }',
+      ],
+      [
+        'a local type shadowing an outer value in a quoted ambient export list',
+        'const T = "@__id__"\ndeclare namespace Editor { type T = string; export { T as "FORMAT" } }',
+      ],
+      [
+        'a local interface shadowing an outer value in an ambient export list',
+        'const T = "@__id__"\ndeclare namespace Editor { interface T { value: string }; export { T as FORMAT } }',
+      ],
+      [
+        'a local type-only namespace shadowing an outer value in an ambient export list',
+        'const T = "@__id__"\ndeclare namespace Editor { namespace T { export type X = string }; export { T as "FORMAT" } }',
+      ],
+      [
+        'a type-only specifier with a quoted export name',
+        'declare namespace Editor { function f(): string; export { type f as "FORMAT" } }',
+      ],
+      [
+        'a type-only export list with a quoted export name',
+        'declare namespace Editor { function f(): string; export type { f as "FORMAT" } }',
+      ],
+      [
+        'an unrelated quoted export name',
+        'declare namespace Editor { function f(): string; export { f as "OTHER" } }',
+      ],
       ['another namespace', "namespace Other { export const FORMAT = '@__id__' }"],
       ['one inside another', "namespace Other.Editor { export const FORMAT = '@__id__' }"],
       ['a string-named ambient module', 'declare module "Editor" { const FORMAT: string }'],
@@ -1156,6 +1205,16 @@ describe('names of a block', () => {
         "const FORMAT = '#__id__'",
         part,
         'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(output).toContain('createMarkupSerializer("#__id__")')
+    })
+
+    it('reads past a type in an enclosing ambient namespace shadowing an outer value', () => {
+      const { output } = lines(
+        "const T = '@__id__'",
+        "const FORMAT = '#__id__'",
+        'declare namespace App { type T = string; namespace Editor { export { T as "FORMAT" } } }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
       expect(output).toContain('createMarkupSerializer("#__id__")')
     })

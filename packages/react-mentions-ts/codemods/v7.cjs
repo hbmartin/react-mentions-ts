@@ -22,12 +22,14 @@ module.exports = function migrate(file, api, options = {}) {
   // a stray character, and lines joined with it show as one.
   const eol = /\r?\n/.exec(file.source)?.[0] ?? (file.source.includes('\r') ? '\r' : '\n')
   const root = j(source)
+  const specifierName = (node) => node?.name ?? node?.value
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
     (node) =>
       node.source.value === (options.library || 'react-mentions-ts') &&
       node.importKind !== 'type' &&
-      (options.component || node.specifiers.some((spec) => spec.imported?.name === 'Mention'))
+      (options.component ||
+        node.specifiers.some((spec) => specifierName(spec.imported) === 'Mention'))
   )
   if (!library) {
     return
@@ -36,7 +38,8 @@ module.exports = function migrate(file, api, options = {}) {
     imports
       .filter((imp) => imp.source.value === library.source.value && imp.importKind !== 'type')
       .flatMap((imp) => imp.specifiers)
-      .find((spec) => spec.importKind !== 'type' && spec.imported?.name === name)?.local?.name
+      .find((spec) => spec.importKind !== 'type' && specifierName(spec.imported) === name)?.local
+      ?.name
   const component = local('Mention') || options.component
   if (!component) {
     return
@@ -240,6 +243,7 @@ module.exports = function migrate(file, api, options = {}) {
       node?.type
     )
   const regionCache = new Map()
+  const typeCache = new Map()
   const paramCache = new Map()
   const exprNameCache = new Map()
   const sharedCache = new Map()
@@ -251,6 +255,54 @@ module.exports = function migrate(file, api, options = {}) {
       cache.set(key, map)
     }
     return map
+  }
+  const collectTypeStmt = (set, node) => {
+    if (!node) return
+    switch (node.type) {
+      case 'ExportNamedDeclaration':
+        if (node.declaration) collectTypeStmt(set, node.declaration)
+        break
+      case 'TSTypeAliasDeclaration':
+      case 'TSInterfaceDeclaration':
+        if (node.id?.type === 'Identifier') set.add(node.id.name)
+        break
+      case 'TSModuleDeclaration':
+        if (node.id?.type === 'Identifier' && !isInstantiatedNamespace(node)) {
+          set.add(node.id.name)
+        }
+        break
+      case 'ImportDeclaration':
+        for (const spec of node.specifiers ?? []) {
+          if ((node.importKind === 'type' || spec.importKind === 'type') && spec.local?.name) {
+            set.add(spec.local.name)
+          }
+        }
+        break
+      case 'TSImportEqualsDeclaration':
+        if (node.importKind === 'type' && node.id?.type === 'Identifier') set.add(node.id.name)
+        break
+      default:
+        break
+    }
+  }
+  // Type-only names declared directly in a region, used to tell when a namespace export list
+  // (`export { T as FORMAT }`) refers to a local type rather than an outer value of the same name.
+  const regionTypes = (at) => {
+    const value = at.value
+    if (
+      value?.type !== 'Program' &&
+      value?.type !== 'TSModuleBlock' &&
+      value?.type !== 'BlockStatement'
+    ) {
+      return undefined
+    }
+    let set = typeCache.get(value)
+    if (!set) {
+      set = new Set()
+      for (const stmt of value.body) collectTypeStmt(set, stmt)
+      typeCache.set(value, set)
+    }
+    return set
   }
   // Bindings introduced directly by a region (block, module, static block, switch case list,
   // loop header, catch parameter), plus var declarations hoisted to a var-scope body.
@@ -334,6 +386,21 @@ module.exports = function migrate(file, api, options = {}) {
   }
   let moduleBlocks
   const allModuleBlocks = () => (moduleBlocks ??= root.find(j.TSModuleBlock).paths())
+  // Whether `name` resolves to a type-only declaration before any outer value binding.
+  const isTypeShadowed = (from, name) => {
+    for (let at = from; at; at = at.parentPath) {
+      if (at !== from && regionBindings(at)?.has(name)) return false
+      if (
+        at.parentPath?.value?.type === 'TSModuleDeclaration' &&
+        at.parentPath !== from.parentPath &&
+        sharedNames(at.parentPath)?.has(name)
+      ) {
+        return false
+      }
+      if (regionTypes(at)?.has(name)) return true
+    }
+    return false
+  }
   // What the parts of a namespace declared more than once export, each to the others, by name.
   const sharedNames = (declaration) => {
     const namespace = namespaceOf(declaration)
@@ -373,11 +440,14 @@ module.exports = function migrate(file, api, options = {}) {
             const spec = specPath.value
             if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type') return
             // The name can be in quotes: `export { template as "FORMAT" }`.
-            const exportedName = spec.exported.name ?? spec.exported.value
+            const exportedName = specifierName(spec.exported)
             if (!exportedName) return
             const localIds = bindings.get(spec.local.name)
             if (localIds) {
               record(exportedName, localIds)
+              return
+            }
+            if (isTypeShadowed(part, spec.local.name)) {
               return
             }
             const outer = lookup(part.parent.parentPath, spec.local.name)
@@ -512,7 +582,7 @@ module.exports = function migrate(file, api, options = {}) {
     const specifier = binding(path, callee.name)?.parent
     return (
       specifier?.node.type === 'ImportSpecifier' &&
-      specifier.node.imported?.name === name &&
+      specifierName(specifier.node.imported) === name &&
       specifier.parent.node.source.value === library.source.value
     )
   }

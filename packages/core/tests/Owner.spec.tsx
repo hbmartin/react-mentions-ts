@@ -134,6 +134,27 @@ describe('a caret in a value the owner made of an edit', () => {
       '- call Sam...',
     ],
     [
+      'collapsed spaces at both ends of a bullet',
+      ' -  call  Sam  ',
+      '-  call  Sam  ',
+      (value: string) => value.replaceAll(/ +/g, ' '),
+      '- call Sam ',
+    ],
+    [
+      'a bullet with a trailing edit',
+      'a- hello world',
+      '- hello world',
+      (value: string) => value.replace('world', 'there'),
+      '- hello there',
+    ],
+    [
+      'a corrected word after a bullet',
+      'a- teh cat...',
+      '- teh cat...',
+      (value: string) => value.replace('teh', 'the'),
+      '- the cat...',
+    ],
+    [
       'digits grouped in twos',
       '06 12 34 56 78',
       '6 12 34 56 78',
@@ -230,14 +251,21 @@ describe('a caret in a value the owner made of an edit', () => {
   it.each([
     ['the text it selects', 5],
     ['all of the text', 10],
-  ])('keeps a range from the start over %s when text further on changes', (_name, end) => {
-    render(<Changing initial="a" transform={(value) => value.replace('wrld', 'world')} />)
-    const input = caret(1)
-    fireEvent.input(input, {
-      target: { value: 'hello wrld', selectionStart: 0, selectionEnd: end },
-    })
-    expect(input.value).toBe('hello world')
-    expect([input.selectionStart, input.selectionEnd]).toEqual([0, end === 5 ? 5 : 11])
+  ])('keeps a range from the start over %s when text further on changes', async (_name, end) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<Changing initial="a" transform={(value) => value.replace('wrld', 'world')} />)
+      const input = caret(1)
+      fireEvent.input(input, {
+        target: { value: 'hello wrld', selectionStart: 0, selectionEnd: end },
+      })
+      expect(input.value).toBe('hello world')
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, end === 5 ? 5 : 11])
+      await new Promise<void>((resolve) => queueMicrotask(resolve))
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('goes after the text an owner puts in a cleared field', () => {
@@ -529,7 +557,35 @@ describe('the development warning for a dropped caret', () => {
     ['wrapped', 'ab', 'b', masked, '(b)'],
     ['wrapped with the same leading character', 'a(b)', '(b)', masked, '((-b-))'],
     ['wrapped when it had two brackets', 'a((b))', '((b))', masked, '((-(-b-)-))'],
+    [
+      'wrapped in angle brackets',
+      'a<b>',
+      '<b>',
+      (value: string) => `<${[...value].join('-')}>`,
+      '<<-b->>',
+    ],
     ['replaced with text sharing the first letter', 'abc', 'bc', () => 'banana', 'banana'],
+    [
+      'replaced inside brackets sharing outer punctuation',
+      'a((cat))',
+      '((cat))',
+      () => '((hat))',
+      '((hat))',
+    ],
+    [
+      'replaced after a bullet sharing only the first letter',
+      'a- bc',
+      '- bc',
+      () => '- banana',
+      '- banana',
+    ],
+    [
+      'replaced with unrelated text sharing stripped letters',
+      'xa b',
+      'a b',
+      () => 'abracadabra',
+      'abracadabra',
+    ],
   ] as const)(
     'warns when the caret is at the start and the owner keeps nothing that followed it: %s',
     async (_name, initial, left, transform, shown) => {
