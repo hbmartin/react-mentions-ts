@@ -372,7 +372,8 @@ module.exports = function migrate(file, api, options = {}) {
           stmtPath.get('specifiers').each((specPath) => {
             const spec = specPath.value
             if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type') return
-            const exportedName = spec.exported.name
+            // The name can be in quotes: `export { template as "FORMAT" }`.
+            const exportedName = spec.exported.name ?? spec.exported.value
             if (!exportedName) return
             const localIds = bindings.get(spec.local.name)
             if (localIds) {

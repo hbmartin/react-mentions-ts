@@ -46,6 +46,18 @@ describe('carryCaret', () => {
     }
   )
 
+  test.prop([text, text, text])(
+    'stays at the start when text is put in or cut from what followed it, past its first letter',
+    (start, middle, end) => {
+      const [long, short] = [start + middle + end, start + end]
+      fc.pre(start.length > 0 && middle.length > 0 && fold(short).length > 2)
+      expect(carryCaret(long, place(''), short)).toBe(0)
+      // Text put in that repeats what is there can also be read as put before it.
+      fc.pre(fold(long.slice(-short.length)) !== fold(short))
+      expect(carryCaret(short, place(''), long)).toBe(0)
+    }
+  )
+
   test.prop([text, text])(
     'stays at the start when text is appended after what followed it',
     (after, appended) => {
@@ -89,6 +101,8 @@ describe('carryCaret', () => {
     expect(carryCaret(' bc', place(''), ' XYZ')).toBeNull()
     expect(carryCaret('İx', place(''), 'IYZ')).toBeNull()
     expect(carryCaret('e\u0301x', place(''), 'eXYZ')).toBeNull()
+    // Both emoji start with the same half of a surrogate pair.
+    expect(carryCaret('😀bc', place(''), '😁bc')).toBeNull()
   })
 
   it('stays before non-space text, line breaks, and BOM appended at the end of a string', () => {
@@ -109,11 +123,14 @@ describe('carryCaret', () => {
     expect(carryCaret('a,', place('a,'), 'a,\u2003')).toBe(3)
   })
 
-  it('stays at the start when the text after it is kept at the start or trimmed', () => {
+  it('stays at the start when the text after it is trimmed or changed further on', () => {
     expect(carryCaret(',234', place(''), '234')).toBe(0)
     expect(carryCaret(' bc', place(''), 'BC')).toBe(0)
     expect(carryCaret(' bc ', place(''), 'bc')).toBe(0)
     expect(carryCaret('bc', place(''), 'bc!')).toBe(0)
+    expect(carryCaret('bc (3)', place(''), 'bc (2)')).toBe(0)
+    expect(carryCaret('teh cat', place(''), 'the cat')).toBe(0)
+    expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
   })
@@ -141,7 +158,7 @@ describe('carryCaret', () => {
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
-        at === 0 && fold(next).startsWith(fold(after)),
+        at === 0 && fold(next).codePointAt(0) === fold(after).codePointAt(0),
         at === 0 && fold(after).includes(fold(next)),
       ]).toContain(true)
     }

@@ -1097,6 +1097,14 @@ describe('names of a block', () => {
     it.each([
       ['an exported const', "namespace Editor { export const FORMAT = '@__id__' }"],
       ['an ambient function', 'declare namespace Editor { function FORMAT(): string }'],
+      [
+        'its own name in quotes',
+        'declare namespace Editor { const FORMAT: string; export { FORMAT as "FORMAT" } }',
+      ],
+      [
+        'an alias in quotes',
+        'declare namespace Editor { function f(): string; export { f as "FORMAT" } }',
+      ],
     ])('leaves a name that another part exports for review: %s', (_name, part) => {
       const { output, report } = lines(
         "const FORMAT = '#__id__'",

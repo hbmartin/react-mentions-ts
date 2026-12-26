@@ -31,9 +31,9 @@ const sameLetters = (left: string, right: string) =>
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
  * it, or else after what preceded it, if that is still there in any letter case. A caret at the
- * start stays there when what followed it is kept at the start or trimmed from either end. One
- * at the end of non-empty text goes after what the owner added only if that ends in a horizontal
- * space, as after a comma, to type on from.
+ * start stays there when what followed it is trimmed at either end or changed only further on.
+ * One at the end of non-empty text goes after what the owner added only if that ends in a
+ * horizontal space, as after a comma, to type on from.
  */
 export function carryCaret(text: string, at: Control, next: string): Control | null {
   const from = next.length - (text.length - at)
@@ -42,9 +42,16 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    // The new text still starts with the old, or is what a cut at either end left of it.
-    const [before, after] = [letters(text), letters(next)]
-    return after.startsWith(before) || before.includes(after) ? at : null
+    // The new text is what a cut at either end left of the old, or was changed only further on:
+    // its first two letters are the same, or its first and last two. Fewer can be by chance, as
+    // in a mask that puts brackets around the text.
+    const before = letters(text)
+    const after = letters(next)
+    return before.includes(after) ||
+      after.startsWith(before.slice(0, 2)) ||
+      (after.endsWith(before.slice(-2)) && after.codePointAt(0) === before.codePointAt(0))
+      ? at
+      : null
   }
   if (
     at > 0 &&
