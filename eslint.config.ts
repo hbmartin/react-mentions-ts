@@ -4,15 +4,18 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
 import codeComplete from 'eslint-plugin-code-complete'
 import { createNodeResolver, importX } from 'eslint-plugin-import-x'
+// @ts-expect-error The package has no types.
 import jsxA11y from 'eslint-plugin-jsx-a11y'
 import packageJson from 'eslint-plugin-package-json'
+// @ts-expect-error The package has no types.
 import pluginPromise from 'eslint-plugin-promise'
 import reactPlugin from 'eslint-plugin-react'
 import reactHooks from 'eslint-plugin-react-hooks'
+// @ts-expect-error The package has no types.
 import reactPerfPlugin from 'eslint-plugin-react-perf'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import eslintPluginSecurity from 'eslint-plugin-security'
-import sonarjs from 'eslint-plugin-sonarjs'
+import { configs as sonarConfigs } from 'eslint-plugin-sonarjs'
 import eslintPluginUnicorn from 'eslint-plugin-unicorn'
 import unusedImports from 'eslint-plugin-unused-imports'
 import globals from 'globals'
@@ -42,7 +45,7 @@ export default defineConfig([
       eslintPluginUnicorn.configs.all,
       importX.flatConfigs.recommended,
       importX.flatConfigs.typescript,
-      sonarjs.configs.recommended,
+      sonarConfigs.recommended,
       pluginPromise.configs['flat/recommended'],
       jsxA11y.flatConfigs.recommended,
       eslintPluginSecurity.configs.recommended,
@@ -51,7 +54,8 @@ export default defineConfig([
     ],
     plugins: {
       'code-complete': codeComplete,
-      'react-hooks': reactHooks,
+      // Its `configs` do not fit ESLint's own `Plugin` type, and only its rules are used here.
+      'react-hooks': { meta: reactHooks.meta, rules: reactHooks.rules },
       'unused-imports': unusedImports,
       react: reactPlugin,
       'react-perf': reactPerfPlugin,
