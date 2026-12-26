@@ -2,6 +2,10 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.2
+
+- The caret stays in place when an app answers an edit with a changed value, such as an upper-cased or trimmed one. It goes before the text that followed it or, if that is gone, after the text that preceded it, in any letter case, and the suggestions stay open. Before, only `change.value` itself kept the caret; any other value left it where the browser puts it, usually at the end. When neither text is left, as an input mask can leave it, or when the app keeps the old value, that is still so. A caret your app sets in a layout effect still wins. The development warning about a moved caret, new in 7.0.0-next.1, now comes only when a changed value keeps neither text.
+
 ## 7.0.0-next.1
 
 The second beta of 7.0.0. The package is now two packages, and neither needs a styling dependency.

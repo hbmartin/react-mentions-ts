@@ -21,7 +21,7 @@ export function positionsAtCaret(definition: Definition, caret: Control) {
 export function typeInto(frame: Frame, input: Extract<Intent, { type: 'input' }>) {
   const result = edit(frame, input)
   if (result.type !== 'changed') return null
-  // Propose synchronously. Only a matching owner commit can restore the caret.
+  // Propose synchronously. Only the owner commit that answers this can restore the caret.
   return {
     event: eventFor(result),
     onCommit: (binding: Binding) => reconcile(frame, result, binding),
