@@ -4,12 +4,17 @@ import jscodeshift from 'jscodeshift'
 
 const migrate = createRequire(import.meta.url)('../../codemods/v7.cjs') as (
   file: { source: string },
-  api: { jscodeshift: typeof jscodeshift; report: (message: string) => void }
+  api: { jscodeshift: typeof jscodeshift; report: (message: string) => void },
+  options?: Record<string, unknown>
 ) => string | undefined
 
-function run(source: string) {
+function run(source: string, options?: Record<string, unknown>) {
   const report = vi.fn()
-  const output = migrate({ source }, { jscodeshift: jscodeshift.withParser('tsx'), report })
+  const output = migrate(
+    { source },
+    { jscodeshift: jscodeshift.withParser('tsx'), report },
+    options
+  )
   return { output, report }
 }
 
@@ -408,5 +413,160 @@ describe('a stable definition', () => {
       'const mentionDefinition3 = { kind: "@-2", serializer: mentionSerializer3 }'
     )
     expect(run(output!).output).toBeUndefined()
+  })
+
+  it('does not treat a shadowed local createMarkupSerializer as the library factory', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      function Editor() {
+        const createMarkupSerializer = (x: string) => x
+        const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](__id__)') }
+        return <Box><Mention definition={team} /><Mention /></Box>
+      }`)
+    expect(output).toBeUndefined()
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review legacy writer numbering with siblings')
+    )
+  })
+
+  it('resolves a const template passed to an existing createMarkupSerializer call', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const TEMPLATE = '@[__display__](__id__)|0'
+      const s = createMarkupSerializer(TEMPLATE)
+      const d = { kind: '@', serializer: s }
+      const input = <Box><Mention definition={d} /><Mention /></Box>`)
+    expect(report).not.toHaveBeenCalled()
+    expect(output).toContain(
+      'const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)|1")'
+    )
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "@-1", serializer: mentionSerializer1 }'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('preserves CRLF line endings and valid JSX offsets when editing CRLF files', () => {
+    const source = [
+      "import { Mention } from 'react-mentions-ts'",
+      'const fmt = (id: string | number) => String(id) // note',
+      'const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={fmt} /></Box>',
+      '',
+    ].join('\r\n')
+    const { output, report } = run(source)
+    expect(report).not.toHaveBeenCalled()
+    expect(output).toBeDefined()
+    expect(output).not.toMatch(/(?<!\r)\n/u)
+    expect(output).toContain(
+      'const fmt = (id: string | number) => String(id) // note\r\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: fmt }\r\nconst a = <Box><Mention definition={mentionDefinition1} trigger="#"'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each(['// mentions', '/* mentions */'])(
+    'keeps a trailing %s comment attached to the last opening import',
+    (comment) => {
+      const { output, report } = run(`import { Mention } from 'react-mentions-ts' ${comment}
+const a = <Box><Mention trigger="#" markup="#__id__" /></Box>`)
+      expect(report).not.toHaveBeenCalled()
+      expect(output).toContain(
+        `import { Mention } from 'react-mentions-ts' ${comment}\nimport { createMarkupSerializer } from "react-mentions-ts"\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n\nconst a = <Box><Mention definition={mentionDefinition1} trigger="#"`
+      )
+      expect(run(output!).output).toBeUndefined()
+    }
+  )
+
+  it.each(['FORMAT as const', '(FORMAT)'])(
+    'reports an unused markup constant even when wrapped as %s',
+    (wrapped) => {
+      const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      const a = <Box><Mention trigger="#" markup={${wrapped}} /></Box>`)
+      expect(output).toContain('const mentionSerializer1 = createMarkupSerializer("#__id__")')
+      expect(report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Remove FORMAT if nothing else reads it')
+      )
+    }
+  )
+
+  it('does not blame displayTransform when serializerExpressions keeps a definition inline', () => {
+    const { output, report } = run(
+      `import { Mention } from 'react-mentions-ts'
+      const fmt = (id: string | number) => String(id)
+      const a = <Box><Mention trigger="#" markup={customWriter} displayTransform={fmt} /></Box>`,
+      { serializerExpressions: true }
+    )
+    expect(output).toContain(
+      '<Mention definition={{kind: "#", serializer: customWriter, displayTransform: fmt}} trigger="#"'
+    )
+    expect(report).not.toHaveBeenCalled()
+
+    const unstable = run(
+      `import { Mention } from 'react-mentions-ts'
+      const a = <Box><Mention trigger="#" markup={customWriter} displayTransform={(id) => String(id)} /></Box>`,
+      { serializerExpressions: true }
+    )
+    expect(unstable.report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Keep displayTransform stable between renders')
+    )
+  })
+
+  it.each(['({ fmt } = overrides)', '[fmt] = overrides'])(
+    'keeps a FunctionDeclaration inline when reassigned via destructuring (%s)',
+    (reassignment) => {
+      const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      function fmt(id: string | number) { return String(id) }
+      ;${reassignment}
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={fmt} /></Box>`)
+      expect(output).not.toContain('mentionDefinition')
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
+    }
+  )
+
+  it('ignores shadowed local mutations and reassignments of unrelated variables with the same name', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      function fmt(id: string | number) { return String(id) }
+      function unrelated() {
+        const team = { kind: 'local' }
+        team.kind = '@'
+        let fmt = (id: string | number) => String(id)
+        fmt = (id) => String(id)
+        return [team, fmt]
+      }
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" displayTransform={fmt} />
+      </Box>`)
+    expect(report).not.toHaveBeenCalled()
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "@", serializer: mentionSerializer1, displayTransform: fmt }'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('reports the siblings of a definition whose field is deleted later', () => {
+    const { output, report } =
+      run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      delete team.kind
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+    expect(output).toBeUndefined()
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Review dynamic definition')
+    )
+  })
+
+  it('handles Object.prototype property names safely during binding lookup', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={hasOwnProperty} /></Box>`)
+    expect(output).not.toContain('mentionDefinition')
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
   })
 })
