@@ -24,3 +24,4 @@ jobs:
       - run: pnpm audit --prod
       - run: pnpm fmt:check
       - run: pnpm lint
+      - run: pnpm typecheck
