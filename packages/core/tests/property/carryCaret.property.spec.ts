@@ -19,9 +19,25 @@ describe('carryCaret', () => {
     expect(carryCaret(before + after, place(before), before + after)).toBe(before.length)
   })
 
-  test.prop([text, text, text])('follows the text after it', (before, after, other) => {
+  test.prop([text, text, text])('follows non-empty text after it', (before, after, other) => {
+    fc.pre(after.length > 0)
     expect(carryCaret(before + after, place(before), other + after)).toBe(other.length)
   })
+
+  test.prop([text, text])('stays before text appended at the end', (before, appended) => {
+    fc.pre(before.length > 0)
+    expect(carryCaret(before, place(before), before + appended)).toBe(before.length)
+  })
+
+  test.prop([text, text, text])(
+    'follows non-empty text before it when what followed it is gone',
+    (before, after, other) => {
+      fc.pre(before.length > 0 && after.length > 0)
+      const tail = (before + other).slice(Math.max(0, before.length + other.length - after.length))
+      fc.pre(!(tail.length === after.length && fold(tail) === fold(after)))
+      expect(carryCaret(before + after, place(before), before + other)).toBe(before.length)
+    }
+  )
 
   test.prop([text, text, fc.constantFrom('toUpperCase' as const, 'toLowerCase' as const)])(
     'stays between the same letters in another case',
@@ -36,22 +52,36 @@ describe('carryCaret', () => {
     expect(carryCaret('aİ', place('a'), 'i\u0307')).toBeNull()
   })
 
+  it('is nowhere at the start when what followed it is gone', () => {
+    expect(carryCaret('b', place(''), '(b)')).toBeNull()
+    expect(carryCaret('bc', place(''), 'XYZ')).toBeNull()
+  })
+
+  it('stays before text appended at the end of a string', () => {
+    expect(carryCaret('abx', place('abx'), 'abx!')).toBe(3)
+    expect(carryCaret('5', place('5'), '5%')).toBe(1)
+  })
+
   test.prop([text, text, text])(
     'is in the new text beside what it was beside, or nowhere',
     (before, after, next) => {
       const at = carryCaret(before + after, place(before), next)
       if (at === null) {
+        expect(after.length).toBeGreaterThan(0)
         // A letter whose cases differ in length, as İ and i̇ do, can't be placed by its length.
         const end = next.slice(Math.max(0, next.length - after.length))
         expect(end.length === after.length && fold(end) === fold(after)).toBe(false)
-        expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
+        if (before.length > 0) {
+          expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
+        }
         return
       }
       expect(at).toBeGreaterThanOrEqual(0)
       expect(at).toBeLessThanOrEqual(next.length)
       expect([
-        fold(next.slice(at)) === fold(after),
-        fold(next.slice(0, at)) === fold(before),
+        after.length > 0 && fold(next.slice(at)) === fold(after),
+        before.length > 0 && fold(next.slice(0, at)) === fold(before),
+        after.length === 0 && at === next.length,
       ]).toContain(true)
     }
   )

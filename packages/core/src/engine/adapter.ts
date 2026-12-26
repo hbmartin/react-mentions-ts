@@ -25,20 +25,27 @@ export interface Pending {
 
 // Lower case first, then upper: Σ has two small forms, chosen by what follows it in the text.
 const letters = (text: string) => text.toLowerCase().toUpperCase()
-const sameLetters = (left: string, right: string) => letters(left) === letters(right)
+const sameLetters = (left: string, right: string) =>
+  left === right || letters(left) === letters(right)
 
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
  * it, or else after what preceded it, if that is still there in any letter case.
  */
 export function carryCaret(text: string, at: Control, next: string): Control | null {
-  const from = next.length - (text.length - at)
-  if (from >= 0 && sameLetters(next.slice(from), text.slice(at))) {
-    return from as Control
+  if (at < text.length) {
+    const from = next.length - (text.length - at)
+    if (from >= 0 && sameLetters(next.slice(from), text.slice(at))) {
+      return from as Control
+    }
+    if (at === 0 && sameLetters(next, text)) {
+      return 0 as Control
+    }
   }
-  return sameLetters(next.slice(0, at), text.slice(0, at))
-    ? (Math.min(at, next.length) as Control)
-    : null
+  if (at > 0 && sameLetters(next.slice(0, at), text.slice(0, at))) {
+    return Math.min(at, next.length) as Control
+  }
+  return at === text.length ? (next.length as Control) : null
 }
 
 // The proposed selection in the value an owner made of the edit, unless it has moved since. A
@@ -47,7 +54,7 @@ function carrySelection(
   { base, change }: Pending,
   view: Projection,
   range: BoundFrame['selection']
-): BoundFrame['selection'] {
+): { restore: BoundFrame['selection']; dropped: boolean } {
   const { doc, selection, queries } = change
   const { value } = view.doc
   if (
@@ -58,11 +65,18 @@ function carrySelection(
     selection.start !== range?.start ||
     selection.end !== range.end
   ) {
-    return null
+    return { restore: null, dropped: false }
   }
   const start = carryCaret(change.view.text, selection.start, view.text)
-  const end = carryCaret(change.view.text, selection.end, view.text)
-  return start === null || end === null || start > end ? null : { start, end }
+  const end =
+    start === null
+      ? null
+      : selection.end === selection.start
+        ? start
+        : carryCaret(change.view.text, selection.end, view.text)
+  return start === null || end === null || start > end
+    ? { restore: null, dropped: true }
+    : { restore: { start, end }, dropped: false }
 }
 
 export function reconcile(
@@ -75,6 +89,8 @@ export function reconcile(
   type: 'echo' | 'reuse' | 'replace' | 'reject'
   frame: BoundFrame
   restore: BoundFrame['selection']
+  dropped?: boolean
+  answered?: Proposal | null
 } {
   const prior = previous?.view
   const answers = prior?.singleLine === singleLine && (!pending || prior === pending.base)
@@ -102,10 +118,13 @@ export function reconcile(
     }
   }
   const view = project(doc, singleLine)
+  const carried = pending && answers ? carrySelection(pending, view, range) : null
   return {
     type: 'replace',
     frame: { view, selection: null },
-    restore: pending && answers ? carrySelection(pending, view, range) : null,
+    restore: carried?.restore ?? null,
+    dropped: carried?.dropped ?? false,
+    answered: pending && answers && doc.value !== pending.base.doc.value ? pending.change : null,
   }
 }
 

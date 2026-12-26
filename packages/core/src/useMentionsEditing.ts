@@ -1,5 +1,5 @@
-import { eventFor, type Proposal } from './engine/adapter'
-import { useRef } from 'react'
+import { eventFor, type BoundFrame, type Proposal } from './engine/adapter'
+import { useLayoutEffect, useRef } from 'react'
 import type {
   ChangeEvent,
   FocusEvent as ReactFocusEvent,
@@ -35,6 +35,8 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   propose: (change: Proposal, target: InputElement) => () => boolean
   advanceSelection: (range: Proposal['selection'], target: InputElement) => void
   nextCommand: (target: InputElement) => Proposal | null
+  committed: React.RefObject<BoundFrame | null>
+  answered: Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
   stateRef: React.RefObject<MentionsInputState>
@@ -83,8 +85,27 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     press.current = null
   })
   // Suppress the native select echo until the text or caret changes.
-  const dismissedRef = useRef<{ readonly controlText: string; readonly caret: number } | null>(null)
-  const { composition } = args
+  const dismissedRef = useRef<{
+    readonly controlText: string
+    readonly caret: number
+    readonly proposal?: Proposal
+  } | null>(null)
+  const { answered, committed, composition } = args
+
+  // When the owner answers a pick with a transformed value, move the echo guard to
+  // the committed text and caret so the browser's selection echo does not reopen it.
+  useLayoutEffect(() => {
+    const dismissed = dismissedRef.current
+    const current = committed.current
+    if (
+      dismissed?.proposal !== undefined &&
+      dismissed.proposal === answered &&
+      current?.selection &&
+      current.selection.start === current.selection.end
+    ) {
+      dismissedRef.current = { controlText: current.view.text, caret: current.selection.end }
+    }
+  }, [answered, committed])
 
   const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
     const { inputElementRef, props, projection, config } = argsRef.current
@@ -179,7 +200,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         inputElementRef.current?.focus()
       }
       dismissedRef.current =
-        cause.type === 'pick' ? { controlText: view.text, caret: range.end } : null
+        cause.type === 'pick'
+          ? { controlText: view.text, caret: range.end, proposal: result }
+          : null
       // A field that lost focus, as an onPaste or onMentionsChange handler can make it, keeps no
       // selection and stays closed. An input event can reach a field that never had focus.
       const unfocusedInput = cause.type === 'input' && !isFocused(input)
