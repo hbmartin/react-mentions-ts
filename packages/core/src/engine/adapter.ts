@@ -67,13 +67,20 @@ function carrySelection(
   ) {
     return { restore: null, dropped: false }
   }
-  const start = carryCaret(change.view.text, selection.start, view.text)
-  const end =
-    start === null
-      ? null
-      : selection.end === selection.start
-        ? start
-        : carryCaret(change.view.text, selection.end, view.text)
+  const { text } = change.view
+  const next = view.text
+  // A selection at the end of the text has nothing after it to follow. Where the owner put more
+  // text there, it stays, or its start would follow a copy of what it selects.
+  if (
+    selection.start < selection.end &&
+    selection.end === text.length &&
+    next.length > text.length &&
+    sameLetters(next.slice(0, text.length), text)
+  ) {
+    return { restore: selection, dropped: false }
+  }
+  const start = carryCaret(text, selection.start, next)
+  const end = selection.end === selection.start ? start : carryCaret(text, selection.end, next)
   return start === null || end === null || start > end
     ? { restore: null, dropped: true }
     : { restore: { start, end }, dropped: false }

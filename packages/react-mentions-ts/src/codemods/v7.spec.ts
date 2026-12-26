@@ -1066,6 +1066,11 @@ describe('names of a block', () => {
       ['Editor', 'declare namespace Editor { const RegExp: (prefix: string) => string }'],
       ['App.Editor', 'namespace App.Editor { export const RegExp = (prefix: string) => prefix }'],
       ['App.Editor', 'namespace App { export const RegExp = (prefix: string) => prefix }'],
+      [
+        'App.Editor',
+        'declare namespace App { namespace Editor { const RegExp: (prefix: string) => string } }',
+      ],
+      ['Editor', 'namespace Editor { export import RegExp = Other.RegExp }'],
     ])('does not take what a part of %s exports for the global RegExp: %s', (name, part) => {
       const { output, report } = lines(
         part,
@@ -1075,19 +1080,29 @@ describe('names of a block', () => {
       expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
     })
 
-    it('reads a const that another part exports, not one of the file with its name', () => {
+    it('leaves a const that another part exports for review', () => {
+      const { output, report } = lines(
+        "const FORMAT = '#__id__'",
+        "namespace Editor { export const FORMAT = '@__id__' }",
+        'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
+
+    it('tells private namespaces of one name apart', () => {
       const { output } = lines(
-        "const FORMAT = '@__id__'",
-        'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
-        "namespace Editor { export const FORMAT = '#__id__' }"
+        "const FORMAT = '#__id__'",
+        "namespace App { namespace Editor { export const FORMAT = '@__id__' } }",
+        'namespace App { namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> } }'
       )
       expect(output).toContain('createMarkupSerializer("#__id__")')
-      expect(output).not.toContain('createMarkupSerializer("@__id__")')
     })
 
     it.each([
       ['a name another part keeps to itself', "namespace Editor { const FORMAT = '@__id__' }"],
       ['a type', 'namespace Editor { export type FORMAT = string }'],
+      ['an import it keeps to itself', 'declare namespace Editor { import FORMAT = Other.FORMAT }'],
       ['another namespace', "namespace Other { export const FORMAT = '@__id__' }"],
       ['one inside another', "namespace Other.Editor { export const FORMAT = '@__id__' }"],
     ])('reads past %s', (_name, part) => {
@@ -1099,17 +1114,45 @@ describe('names of a block', () => {
       expect(output).toContain('createMarkupSerializer("#__id__")')
     })
 
-    it('sees a field that another part sets', () => {
-      const source = (write: string) => [
+    const team = `export const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](team:__id__)') }`
+    const beside =
+      'export const a = <Box><Mention trigger="@" definition={team} /><Mention trigger="#" markup="#__id__" /></Box>'
+    it.each([
+      ['another part sets', `namespace Editor { ${team}; ${beside} }`, "{ team.kind = '#' }"],
+      ['another part deletes', `namespace Editor { ${team}; ${beside} }`, '{ delete team.kind }'],
+      [
+        'code outside sets on what another part exports',
+        `namespace Editor { ${team} }\nEditor.team.kind = '#'`,
+        `{ ${beside} }`,
+      ],
+    ])('gives no sibling a kind that %s', (_name, first, second) => {
+      const { output, report } = lines(
         "import { createMarkupSerializer } from 'react-mentions-ts'",
-        "namespace Editor { export const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](team:__id__)') } }",
-        `namespace Editor { ${write} }`,
-        'namespace Editor { export const a = <Box><Mention trigger="@" definition={team} /><Mention trigger="#" markup="#__id__" /></Box> }',
-      ]
-      expect(lines(...source('export type T = string')).output).toContain('kind: "#"')
-      const { output, report } = lines(...source("team.kind = '#'"))
+        first,
+        `namespace Editor ${second}`
+      )
       expect(output).toBeUndefined()
       expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
+
+    it('migrates beside a definition when a namespace changes its own namesake', () => {
+      const { output, report } = lines(
+        "import { createMarkupSerializer } from 'react-mentions-ts'",
+        `${team}; ${beside}`,
+        "namespace Editor { export const team = { kind: 'local' } }",
+        "namespace Editor { team.kind = '#' }"
+      )
+      expect(output).toContain('const mentionDefinition1 = { kind: "#"')
+      expect(report).not.toHaveBeenCalled()
+    })
+
+    it('still migrates beside a definition of its own part', () => {
+      const { output } = lines(
+        "import { createMarkupSerializer } from 'react-mentions-ts'",
+        `namespace Editor { ${team}; ${beside} }`,
+        'namespace Editor { export type T = string }'
+      )
+      expect(output).toContain('const mentionDefinition1 = { kind: "#"')
     })
   })
 
