@@ -127,15 +127,11 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   })
 
   const shouldMeasureSuggestions = useEventCallback(
-    (): boolean =>
-      !argsRef.current.isInlineAutocomplete &&
-      typeof argsRef.current.stateRef.current.selectionStart === 'number'
+    (): boolean => !argsRef.current.isInlineAutocomplete && argsRef.current.frame.selection !== null
   )
 
   const shouldMeasureInline = useEventCallback(
-    (): boolean =>
-      argsRef.current.isInlineAutocomplete &&
-      typeof argsRef.current.stateRef.current.selectionStart === 'number'
+    (): boolean => argsRef.current.isInlineAutocomplete && argsRef.current.frame.selection !== null
   )
 
   const resolvePortalHost = useEventCallback((): Element | null => {

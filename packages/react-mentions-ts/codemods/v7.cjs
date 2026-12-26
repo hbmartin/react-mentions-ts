@@ -136,6 +136,14 @@ module.exports = function migrate(file, api, options = {}) {
       )
     })
   }
+  // Whether this path is in a part marked `declare`, where all but an import is exported
+  // unless the block has an explicit export list.
+  const ambient = (at) => {
+    for (let path = at; path; path = path.parent) {
+      if (path.node.declare) return true
+    }
+    return false
+  }
   const collectLexicalStmt = (map, stmtPath) => {
     const node = stmtPath?.value
     if (!node) return
@@ -168,7 +176,7 @@ module.exports = function migrate(file, api, options = {}) {
         if (node.id) addBinding(map, stmtPath.get('id'))
         break
       case 'TSDeclareFunction':
-        if (node.declare && node.id) addBinding(map, stmtPath.get('id'))
+        if ((node.declare || ambient(stmtPath)) && node.id) addBinding(map, stmtPath.get('id'))
         break
       case 'TSModuleDeclaration':
         if (node.id?.type === 'Identifier' && isInstantiatedNamespace(node)) {
@@ -304,44 +312,82 @@ module.exports = function migrate(file, api, options = {}) {
       ? value
       : undefined
   }
-  // Whether this path is in a part marked `declare`, where all but an import is exported.
-  const ambient = (at) => {
-    for (let path = at; path; path = path.parent) {
-      if (path.node.declare) return true
-    }
-    return false
-  }
+  const hasExportList = (block) =>
+    block.body.some((stmt) => stmt.type === 'ExportNamedDeclaration' && !stmt.declaration)
   // What tells the namespace this path is in from others: the names from the outermost in, and
-  // for one that its parent does not export, the part of the parent it is in.
+  // for one that its parent does not export, the part of the parent it is in. `declare global`
+  // and string-named `declare module "..."` blocks do not merge with module-scoped namespaces.
   const namespaceOf = (at) => {
     const names = []
     for (let path = at; path; path = path.parent) {
       if (path.node.type !== 'TSModuleDeclaration') continue
+      if (path.node.global || path.node.id?.type !== 'Identifier') return undefined
       names.unshift(path.node.id.name)
-      if (path.parent.node.type === 'TSModuleBlock' && !ambient(path)) {
+      if (
+        path.parent.node.type === 'TSModuleBlock' &&
+        (!ambient(path.parent) || hasExportList(path.parent.node))
+      ) {
         names.unshift(path.parent.node.start)
       }
     }
-    return names.join('.')
+    return names.length > 0 ? names.join('.') : undefined
   }
+  let moduleBlocks
+  const allModuleBlocks = () => (moduleBlocks ??= root.find(j.TSModuleBlock).paths())
   // What the parts of a namespace declared more than once export, each to the others, by name.
   const sharedNames = (declaration) => {
     const namespace = namespaceOf(declaration)
+    if (!namespace) return undefined
     return cached(sharedCache, namespace, (names) => {
-      for (const part of root.find(j.TSModuleBlock).paths()) {
+      const record = (name, ids) => {
+        if (ids.length > 0) names.set(name, [...(names.get(name) ?? []), ...ids])
+      }
+      for (const part of allModuleBlocks()) {
         if (namespaceOf(part) !== namespace) continue
-        for (const [name, ids] of regionBindings(part)) {
-          const exported = ids.filter((id) => {
-            let statement = id
-            while (statement.parent.node !== part.node) statement = statement.parent
-            const { type, isExport } = statement.node
-            return (
-              type === 'ExportNamedDeclaration' ||
-              (type === 'TSImportEqualsDeclaration' ? isExport : ambient(part))
-            )
-          })
-          if (exported.length > 0) names.set(name, [...(names.get(name) ?? []), ...exported])
+        const bindings = regionBindings(part)
+        const implicit = ambient(part) && !hasExportList(part.node)
+        for (const [name, ids] of bindings) {
+          record(
+            name,
+            ids.filter((id) => {
+              let statement = id
+              while (statement.parent.node !== part.node) statement = statement.parent
+              const { type, isExport } = statement.node
+              return (
+                type === 'ExportNamedDeclaration' ||
+                (type === 'TSImportEqualsDeclaration' ? isExport : implicit)
+              )
+            })
+          )
         }
+        part.get('body').each((stmtPath) => {
+          const stmt = stmtPath.value
+          if (
+            stmt.type !== 'ExportNamedDeclaration' ||
+            stmt.declaration ||
+            stmt.exportKind === 'type'
+          ) {
+            return
+          }
+          stmtPath.get('specifiers').each((specPath) => {
+            const spec = specPath.value
+            if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type') return
+            const exportedName = spec.exported.name
+            if (!exportedName) return
+            const localIds = bindings.get(spec.local.name)
+            if (localIds) {
+              record(exportedName, localIds)
+              return
+            }
+            const outer = lookup(part.parent.parentPath, spec.local.name)
+            if (outer) {
+              record(
+                exportedName,
+                outer.declared ? [outer.declared] : (outer.shared ?? [specPath.get('exported')])
+              )
+            }
+          })
+        })
       }
     })
   }
@@ -387,7 +433,7 @@ module.exports = function migrate(file, api, options = {}) {
       if (found) {
         return { declared: soleDeclaration(found), isGlobal: value?.type === 'Program' }
       }
-      const shared = value?.type === 'TSModuleDeclaration' ? sharedNames(at).get(name) : undefined
+      const shared = value?.type === 'TSModuleDeclaration' ? sharedNames(at)?.get(name) : undefined
       if (shared) {
         return { declared: undefined, isGlobal: false, shared }
       }

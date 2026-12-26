@@ -1,7 +1,8 @@
 import { fc, test } from '@fast-check/vitest'
 import { describe, expect, it } from 'vitest'
-import { carryCaret } from '../../src/engine/adapter'
-import type { Control } from '../../src/engine/document'
+import { carryCaret, reconcile } from '../../src/engine/adapter'
+import { parse, project, type Control } from '../../src/engine/document'
+import { selection } from '../../src/engine/edits'
 import { TRICKY_FRAGMENTS } from './arbitraries/text'
 
 // carryCaret: where a caret in one text belongs in the text an app put in its place.
@@ -13,7 +14,7 @@ const text = fc
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
-const endsInSpace = (value: string) => /[^\S\n]$/.test(value)
+const endsInHorizontalSpace = (value: string) => /[\t\p{Zs}]$/u.test(value)
 
 describe('carryCaret', () => {
   test.prop([text, text])('leaves a caret where it is in an unchanged text', (before, after) => {
@@ -26,12 +27,12 @@ describe('carryCaret', () => {
   })
 
   test.prop([text, text])('stays before text appended at the end', (before, appended) => {
-    fc.pre(before.length > 0 && !endsInSpace(appended))
+    fc.pre(before.length > 0 && !endsInHorizontalSpace(appended))
     expect(carryCaret(before, place(before), before + appended)).toBe(before.length)
   })
 
-  test.prop([text, text, fc.constantFrom(' ', '\t', '\u00a0')])(
-    'goes after text appended at the end that ends in a space',
+  test.prop([text, text, fc.constantFrom(' ', '\t', '\u00a0', '\u2003')])(
+    'goes after text appended at the end that ends in a horizontal space',
     (before, appended, space) => {
       const next = before + appended + space
       expect(carryCaret(before, place(before), next)).toBe(next.length)
@@ -39,17 +40,20 @@ describe('carryCaret', () => {
   )
 
   test.prop([text, text, text])(
-    'stays at the start when what followed it loses its start or its end',
+    'stays at the start when what followed it is trimmed from either end',
     (start, kept, end) => {
       expect(carryCaret(start + kept + end, place(''), kept)).toBe(0)
     }
   )
 
-  test.prop([text, text, text])(
-    'has a place at the start when what followed it still starts alike',
-    (start, after, other) => {
-      fc.pre(start.length > 0)
-      expect(carryCaret(start + after, place(''), start + other)).not.toBeNull()
+  test.prop([text, text])(
+    'stays at the start when text is appended after what followed it',
+    (after, appended) => {
+      fc.pre(after.length > 0 && appended.length > 0)
+      const next = after + appended
+      const tail = next.slice(next.length - after.length)
+      fc.pre(fold(tail) !== fold(after))
+      expect(carryCaret(after, place(''), next)).toBe(0)
     }
   )
 
@@ -76,26 +80,40 @@ describe('carryCaret', () => {
     expect(carryCaret('aİ', place('a'), 'i\u0307')).toBeNull()
   })
 
-  it('is nowhere at the start when what followed it is gone', () => {
+  it('is nowhere at the start when what followed it is replaced or wrapped', () => {
     expect(carryCaret('b', place(''), '(b)')).toBeNull()
+    expect(carryCaret('(b)', place(''), '((b))')).toBeNull()
+    expect(carryCaret('(b)', place(''), '((-b-))')).toBeNull()
     expect(carryCaret('bc', place(''), 'XYZ')).toBeNull()
+    expect(carryCaret('bc', place(''), 'banana')).toBeNull()
+    expect(carryCaret(' bc', place(''), ' XYZ')).toBeNull()
+    expect(carryCaret('İx', place(''), 'IYZ')).toBeNull()
+    expect(carryCaret('e\u0301x', place(''), 'eXYZ')).toBeNull()
   })
 
-  it('stays before text appended at the end of a string', () => {
+  it('stays before non-space text, line breaks, and BOM appended at the end of a string', () => {
     expect(carryCaret('abx', place('abx'), 'abx!')).toBe(3)
     expect(carryCaret('5', place('5'), '5%')).toBe(1)
     expect(carryCaret('ab', place('ab'), 'ab\n')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\r')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\u2028')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\u2029')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\f')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\v')).toBe(2)
+    expect(carryCaret('ab', place('ab'), 'ab\ufeff')).toBe(2)
   })
 
-  it('goes after text appended at the end that ends in a space', () => {
+  it('goes after text appended at the end that ends in a horizontal space', () => {
     expect(carryCaret('a,', place('a,'), 'a, ')).toBe(3)
     expect(carryCaret('- a\n', place('- a\n'), '- a\n- ')).toBe(6)
+    expect(carryCaret('a,', place('a,'), 'a,\u2003')).toBe(3)
   })
 
-  it('stays at the start when the text after it is trimmed or changed further on', () => {
+  it('stays at the start when the text after it is kept at the start or trimmed', () => {
     expect(carryCaret(',234', place(''), '234')).toBe(0)
     expect(carryCaret(' bc', place(''), 'BC')).toBe(0)
-    expect(carryCaret('bc (3)', place(''), 'bc (2)')).toBe(0)
+    expect(carryCaret(' bc ', place(''), 'bc')).toBe(0)
+    expect(carryCaret('bc', place(''), 'bc!')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
   })
@@ -111,6 +129,9 @@ describe('carryCaret', () => {
         expect(end.length === after.length && fold(end) === fold(after)).toBe(false)
         if (before.length > 0) {
           expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
+        } else {
+          expect(fold(next).startsWith(fold(after))).toBe(false)
+          expect(fold(after).includes(fold(next))).toBe(false)
         }
         return
       }
@@ -120,9 +141,56 @@ describe('carryCaret', () => {
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
-        at === 0 && fold(next).codePointAt(0) === fold(after).codePointAt(0),
+        at === 0 && fold(next).startsWith(fold(after)),
         at === 0 && fold(after).includes(fold(next)),
       ]).toContain(true)
+    }
+  )
+
+  test.prop([text, text, text, text])(
+    'keeps any non-empty selection in place when the owner keeps the text and appends more',
+    (prefix, selected, suffix, appended) => {
+      fc.pre(selected.length > 0 && appended.length > 0)
+      // Normalize \r like a textarea control so projected control offsets match string offsets.
+      const clean = (s: string) => s.replaceAll(/\r\n?/g, '\n')
+      const proposed = clean(prefix + selected + suffix)
+      const added = clean(appended)
+      fc.pre(added.length > 0)
+      const start = clean(prefix).length
+      const end = start + clean(selected).length
+      fc.pre(start < end)
+      const baseDoc = parse(`${proposed}__base`, [])
+      const baseView = project(baseDoc, false)
+      const propDoc = parse(proposed, [])
+      const propView = project(propDoc, false)
+      const nextDoc = parse(proposed + added, [])
+      const range = selection(start, end)
+      const result = reconcile(
+        { view: baseView, selection: range },
+        {
+          base: baseView,
+          change: {
+            type: 'changed',
+            doc: propDoc,
+            view: propView,
+            selection: range,
+            restoreSelection: false,
+            queries: 'refresh',
+            cause: { type: 'input' },
+            removedAtomic: [],
+            splice: {
+              replaced: { start: 0 as never, end: 0 as never },
+              inserted: { start: 0 as never, end: 0 as never },
+            },
+          },
+          target: {},
+        },
+        nextDoc,
+        false,
+        range
+      )
+      expect(result.restore).toEqual(range)
+      expect(result.dropped).toBe(false)
     }
   )
 })

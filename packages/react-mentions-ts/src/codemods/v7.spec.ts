@@ -1064,11 +1064,25 @@ describe('names of a block', () => {
       ['Editor', 'namespace Editor { export const RegExp = (prefix: string) => prefix }'],
       ['Editor', 'namespace Editor { export function RegExp(prefix: string) { return prefix } }'],
       ['Editor', 'declare namespace Editor { const RegExp: (prefix: string) => string }'],
+      ['Editor', 'declare namespace Editor { function RegExp(prefix: string): string }'],
+      ['Editor', 'declare namespace Editor { export function RegExp(prefix: string): string }'],
+      [
+        'Editor',
+        'declare namespace Editor { function f(prefix: string): string; export { f as RegExp } }',
+      ],
+      [
+        'Editor',
+        'const f = (prefix: string) => prefix\ndeclare namespace Editor { export { f as RegExp } }',
+      ],
       ['App.Editor', 'namespace App.Editor { export const RegExp = (prefix: string) => prefix }'],
       ['App.Editor', 'namespace App { export const RegExp = (prefix: string) => prefix }'],
       [
         'App.Editor',
         'declare namespace App { namespace Editor { const RegExp: (prefix: string) => string } }',
+      ],
+      [
+        'App.Editor',
+        'namespace App { export declare namespace Editor { const RegExp: (prefix: string) => string } }',
       ],
       ['Editor', 'namespace Editor { export import RegExp = Other.RegExp }'],
     ])('does not take what a part of %s exports for the global RegExp: %s', (name, part) => {
@@ -1080,37 +1094,97 @@ describe('names of a block', () => {
       expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
     })
 
-    it('leaves a const that another part exports for review', () => {
+    it.each([
+      ['an exported const', "namespace Editor { export const FORMAT = '@__id__' }"],
+      ['an ambient function', 'declare namespace Editor { function FORMAT(): string }'],
+    ])('leaves a name that another part exports for review: %s', (_name, part) => {
       const { output, report } = lines(
         "const FORMAT = '#__id__'",
-        "namespace Editor { export const FORMAT = '@__id__' }",
+        part,
         'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
       expect(output).toBeUndefined()
       expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
     })
 
-    it('tells private namespaces of one name apart', () => {
-      const { output } = lines(
+    it('tells private namespaces of one name apart across parent parts, but merges them in one part', () => {
+      const acrossParts = lines(
         "const FORMAT = '#__id__'",
         "namespace App { namespace Editor { export const FORMAT = '@__id__' } }",
         'namespace App { namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> } }'
       )
-      expect(output).toContain('createMarkupSerializer("#__id__")')
+      expect(acrossParts.output).toContain('createMarkupSerializer("#__id__")')
+
+      const samePart = lines(
+        "const FORMAT = '#__id__'",
+        `namespace App {
+          namespace Editor { export const FORMAT = '@__id__' }
+          namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }
+        }`
+      )
+      expect(samePart.output).toBeUndefined()
+      expect(samePart.report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic')
+      )
     })
 
     it.each([
       ['a name another part keeps to itself', "namespace Editor { const FORMAT = '@__id__' }"],
       ['a type', 'namespace Editor { export type FORMAT = string }'],
       ['an import it keeps to itself', 'declare namespace Editor { import FORMAT = Other.FORMAT }'],
+      [
+        'a name hidden by an export list in an ambient part',
+        'declare namespace Editor { const FORMAT: string; export {} }',
+      ],
+      [
+        'a type-only alias in an ambient export list',
+        'declare namespace Editor { type T = string; export { T as FORMAT } }',
+      ],
       ['another namespace', "namespace Other { export const FORMAT = '@__id__' }"],
       ['one inside another', "namespace Other.Editor { export const FORMAT = '@__id__' }"],
+      ['a string-named ambient module', 'declare module "Editor" { const FORMAT: string }'],
     ])('reads past %s', (_name, part) => {
       const { output } = lines(
         "const FORMAT = '#__id__'",
         part,
         'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
+      expect(output).toContain('createMarkupSerializer("#__id__")')
+    })
+
+    it.each([
+      [
+        'a private declare namespace inside a non-ambient parent',
+        'namespace App { declare namespace Editor { const FORMAT: string } }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+      ],
+      [
+        'a private dotted declare namespace inside a non-ambient parent',
+        'namespace App { declare namespace Editor.Sub { const FORMAT: string } }',
+        'namespace App.Editor.Sub { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+      ],
+      [
+        'a nested namespace hidden by an export list in an ambient parent',
+        'declare namespace App { namespace Editor { const FORMAT: string }; export {} }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+      ],
+      [
+        'declare global beside namespace global',
+        'declare global { const FORMAT: string }',
+        'namespace global { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+      ],
+      [
+        'a namespace inside declare global beside namespace global.Editor',
+        'declare global { namespace Editor { const FORMAT: string } }',
+        'namespace global { export namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> } }',
+      ],
+      [
+        'a namespace inside a string-named ambient module',
+        'declare module "foo" { namespace Editor { const FORMAT: string } }',
+        'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+      ],
+    ])('does not merge across %s', (_name, other, target) => {
+      const { output } = lines("const FORMAT = '#__id__'", other, target)
       expect(output).toContain('createMarkupSerializer("#__id__")')
     })
 

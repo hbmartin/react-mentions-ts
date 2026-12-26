@@ -159,22 +159,38 @@ describe('a caret in a value the owner made of an edit', () => {
   })
 
   it.each([
-    ['abx', 1, '!', 'abx!'],
-    ['Write!', 5, '!', 'Write!!'],
-    ['Write!', 5, '?!', 'Write!?!'],
-    ['ab', 0, 'ab', 'abab'],
+    ['abx', 1, 3, '!', 'abx!'],
+    ['Write!', 5, 6, '!', 'Write!!'],
+    ['Write!', 5, 6, '?!', 'Write!?!'],
+    ['Write!', 4, 5, '!', 'Write!!'],
+    ['Write!', 0, 5, '!', 'Write!!'],
+    ['Write!.', 4, 5, '!.', 'Write!.!.'],
+    ['Write!.', 5, 6, '!.', 'Write!.!.'],
+    ['ab', 0, 1, '!', 'ab!'],
+    ['ab', 0, 2, 'ab', 'abab'],
+    ['a,', 1, 2, ' ', 'a, '],
   ])(
-    'keeps a range at the end of %j, from %i, before %j put after it',
-    (text, start, added, shown) => {
+    'keeps a non-empty range [%i, %i] in %j before %j put after it',
+    (text, start, end, added, shown) => {
       render(<Changing initial="a" transform={(value) => `${value}${added}`} />)
       const input = caret(1)
       fireEvent.input(input, {
-        target: { value: text, selectionStart: start, selectionEnd: text.length },
+        target: { value: text, selectionStart: start, selectionEnd: end },
       })
       expect(input.value).toBe(shown)
-      expect([input.selectionStart, input.selectionEnd]).toEqual([start, text.length])
+      expect([input.selectionStart, input.selectionEnd]).toEqual([start, end])
     }
   )
+
+  it('keeps a range before appended text even when the owner also changes letter case', () => {
+    render(<Changing initial="a" transform={(value) => `${value.toUpperCase()}!`} />)
+    const input = caret(1)
+    fireEvent.input(input, {
+      target: { value: 'Write!', selectionStart: 5, selectionEnd: 6 },
+    })
+    expect(input.value).toBe('WRITE!!')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([5, 6])
+  })
 
   it('goes after the text an owner puts in a cleared field', () => {
     render(<Changing initial="ab" transform={(value) => value || 'none'} />)
@@ -184,7 +200,7 @@ describe('a caret in a value the owner made of an edit', () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4])
   })
 
-  it.each(['XYZ', 'WXYZ'])(
+  it.each(['XYZ', 'WXYZ', 'AXYZ'])(
     'drops a select-all range when the owner keeps neither side: %s',
     async (other) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -461,23 +477,33 @@ describe('the development warning for a dropped caret', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
-  it('warns when the caret is at the start and the owner keeps nothing that followed it', async () => {
-    function Deleting() {
-      const [value, setValue] = useState('ab')
-      return (
-        <MentionsInput value={value} onMentionsChange={(change) => setValue(masked(change.value))}>
-          <Mention data={people} />
-        </MentionsInput>
-      )
+  it.each([
+    ['wrapped', 'ab', 'b', masked, '(b)'],
+    ['wrapped with the same leading character', 'a(b)', '(b)', masked, '((-b-))'],
+    ['replaced with text sharing the first letter', 'abc', 'bc', () => 'banana', 'banana'],
+  ] as const)(
+    'warns when the caret is at the start and the owner keeps nothing that followed it: %s',
+    async (_name, initial, left, transform, shown) => {
+      function Deleting() {
+        const [value, setValue] = useState<string>(initial)
+        return (
+          <MentionsInput
+            value={value}
+            onMentionsChange={(change) => setValue(transform(change.value))}
+          >
+            <Mention data={people} />
+          </MentionsInput>
+        )
+      }
+      render(<Deleting />)
+      const input = caret(1)
+      fireEvent.input(input, { target: { value: left, selectionStart: 0, selectionEnd: 0 } })
+      expect(input.value).toBe(shown)
+      expect(input.selectionStart).toBe(shown.length)
+      await flushMicrotasks()
+      expect(warn).toHaveBeenCalledOnce()
     }
-    render(<Deleting />)
-    const input = caret(1)
-    fireEvent.input(input, { target: { value: 'b', selectionStart: 0, selectionEnd: 0 } })
-    expect(input.value).toBe('(b)')
-    expect(input.selectionStart).toBe(3)
-    await flushMicrotasks()
-    expect(warn).toHaveBeenCalledOnce()
-  })
+  )
 
   it('stays silent when singleLine toggles on the same commit as a transform', async () => {
     const ref = createRef<MentionsInputHandle>()
