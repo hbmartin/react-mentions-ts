@@ -34,7 +34,7 @@ describe('the trigger and definition of a Mention', () => {
 })
 
 describe('a definition without a serializer', () => {
-  const display = { kind: 'person', displayTransform: (id: string | number) => String(id) }
+  const display = { kind: 'person', displayTransform: String }
 
   it('is enough for a Mention', () => {
     assertType(<Mention definition={display} data={people} />)
@@ -70,7 +70,7 @@ describe('what a pick reports', () => {
       expectTypeOf(choice?.id).toEqualTypeOf<string | number | undefined>()
       expectTypeOf(choice?.display).toEqualTypeOf<string | undefined>()
       // @ts-expect-error The ranges of the list's match are not part of the item.
-      void choice?.highlights
+      assertType(choice?.highlights)
     }
     assertType(typed)
   })

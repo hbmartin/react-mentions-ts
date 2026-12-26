@@ -130,12 +130,13 @@ module.exports = function migrate(file, api, options = {}) {
     ) {
       return undefined
     }
-    // The end of its line, unless more code follows there.
+    // The end of its line, unless more code follows there. One comment may.
     const newline = file.source.indexOf('\n', statement.end)
     const end = newline === -1 ? file.source.length : newline
-    return /^\s*(\/\/.*|\/\*.*\*\/)?\s*$/u.test(file.source.slice(statement.end, end))
-      ? end
-      : undefined
+    const rest = file.source.slice(statement.end, end).trim()
+    const comment =
+      rest.startsWith('//') || (rest.startsWith('/*') && rest.indexOf('*/', 2) === rest.length - 2)
+    return rest === '' || comment ? end : undefined
   }
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
@@ -326,7 +327,12 @@ module.exports = function migrate(file, api, options = {}) {
         'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
       )
     }
-    const indent = '\n' + /[\t ]*$/u.exec(file.source.slice(0, top))[0]
+    // The block takes the indentation of what it goes above.
+    let margin = top
+    while (file.source[margin - 1] === ' ' || file.source[margin - 1] === '\t') {
+      margin -= 1
+    }
+    const indent = '\n' + file.source.slice(margin, top)
     edits.push([
       top,
       top,

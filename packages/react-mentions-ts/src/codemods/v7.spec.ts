@@ -219,6 +219,8 @@ describe('a stable definition', () => {
     function declared(id) { return String(id) }
     const one = (id) => String(id), other = 1
     const busy = (id) => String(id); track()
+    const noted = (id) => String(id); /* then */ track() /* done */
+    const remarked = (id) => String(id) /* why */
 
     /** The editor. */
     export function Editor({ passed }) {
@@ -244,6 +246,7 @@ describe('a stable definition', () => {
 
   it.each([
     ['earlier', ' // how an id reads\n    ', '\n    function declared'],
+    ['remarked', ' /* why */\n    ', '\n\n    /** The editor. */'],
     ['later', '\n    ', ''],
   ])('becomes a constant below the const that holds its transform %s', (transform, gap, rest) => {
     const { output, report } = run(editor(transform))
@@ -263,6 +266,7 @@ describe('a stable definition', () => {
     // More code can run between such a const and a constant placed below its statement.
     ['one', ''],
     ['busy', ''],
+    ['noted', ''],
     // The component would read the new function, and a constant the old one.
     ['declared', '\n    declared = (id) => String(id).toUpperCase()'],
   ])(
