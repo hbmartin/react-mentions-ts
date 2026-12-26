@@ -454,7 +454,7 @@ describe('PBT-026 in a single-line input beside a mention it hides', () => {
           data={people}
           definition={{
             ...person,
-            displayTransform: (id, display) => (id === '8' ? '' : (display ?? id)),
+            displayTransform: (id, display) => (id === '8' ? '' : (display ?? String(id))),
           }}
         />
       </MentionsInput>

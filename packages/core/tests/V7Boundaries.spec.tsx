@@ -409,7 +409,7 @@ describe('PBT-026 a single-line input that shows nothing holds nothing', () => {
             data={people}
             definition={{
               ...person,
-              displayTransform: (id, display) => (id === '8' ? '' : (display ?? id)),
+              displayTransform: (id, display) => (id === '8' ? '' : (display ?? String(id))),
             }}
           />
         </MentionsInput>
