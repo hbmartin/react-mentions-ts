@@ -32,6 +32,7 @@ jobs:
       - run: pnpm fmt:check
       - run: pnpm lint
       - run: pnpm knip
+      - run: pnpm dupes
 
   typecheck:
     runs-on: ubuntu-latest
