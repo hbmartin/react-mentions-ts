@@ -4,10 +4,12 @@
 // constant below the imports.
 module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
-  // recast normalizes line endings to LF before assigning AST offsets, so edit against LF and
-  // restore CRLF at the end when the input used it.
-  const crlf = file.source.includes('\r\n')
+  // recast normalizes line endings to LF before assigning AST offsets, so the edits are found
+  // in LF text and made in the file's own, which keeps the line endings of all they don't touch.
   const source = file.source.replace(/\r\n?/g, '\n')
+  const returns = Array.from(file.source.matchAll(/\r\n/g), (match, count) => match.index - count)
+  const original = (offset) => offset + returns.filter((at) => at < offset).length
+  const eol = /\r?\n/.exec(file.source)?.[0] ?? '\n'
   const root = j(source)
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
@@ -54,16 +56,55 @@ module.exports = function migrate(file, api, options = {}) {
   // The definitions to declare, by the place each goes.
   const placed = new Map()
   const factory = local('createMarkupSerializer') || 'createMarkupSerializer'
-  const read = (node) => source.slice(node.start, node.end)
+  const read = (node) => file.source.slice(original(node.start), original(node.end))
   const attr = (node, name) => node.attributes.find((item) => item.name?.name === name)
   const expr = (attribute) => attribute?.value?.expression ?? attribute?.value
   const literal = (node) => (typeof node?.value === 'string' ? node.value : undefined)
-  // The one declaration of a name that the code at this path sees.
-  const binding = (path, name) => {
-    const bindings = path.scope?.lookup(name)?.getBindings()
-    const found = bindings && Object.hasOwn(bindings, name) ? bindings[name] : undefined
-    return found?.length === 1 ? found[0] : undefined
+  // Quoted JSX text over several lines: compilers differ in what they make of the line break.
+  const spansLines = (attribute) =>
+    literal(attribute?.value) !== undefined && read(attribute.value).includes('\n')
+  // The format 6.0.0 stores for a trigger with no markup. A trigger that looks like a template
+  // gets the default one.
+  const formatOf = (trigger = '@') =>
+    (/__(?:id|display)__/u.test(trigger) ? '@' : trigger) + '[__display__](__id__)'
+  // The node whose code sees this declaration. ast-types gives every name inside a function or
+  // the module to the whole of it, but all save a var or a parameter belong to their block.
+  const regionOf = (declared, scope) => {
+    for (let path = declared.parent; path && path.node !== scope.node; path = path.parent) {
+      const { type, kind } = path.node
+      if (/^(?:Class|Function)Declaration$/u.test(type) || /^(?:const|let|using)$/u.test(kind)) {
+        do {
+          path = path.parent
+        } while (/^(?:Export\w+Declaration|SwitchCase|LabeledStatement)$/u.test(path.node.type))
+        return path.node
+      }
+    }
+    return scope.node
   }
+  // The declaration of a name that the code at this path sees, and its scope. The innermost
+  // region wins; one that declares the name twice has no single declaration.
+  const lookup = (path, name) => {
+    const around = []
+    for (let at = path; at; at = at.parent) {
+      around.push(at.node)
+    }
+    for (let scope = path.scope?.lookup(name); scope; scope = scope.parent?.lookup(name)) {
+      const bindings = scope.getBindings()
+      const depths = new Map()
+      for (const declared of Object.hasOwn(bindings, name) ? bindings[name] : []) {
+        const depth = around.indexOf(regionOf(declared, scope))
+        if (depth !== -1) {
+          depths.set(depth, [...(depths.get(depth) ?? []), declared])
+        }
+      }
+      if (depths.size) {
+        const nearest = depths.get(Math.min(...depths.keys()))
+        return nearest.length === 1 ? { declared: nearest[0], scope } : undefined
+      }
+    }
+    return undefined
+  }
+  const binding = (path, name) => lookup(path, name)?.declared
   // Follow a name to the value of its const in this file, and to the place whose names that
   // value reads: a name inside it can mean something else where the element is. An import,
   // a parameter or a reassigned variable has no value to read here, and comes back as the
@@ -187,9 +228,10 @@ module.exports = function migrate(file, api, options = {}) {
     if (!transform) {
       return top
     }
-    const declared = transform.type === 'Identifier' ? binding(path, transform.name) : undefined
+    const { declared, scope } =
+      (transform.type === 'Identifier' && lookup(path, transform.name)) || {}
     const statement = declared && statementOf(declared)
-    if (!statement || !path.scope.lookup(transform.name).isGlobal) {
+    if (!statement || !scope.isGlobal) {
       return undefined
     }
     const declaration = statement.declaration ?? statement
@@ -208,6 +250,34 @@ module.exports = function migrate(file, api, options = {}) {
       return undefined
     }
     return endOfLineIfClear(statement.end)
+  }
+  // The edits that take out these attributes with the blanks that set them apart, or with the
+  // whole of their lines where nothing else is on them.
+  const removals = (attributes) => {
+    const runs = []
+    for (const { start, end } of attributes.filter(Boolean).sort((a, b) => a.start - b.start)) {
+      const last = runs.at(-1)
+      if (last && /^[\t ]*$/u.test(source.slice(last.end, start))) {
+        last.end = end
+      } else {
+        runs.push({ start, end })
+      }
+    }
+    return runs.map(({ start, end }) => {
+      let from = start
+      while (/[\t ]/u.test(source[from - 1])) {
+        from -= 1
+      }
+      let to = end
+      while (/[\t ]/u.test(source[to])) {
+        to += 1
+      }
+      if (source[from - 1] === '\n') {
+        return source[to] === '\n' ? [from, to + 1, ''] : [start, to, '']
+      }
+      // The blanks before it stay when they are all that parts its neighbours.
+      return /[\s/>]/u.test(source[end]) ? [from, end, ''] : [start, end, '']
+    })
   }
   const groups = new Map()
   root.find(j.JSXOpeningElement, { name: { name: component } }).forEach((path) => {
@@ -249,12 +319,12 @@ module.exports = function migrate(file, api, options = {}) {
     const markup = expr(attr(element, 'markup'))
     const transform = expr(attr(element, 'displayTransform'))
     const markupResolved = markup ? resolve(path, markup) : undefined
-    const base = markupResolved
-      ? literal(markupResolved.node)
-      : (trigger ?? '@') + '[__display__](__id__)'
+    const base = markupResolved ? literal(markupResolved.node) : formatOf(trigger)
     const markupName = markupResolved?.names[0]
     const uncertain =
       element.attributes.some((attribute) => attribute.type === 'JSXSpreadAttribute') ||
+      spansLines(attr(element, 'trigger')) ||
+      spansLines(attr(element, 'markup')) ||
       (trigger === undefined && !pattern(triggerValue) && !markup)
     group.push({ path, element, trigger, base, markup, markupName, transform, uncertain })
   })
@@ -331,12 +401,7 @@ module.exports = function migrate(file, api, options = {}) {
       if (transform) {
         fields.push('displayTransform: ' + read(transform))
       }
-      for (const name of ['markup', 'displayTransform']) {
-        const node = attr(element, name)
-        if (node) {
-          edits.push([node.start, node.end, ''])
-        }
-      }
+      edits.push(...removals([attr(element, 'markup'), attr(element, 'displayTransform')]))
       if (markupName && base !== undefined) {
         // Its text is copied: a serializer is declared before the constant is set.
         api.report(
@@ -393,7 +458,7 @@ module.exports = function migrate(file, api, options = {}) {
   for (const [at, declarations] of placed) {
     if (at !== top) {
       const line = source.slice(source.lastIndexOf('\n', at - 1) + 1)
-      const indent = '\n' + /^[\t ]*/u.exec(line)[0]
+      const indent = eol + /^[\t ]*/u.exec(line)[0]
       edits.push([at, at, closed(at, indent + declarations.join(indent))])
     }
   }
@@ -412,22 +477,24 @@ module.exports = function migrate(file, api, options = {}) {
     while (source[margin - 1] === ' ' || source[margin - 1] === '\t') {
       margin -= 1
     }
-    const indent = '\n' + source.slice(margin, top)
+    const indent = eol + source.slice(margin, top)
     edits.push([
       top,
       top,
       above
         ? closed(top, declarations.join(indent)) + indent
-        : '\n' + closed(top, declarations.join('\n')) + '\n',
+        : eol + closed(top, declarations.join(eol)) + eol,
     ])
   }
-  const output = edits
-    .sort((a, b) => b[0] - a[0])
+  // From the end of the file up. Of two edits at one place, what is taken out goes before what
+  // is put in.
+  return edits
+    .sort((a, b) => b[0] - a[0] || b[1] - a[1])
     .reduce(
-      (text, [start, end, replacement]) => text.slice(0, start) + replacement + text.slice(end),
-      source
+      (text, [start, end, replacement]) =>
+        text.slice(0, original(start)) + replacement + text.slice(original(end)),
+      file.source
     )
-  return crlf ? output.replace(/\n/g, '\r\n') : output
 }
 module.exports.parser = 'tsx'
 

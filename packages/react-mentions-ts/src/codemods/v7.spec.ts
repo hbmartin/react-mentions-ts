@@ -570,3 +570,220 @@ const a = <Box><Mention trigger="#" markup="#__id__" /></Box>`)
     expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
   })
 })
+
+describe("a trigger that contains a template's placeholder", () => {
+  it.each(['@[__display__](__id__)', '~__id__', '~__display__'])(
+    'stores the default format, as in v6: %s',
+    (trigger) => {
+      const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const format = (id) => String(id)
+      const a = <Box><Mention trigger="${trigger}" displayTransform={format} /></Box>`)
+      expect(output).toContain(
+        'const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)")'
+      )
+    }
+  )
+
+  it('shares the numbering of a sibling that stores the default format too', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const a = <Box><Mention trigger="@[__display__](__id__)" /><Mention /></Box>`)
+    expect(report).not.toHaveBeenCalled()
+    expect(output).toContain(
+      'const mentionSerializer1 = createMarkupSerializer("@[__display__](__id__)|0")'
+    )
+    expect(output).toContain(
+      'const mentionSerializer2 = createMarkupSerializer("@[__display__](__id__)|1")'
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+})
+
+describe('an attribute it takes out', () => {
+  const element = (source: string) => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+const format = (id) => String(id)
+const a = <Box>${source}</Box>`)
+    return output!.slice(output!.indexOf('<Box>') + 5, output!.indexOf('</Box>'))
+  }
+
+  it.each([
+    ['last', '<Mention trigger="#" markup="#__id__" />', '<Mention definition={D} trigger="#" />'],
+    [
+      'last, unspaced',
+      '<Mention trigger="#" markup="#__id__"/>',
+      '<Mention definition={D} trigger="#"/>',
+    ],
+    ['first', '<Mention markup="#__id__" trigger="#" />', '<Mention definition={D} trigger="#" />'],
+    ['alone', '<Mention markup="#__id__" />', '<Mention definition={D} />'],
+    [
+      'between others',
+      '<Mention<P> trigger="#" markup="#__id__" displayTransform={format} data={p} />',
+      '<Mention<P> definition={D} trigger="#" data={p} />',
+    ],
+    [
+      'with no space after it',
+      '<Mention loud markup="#__id__"data={p} />',
+      '<Mention definition={D} loud data={p} />',
+    ],
+    [
+      'on lines of its own',
+      '<Mention\n  trigger="#"\n  markup="#__id__"\n  displayTransform={\n    format\n  }\n  data={p}\n/>',
+      '<Mention definition={D}\n  trigger="#"\n  data={p}\n/>',
+    ],
+    [
+      'on one line with the other one',
+      '<Mention\n  markup="#__id__" displayTransform={format}\n  data={p}\n/>',
+      '<Mention definition={D}\n  data={p}\n/>',
+    ],
+    [
+      'at the start of a line',
+      '<Mention\n  markup="#__id__" displayTransform={format} data={p}\n/>',
+      '<Mention definition={D}\n  data={p}\n/>',
+    ],
+    [
+      'before the end of the element',
+      '<Mention\n  data={p}\n  markup="#__id__" />',
+      '<Mention definition={D}\n  data={p}\n  />',
+    ],
+    [
+      'among comments',
+      '<Mention\n  // What it stores.\n  markup="#__id__" // For good.\n  /* Who. */ displayTransform={format}\n  data={p}\n/>',
+      '<Mention definition={D}\n  // What it stores.\n  // For good.\n  /* Who. */\n  data={p}\n/>',
+    ],
+  ])('leaves no gap: %s', (_name, source, expected) => {
+    expect(element(source)).toBe(expected.replace('D', 'mentionDefinition1'))
+  })
+})
+
+describe('names of a block', () => {
+  it('does not read a template from a const of a block the element is not in', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor({ on }) {
+        if (on) { const FORMAT = 'other:__id__'; log(FORMAT) }
+        for (const FORMAT of []) log(FORMAT)
+        switch (on) { case 1: const FORMAT = 'third:__id__'; log(FORMAT) }
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(output).toContain('createMarkupSerializer("#__id__")')
+    expect(output).not.toContain('createMarkupSerializer("other')
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Remove FORMAT'))
+  })
+
+  it('reads the const of the innermost block the element is in', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      function Editor({ on }) {
+        const FORMAT = '#__id__'
+        if (on) {
+          const FORMAT = 'other:__id__'
+          return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+        }
+        return FORMAT
+      }`)
+    expect(output).toContain('createMarkupSerializer("other:__id__")')
+  })
+
+  it.each(["team.kind = '@'", 'delete team.kind'])(
+    'finds a write below a block that declares a namesake: %s',
+    (write) => {
+      const { output, report } =
+        run(`import { Mention, createMarkupSerializer } from 'react-mentions-ts'
+      const teamSerializer = createMarkupSerializer('@[__display__](team:__id__)')
+      const team = { kind: 'team', serializer: teamSerializer }
+      function configure(on) {
+        if (on) { const team = { kind: 'local' }; log(team) }
+        ${write}
+      }
+      const a = <Box>
+        <Mention definition={team} trigger="~" />
+        <Mention trigger="@" markup="@[__display__](user:__id__)" />
+      </Box>`)
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic definition')
+      )
+    }
+  )
+
+  it('finds an assignment to a transform below a block that declares a namesake', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      function format(id) { return String(id) }
+      function configure(on) {
+        if (on) { let format = 1; log(format) }
+        format = (id) => String(id).toUpperCase()
+      }
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>`)
+    expect(output).not.toContain('mentionDefinition')
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
+  })
+
+  it('lifts a definition whose transform has a namesake in another block', () => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const format = (id) => String(id)
+      function Editor({ on }) {
+        if (on) { const format = 1; log(format) }
+        return <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>
+      }`)
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#" />')
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('keeps a definition inline when its transform is of the block or the parameters', () => {
+    for (const [parameter, statement] of [
+      ['format', ''],
+      ['', 'const format = (id) => String(id)'],
+      ['', 'function format(id) { return String(id) }'],
+    ]) {
+      const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const format = (id) => id
+      function Editor(${parameter}) {
+        { ${statement}
+          return <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box> }
+      }`)
+      expect(output).not.toContain('mentionDefinition')
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('stays inline'))
+    }
+  })
+})
+
+describe('line endings', () => {
+  it('changes none of the text it does not migrate', () => {
+    const before = `import { Mention } from 'react-mentions-ts'\n`
+    const after = `const b = <Box><Mention trigger="a\nb" /></Box>\r\nconst c = 1\n`
+    const { output } = run(
+      `${before}const a = <Box><Mention trigger="#" markup="#__id__" /></Box>\r\n${after}`
+    )
+    expect(output!.startsWith(before)).toBe(true)
+    expect(
+      output!.endsWith(
+        `const a = <Box><Mention definition={mentionDefinition1} trigger="#" /></Box>\r\n${after}`
+      )
+    ).toBe(true)
+    // What it adds ends as the file's first line does.
+    expect(output!.slice(before.length, output!.indexOf('const a'))).not.toContain('\r')
+  })
+
+  it('copies an inline transform with the line endings it has', () => {
+    const transform = '(id) => {\r\n  return `a\n${id}`\r\n}'
+    const { output } = run(
+      `import { Mention } from 'react-mentions-ts'\r\nconst a = <Box><Mention trigger="#" displayTransform={${transform}} /></Box>\r\n`
+    )
+    expect(output).toContain(`displayTransform: ${transform}}} trigger="#" />`)
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    ['markup', 'trigger="#" markup="#\n__id__"'],
+    ['markup', 'trigger="#" markup="#\r\n__id__"'],
+    ['trigger', 'trigger="a\r\nb" displayTransform={format}'],
+  ])('reports a %s that spans lines, whose text depends on the compiler', (_name, props) => {
+    for (const options of [{}, { serializerExpressions: true }]) {
+      const { output, report } = run(
+        `import { Mention } from 'react-mentions-ts'\nconst a = <Box><Mention ${props} /></Box>`,
+        options
+      )
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    }
+  })
+})
