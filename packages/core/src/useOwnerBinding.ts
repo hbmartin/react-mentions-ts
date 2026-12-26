@@ -112,7 +112,7 @@ export function useOwnerBinding(
       if (
         process.env.NODE_ENV !== 'production' &&
         !warned.current &&
-        dropped &&
+        dropped === true &&
         actual &&
         observed?.target === input &&
         doc.value !== '' &&

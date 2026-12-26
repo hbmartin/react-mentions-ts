@@ -541,8 +541,10 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       isInlineAutocomplete,
       hasInlineSuggestion,
       suggestionsLayoutKey: placementContent(),
-      selectionStart: state.selectionStart,
-      selectionEnd: state.selectionEnd,
+      // The frame's, not the state's: a value of the owner's own has no selection until the DOM
+      // is read, so no caret marker to measure in a list that stays mounted.
+      selectionStart: frame.selection?.start ?? null,
+      selectionEnd: frame.selection?.end ?? null,
       generatedId: state.generatedId,
     }
     const decision = getViewSyncDecision(previousCommit, currentCommit)
@@ -568,6 +570,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     previousCommitRef.current = currentCommit
   }, [
     argsRef,
+    args.frame.selection?.end,
+    args.frame.selection?.start,
     args.frame.view,
     args.hasInlineSuggestion,
     args.isInlineAutocomplete,
@@ -577,8 +581,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.props.suggestionsPlacement,
     args.props.suggestionsPortalHost,
     args.state.generatedId,
-    args.state.selectionEnd,
-    args.state.selectionStart,
     args.suggestionsLayoutKey,
     // A ref from the caller: the same object every render.
     inputElementRef,

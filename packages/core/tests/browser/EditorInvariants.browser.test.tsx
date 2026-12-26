@@ -439,6 +439,46 @@ it('keeps a plain-text mention closed and preserves mounted rows on transformed 
   expect(document.querySelector('[role=option]')).toBeNull()
 })
 
+it('keeps the suggestions at the caret in every frame of a transformed edit', async () => {
+  const [padding, before] = [60, 'Hello there @']
+  function Shouting() {
+    const [value, setValue] = useState(`${before} zz`)
+    return (
+      <div style={{ padding, width: 500 }}>
+        <MentionsInput
+          value={value}
+          onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+        >
+          <Mention data={people} />
+        </MentionsInput>
+      </div>
+    )
+  }
+  await renderBrowser(<Shouting />)
+  const input = await place(before.length)
+  const lefts: number[] = []
+  let watching = true
+  const watch = () => {
+    const list = document.querySelector('[data-slot=suggestions]')
+    if (list) lefts.push(list.getBoundingClientRect().left)
+    if (watching) requestAnimationFrame(watch)
+  }
+  requestAnimationFrame(watch)
+  // The list opens on the first letter and stays mounted through the second.
+  await userEvent.keyboard('a')
+  await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+  await paint()
+  const opened = lefts.at(-1)!
+  await userEvent.keyboard('d')
+  await paint()
+  watching = false
+  expect(input.value).toBe('HELLO THERE @AD ZZ')
+  expect(opened).toBeGreaterThan(padding)
+  // Without a place, the list is drawn at the start of the page.
+  expect(Math.min(...lefts)).toBe(opened)
+  expect(lefts.at(-1)).toBeGreaterThan(opened)
+})
+
 it('warns in development when the owner keeps neither side of the caret and it jumps', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const paired = (value: string) =>

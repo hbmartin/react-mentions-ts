@@ -85,6 +85,16 @@ describe('a caret in a value the owner made of an edit', () => {
     ['text put after it', 'ab', 1, 'x', (value) => `${value}!`, 'axb!', 2],
     ['text put after it at the end', 'ab', 2, 'x', (value) => `${value}!`, 'abx!', 3],
     ['a suffix added to an empty field', '', 0, '5', (value) => `${value}%`, '5%', 1],
+    ['a line break put after it at the end', 'ab', 2, 'x', (value) => `${value}\n`, 'abx\n', 3],
+    [
+      'a space put after it at the end',
+      'a',
+      1,
+      ',',
+      (value) => value.replace(/,$/, ', '),
+      'a, ',
+      3,
+    ],
     ['a mention before it', '@[Ada](7)ab', 4, 'x', upperCase, 'ADAAXB', 5],
   ] satisfies [string, string, number, string, (value: string) => string, string, number][])(
     'stays by the text beside it: %s',
@@ -95,6 +105,28 @@ describe('a caret in a value the owner made of an edit', () => {
       act(() => ref.current?.insertText(text))
       expect(input.value).toBe(shown)
       expect([input.selectionStart, input.selectionEnd]).toEqual([expected, expected])
+    }
+  )
+
+  it.each([
+    ['a thousands separator', '1,234', ',234', (value: string) => value.replace(/^,/, ''), '234'],
+    ['a trimmed start', 'a bc', ' bc', (value: string) => value.trimStart(), 'bc'],
+    ['text put after it', 'abc', 'bc', (value: string) => `${value}!`, 'bc!'],
+  ] as const)(
+    'stays at the start after its first character is deleted: %s',
+    async (_name, initial, left, transform, shown) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        render(<Changing initial={initial} transform={transform} />)
+        const input = caret(1)
+        fireEvent.input(input, { target: { value: left, selectionStart: 0, selectionEnd: 0 } })
+        expect(input.value).toBe(shown)
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, 0])
+        await new Promise<void>((resolve) => queueMicrotask(resolve))
+        expect(warn).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
     }
   )
 
