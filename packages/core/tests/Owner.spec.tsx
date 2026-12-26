@@ -144,6 +144,14 @@ describe('a caret in a value the owner made of an edit', () => {
     }
   )
 
+  it('goes after the text an owner puts in a cleared field', () => {
+    render(<Changing initial="ab" transform={(value) => value || 'none'} />)
+    const input = caret(2)
+    fireEvent.input(input, { target: { value: '', selectionStart: 0, selectionEnd: 0 } })
+    expect(input.value).toBe('none')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4])
+  })
+
   it.each(['XYZ', 'WXYZ'])(
     'drops a select-all range when the owner keeps neither side: %s',
     async (other) => {

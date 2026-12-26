@@ -72,6 +72,7 @@ function carrySelection(
   // A selection at the end of the text has nothing after it to follow. Where the owner put more
   // text there, it stays, or its start would follow a copy of what it selects.
   if (
+    selection.start < selection.end &&
     selection.end === text.length &&
     next.length > text.length &&
     sameLetters(next.slice(0, text.length), text)
