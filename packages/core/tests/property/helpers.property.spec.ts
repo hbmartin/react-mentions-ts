@@ -1,12 +1,7 @@
 import { fc, test } from '@fast-check/vitest'
-import { createElement, Fragment } from 'react'
 import { describe, expect, it } from 'vitest'
-import type { SuggestionsMap } from '../../src/types'
-import countSuggestions from '../../src/utils/countSuggestions'
-import flattenSuggestions from '../../src/utils/flattenSuggestions'
 import getSubstringIndex from '../../src/utils/getSubstringIndex'
 import omit from '../../src/utils/omit'
-import spliceString from '../../src/utils/spliceString'
 import { TRICKY_FRAGMENTS } from './arbitraries/text'
 import { KNOWN_BUGS, avoids, knownBug } from './knownBugs'
 
@@ -204,75 +199,6 @@ describe('omit properties', () => {
       for (const key of expected) {
         expect(result[key]).toBe(record[key])
       }
-    }
-  )
-})
-
-describe('spliceString properties', () => {
-  test.prop([
-    fc.string({ maxLength: 12 }),
-    fc.integer({ min: -3, max: 15 }),
-    fc.integer({ min: -3, max: 15 }),
-    fc.string({ maxLength: 4 }),
-  ])(
-    'keeps what is before start and after end, and puts the insert between',
-    (text, start, end, insert) => {
-      const from = Math.min(Math.max(0, start), text.length)
-      const to = Math.max(from, Math.min(Math.max(0, end), text.length))
-      fc.pre(start <= end)
-
-      expect(spliceString(text, start, end, insert)).toBe(
-        text.slice(0, from) + insert + text.slice(to)
-      )
-    }
-  )
-})
-
-describe('flattenSuggestions properties', () => {
-  const suggestionsCase = fc
-    .array(fc.nat({ max: 3 }), { minLength: 1, maxLength: 4 })
-    .chain((counts) =>
-      fc.record({
-        counts: fc.constant(counts),
-        present: fc.array(fc.boolean(), { minLength: counts.length, maxLength: counts.length }),
-        extraKey: fc.option(fc.integer({ min: counts.length, max: counts.length + 3 }), {
-          nil: undefined,
-        }),
-      })
-    )
-
-  test.prop([suggestionsCase])(
-    'lists suggestions by child, then leftover keys in ascending order, and counts them all',
-    ({ counts, present, extraKey }) => {
-      const queryInfo = { childIndex: 0, query: '', querySequenceStart: 0, querySequenceEnd: 0 }
-      const suggestions: SuggestionsMap = {}
-      for (const [childIndex, count] of counts.entries()) {
-        if (present[childIndex]) {
-          suggestions[childIndex] = {
-            queryInfo,
-            results: Array.from({ length: count }, (_, index) => ({
-              id: `${childIndex}-${index}`,
-            })),
-          }
-        }
-      }
-      if (extraKey !== undefined) {
-        suggestions[extraKey] = { queryInfo, results: [{ id: `extra-${extraKey}` }] }
-      }
-      const children = createElement(
-        Fragment,
-        null,
-        counts.map((_, index) => createElement('span', { key: index }))
-      ).props.children
-
-      const flattened = flattenSuggestions(children, suggestions)
-      const expected = Object.keys(suggestions)
-        .map(Number)
-        .toSorted((left, right) => left - right)
-        .flatMap((key) => suggestions[key].results.map(({ id }) => id))
-
-      expect(flattened.map(({ result }) => result.id)).toEqual(expected)
-      expect(countSuggestions(suggestions)).toBe(flattened.length)
     }
   )
 })

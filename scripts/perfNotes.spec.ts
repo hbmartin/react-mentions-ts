@@ -21,7 +21,7 @@ const PERF_NOTES_CLI_PATH = path.resolve(process.cwd(), 'scripts/perf-notes.mjs'
 const SAMPLE_PERF_OUTPUT = `
 [perf] array-provider-scan-count {"scanCount":5,"resultCount":5}
 [perf] accent-provider-scan-count {"scanCount":5,"resultCount":5}
-[perf] controlled-keystroke {"getPlainTextCalls":0,"deriveMentionValueSnapshotCalls":1,"prepareMentionsInputChildrenCalls":1}
+[perf] controlled-keystroke {"deriveMentionValueSnapshotCalls":1,"prepareMentionsInputChildrenCalls":1}
 [perf] selection-only {"deriveMentionValueSnapshotCalls":0}
 [perf] inline-layout {"calculateSuggestionsPositionCalls":0,"calculateInlineSuggestionPositionCalls":1}
 [perf] overlay-layout {"calculateSuggestionsPositionCalls":2,"calculateInlineSuggestionPositionCalls":0}
@@ -29,7 +29,7 @@ const SAMPLE_PERF_OUTPUT = `
 [perf] debounced-async-query {"providerCalls":1}
 [perf] stale-async-result {"staleResultApplications":0,"freshResultApplications":1}
 [perf] long-document-caret-mapping {"deriveMentionValueSnapshotCalls":1}
-[perf] paste-replace-mention {"editCalls":1,"getPlainTextCalls":1}
+[perf] paste-replace-mention {"editCalls":1}
 [perf] delete-around-mention {"editCalls":1}
 [perf] multiple-trigger-query-routing {"activeProviderCalls":2,"inactiveProviderCalls":0,"prepareMentionsInputChildrenCalls":0}
 [perf] overlay-navigation-layout {"calculateSuggestionsPositionCalls":0,"calculateInlineSuggestionPositionCalls":0}
@@ -232,7 +232,6 @@ describe('perfNotes', () => {
         },
         'controlled-keystroke': {
           deriveMentionValueSnapshotCalls: 1,
-          getPlainTextCalls: 0,
           prepareMentionsInputChildrenCalls: 1,
         },
         'controlled-rerender-stability': {
@@ -271,7 +270,6 @@ describe('perfNotes', () => {
         },
         'paste-replace-mention': {
           editCalls: 1,
-          getPlainTextCalls: 1,
         },
         'selection-only': {
           deriveMentionValueSnapshotCalls: 0,
@@ -335,7 +333,7 @@ describe('perfNotes', () => {
   it('skips metrics that are absent from an older baseline note', () => {
     const baseline = parsePerfOutput(`
 [perf] array-provider-scan-count {"scanCount":5,"resultCount":5}
-[perf] controlled-keystroke {"getPlainTextCalls":0,"deriveMentionValueSnapshotCalls":1,"prepareMentionsInputChildrenCalls":1}
+[perf] controlled-keystroke {"deriveMentionValueSnapshotCalls":1,"prepareMentionsInputChildrenCalls":1}
 [perf] selection-only {"deriveMentionValueSnapshotCalls":0}
 [perf] inline-layout {"calculateSuggestionsPositionCalls":0,"calculateInlineSuggestionPositionCalls":1}
 [perf] overlay-layout {"calculateSuggestionsPositionCalls":2,"calculateInlineSuggestionPositionCalls":0}

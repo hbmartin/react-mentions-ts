@@ -83,7 +83,6 @@ interface CommandArgumentParseState {
 const PERF_COMPARISON_MANIFEST = [
   ['array-provider-scan-count', 'scanCount'],
   ['accent-provider-scan-count', 'scanCount'],
-  ['controlled-keystroke', 'getPlainTextCalls'],
   ['controlled-keystroke', 'deriveMentionValueSnapshotCalls'],
   ['controlled-keystroke', 'prepareMentionsInputChildrenCalls'],
   ['selection-only', 'deriveMentionValueSnapshotCalls'],
@@ -97,7 +96,6 @@ const PERF_COMPARISON_MANIFEST = [
   ['stale-async-result', 'staleResultApplications'],
   ['long-document-caret-mapping', 'deriveMentionValueSnapshotCalls'],
   ['paste-replace-mention', 'editCalls'],
-  ['paste-replace-mention', 'getPlainTextCalls'],
   ['delete-around-mention', 'editCalls'],
   ['multiple-trigger-query-routing', 'activeProviderCalls'],
   ['multiple-trigger-query-routing', 'inactiveProviderCalls'],

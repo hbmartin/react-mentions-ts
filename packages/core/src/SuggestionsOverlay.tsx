@@ -12,12 +12,16 @@ import type {
   QueryInfo,
   SuggestionDataItem,
 } from './types'
-import type { FlattenedSuggestion } from './utils/flattenSuggestions'
+
+export interface SuggestionRow<Extra extends Record<string, unknown> = Record<string, unknown>> {
+  result: SuggestionDataItem<Extra>
+  queryInfo: QueryInfo
+}
 
 interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record<string, unknown>> {
   readonly id?: string
-  readonly rows: FlattenedSuggestion<Extra>[]
-  readonly onFocusedOption?: (option: HTMLLIElement | null, row: FlattenedSuggestion<Extra>) => void
+  readonly rows: SuggestionRow<Extra>[]
+  readonly onFocusedOption?: (option: HTMLLIElement | null, row: SuggestionRow<Extra>) => void
   readonly a11ySuggestionsListLabel?: string
   readonly focusIndex: number
   readonly position?: 'absolute' | 'fixed'

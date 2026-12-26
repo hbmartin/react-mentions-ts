@@ -3,7 +3,6 @@ import { describe, expect } from 'vitest'
 import { parse } from '../../src/engine/document'
 import { edit, selection } from '../../src/engine/edits'
 import type { EditResult, Frame } from '../../src/engine/edits'
-import getPlainText from '../../src/utils/getPlainText'
 import { domainConfig, domainValueModel } from './arbitraries/domain'
 import {
   applyControlEditToModel,
@@ -97,7 +96,7 @@ describe('engine input edit properties (6.0: applyChangeToValue)', () => {
       const { config } = model.configCase
       const result = applyNativeEdit(model, plainEdit)
 
-      expect(controlTextOf(getPlainText(result, config))).toBe(plainEdit.newPlain)
+      expect(controlTextOf(parse(result, config).plainText)).toBe(plainEdit.newPlain)
       expect(
         parse(result, config).occurrences.map((occurrence) => {
           const { id, display } = toExpectedMention(config, occurrence)
@@ -124,7 +123,9 @@ describe('engine input edit properties (6.0: applyChangeToValue)', () => {
     ({ model, edit: plainEdit, stale }) => {
       const result = applyNativeEdit(model, plainEdit, { start: stale, end: stale })
 
-      expect(controlTextOf(getPlainText(result, model.configCase.config))).toBe(plainEdit.newPlain)
+      expect(controlTextOf(parse(result, model.configCase.config).plainText)).toBe(
+        plainEdit.newPlain
+      )
     }
   )
 

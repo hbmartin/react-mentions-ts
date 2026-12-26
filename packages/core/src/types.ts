@@ -123,15 +123,6 @@ export interface SuggestionQueryState<
   }
 }
 
-export type SuggestionsMap<Extra extends Record<string, unknown> = Record<string, unknown>> =
-  Record<
-    number,
-    {
-      queryInfo: QueryInfo
-      results: SuggestionDataItem<Extra>[]
-    }
-  >
-
 export type MentionRenderSuggestion<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > = (

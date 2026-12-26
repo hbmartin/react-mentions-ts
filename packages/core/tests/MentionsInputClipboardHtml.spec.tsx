@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import type { Mock } from 'vitest'
 import { Mention, MentionsInput } from '../src/index'
 import type { MentionsInputChangeEvent } from '../src/types'
-import { buildMentionsClipboardHtml } from '../src/utils/mentionsClipboard'
+import { clipboardHtmlOf } from './clipboardPayload'
 import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 
@@ -46,7 +46,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     textarea.setSelectionRange(0, 0)
 
     const copiedMarkup = 'ping @[Second](second) and @[Third](third)'
-    const html = buildMentionsClipboardHtml(copiedMarkup, [
+    const html = clipboardHtmlOf(copiedMarkup, [
       {
         ...DEFAULT_MENTION_PROPS,
         data: [],
@@ -71,7 +71,7 @@ describe('MentionsInput clipboard HTML fidelity', () => {
     textarea.setSelectionRange(0, 0)
 
     const copiedMarkup = 'ping @[Second](second)\nand @[Third](third)'
-    const html = buildMentionsClipboardHtml(copiedMarkup, [
+    const html = clipboardHtmlOf(copiedMarkup, [
       {
         ...DEFAULT_MENTION_PROPS,
         data: [],

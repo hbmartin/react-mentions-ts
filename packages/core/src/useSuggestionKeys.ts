@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { InputElement, MentionsInputProps } from './types'
-import type { FlattenedSuggestion } from './utils/flattenSuggestions'
+import type { SuggestionRow } from './SuggestionsOverlay'
 import type { useSuggestionsQuery } from './useSuggestionsQuery'
 import type { useMentionsEditing } from './useMentionsEditing'
 import { useEventCallback } from './utils/useEventCallback'
@@ -18,10 +18,10 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
   suggestionsQuery: ReturnType<typeof useSuggestionsQuery<Extra>>,
   editing: ReturnType<typeof useMentionsEditing<Extra>>
 ) {
-  const mounted = useRef<{ option: HTMLLIElement; row: FlattenedSuggestion<Extra> } | null>(null)
+  const mounted = useRef<{ option: HTMLLIElement; row: SuggestionRow<Extra> } | null>(null)
   const [hasOption, setHasOption] = useState(false)
   const onFocusedOption = useEventCallback(
-    (option: HTMLLIElement | null, row: FlattenedSuggestion<Extra>) => {
+    (option: HTMLLIElement | null, row: SuggestionRow<Extra>) => {
       if (option) {
         mounted.current = { option, row }
         setHasOption(true)

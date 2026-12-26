@@ -28,7 +28,7 @@ Pull requests are encouraged. If you want to add a feature or fix a bug:
 2. [Create a separate branch](https://docs.github.com/en/desktop/contributing-and-collaborating-using-github-desktop/managing-branches) for your changes
 3. Make your changes, and ensure that it is formatted by oxfmt
 4. Write tests that validate your change and/or fix.
-5. Run `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm dupes`
+5. Run `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm dupes && pnpm knip`
 6. If coding a new feature, please add the examples to the example app (`/demo/src/examples`) and add the docs to the `README.md` file.
 7. Push your branch and open a PR 🚀
 

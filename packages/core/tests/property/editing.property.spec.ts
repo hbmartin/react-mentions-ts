@@ -8,7 +8,6 @@ import type { MentionComponentProps } from '../../src/types'
 import { parse, project } from '../../src/engine/document'
 import { copy, edit, selection } from '../../src/engine/edits'
 import type { EditResult, Frame, Intent } from '../../src/engine/edits'
-import getPlainText from '../../src/utils/getPlainText'
 import { getTrustedClipboardMarkup } from '../../src/utils/mentionsClipboard'
 import { domainContentOptions, domainValueModel } from './arbitraries/domain'
 import {
@@ -206,7 +205,7 @@ describe('engine editing properties (6.0: MentionsInputEditing)', { timeout }, (
       }
       // The text flavour is what the control shows; the markup keeps the stored CRs.
       expect(fragment?.text).toBe(controlTextOf(model.plain).slice(start, end))
-      expect(getPlainText(fragment?.markup ?? '', config)).toBe(
+      expect(parse(fragment?.markup ?? '', config).plainText).toBe(
         model.plain.slice(grown.start, grown.end)
       )
     }
@@ -284,7 +283,7 @@ describe('engine editing properties (6.0: MentionsInputEditing)', { timeout }, (
       edit(frameFor(cut.value, config, cut.caret), { type: 'paste', text: clipboard })
     )
 
-    expect(controlTextOf(getPlainText(pasted.value, config))).toBe(controlTextOf(model.plain))
+    expect(controlTextOf(parse(pasted.value, config).plainText)).toBe(controlTextOf(model.plain))
     if (!expected.guard && !holdsFreeCarriageReturn(model, expected.plain)) {
       expect(pasted.value).toBe(model.value)
     }
@@ -391,7 +390,9 @@ describe('engine editing properties (6.0: MentionsInputEditing)', { timeout }, (
         data: plainEdit.inserted === '' ? null : plainEdit.inserted,
         composing: false,
       })
-      expect(controlTextOf(getPlainText(value, model.configCase.config))).toBe(plainEdit.newPlain)
+      expect(controlTextOf(parse(value, model.configCase.config).plainText)).toBe(
+        plainEdit.newPlain
+      )
     }
   )
 
