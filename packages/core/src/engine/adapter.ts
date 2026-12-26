@@ -31,8 +31,9 @@ const sameLetters = (left: string, right: string) =>
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
  * it, or else after what preceded it, if that is still there in any letter case. A caret at the
- * start stays there unless the text after it is gone or has more before it. One at the end goes
- * after what the owner added only if that ends in a space, as after a comma, to type on from.
+ * start stays there when what followed it is kept at the start or trimmed from either end. One
+ * at the end of non-empty text goes after what the owner added only if that ends in a horizontal
+ * space, as after a comma, to type on from.
  */
 export function carryCaret(text: string, at: Control, next: string): Control | null {
   const from = next.length - (text.length - at)
@@ -41,14 +42,14 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    // The new text starts with the same letter, or is what a cut at either end left of the old.
+    // The new text still starts with the old, or is what a cut at either end left of it.
     const [before, after] = [letters(text), letters(next)]
-    return before.codePointAt(0) === after.codePointAt(0) || before.includes(after) ? at : null
+    return after.startsWith(before) || before.includes(after) ? at : null
   }
   if (
     at > 0 &&
     sameLetters(next.slice(0, at), text.slice(0, at)) &&
-    !(atEnd && /[^\S\n]$/.test(next.slice(at)))
+    !(atEnd && /[\t\p{Zs}]$/u.test(next.slice(at)))
   ) {
     return Math.min(at, next.length) as Control
   }
@@ -76,18 +77,20 @@ function carrySelection(
   }
   const { text } = change.view
   const next = view.text
-  // A selection at the end of the text has nothing after it to follow. Where the owner put more
-  // text there, it stays, or its start would follow a copy of what it selects.
+  // Where the owner kept the text and put more after it, a non-empty selection stays where it
+  // was instead of letting either end jump into an appended copy of what followed it.
   if (
     selection.start < selection.end &&
-    selection.end === text.length &&
     next.length > text.length &&
     sameLetters(next.slice(0, text.length), text)
   ) {
     return { restore: selection, dropped: false }
   }
   const start = carryCaret(text, selection.start, next)
-  const end = selection.end === selection.start ? start : carryCaret(text, selection.end, next)
+  const end =
+    start === null || selection.end === selection.start
+      ? start
+      : carryCaret(text, selection.end, next)
   return start === null || end === null || start > end
     ? { restore: null, dropped: true }
     : { restore: { start, end }, dropped: false }

@@ -457,26 +457,81 @@ it('keeps the suggestions at the caret in every frame of a transformed edit', as
   await renderBrowser(<Shouting />)
   const input = await place(before.length)
   const lefts: number[] = []
+  let rafId = 0
   let watching = true
   const watch = () => {
     const list = document.querySelector('[data-slot=suggestions]')
     if (list) lefts.push(list.getBoundingClientRect().left)
-    if (watching) requestAnimationFrame(watch)
+    if (watching) rafId = requestAnimationFrame(watch)
   }
-  requestAnimationFrame(watch)
-  // The list opens on the first letter and stays mounted through the second.
-  await userEvent.keyboard('a')
-  await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
-  await paint()
-  const opened = lefts.at(-1)!
-  await userEvent.keyboard('d')
-  await paint()
-  watching = false
-  expect(input.value).toBe('HELLO THERE @AD ZZ')
-  expect(opened).toBeGreaterThan(padding)
-  // Without a place, the list is drawn at the start of the page.
-  expect(Math.min(...lefts)).toBe(opened)
-  expect(lefts.at(-1)).toBeGreaterThan(opened)
+  rafId = requestAnimationFrame(watch)
+  try {
+    // The list opens on the first letter and stays mounted through the second.
+    await userEvent.keyboard('a')
+    await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    await paint()
+    const opened = lefts.at(-1)!
+    await userEvent.keyboard('d')
+    await paint()
+    expect(input.value).toBe('HELLO THERE @AD ZZ')
+    expect(opened).toBeGreaterThan(padding)
+    // Without a place, the list is drawn at the start of the page.
+    expect(Math.min(...lefts)).toBe(opened)
+    expect(lefts.at(-1)).toBeGreaterThan(opened)
+  } finally {
+    watching = false
+    cancelAnimationFrame(rafId)
+  }
+})
+
+it('keeps above-placed wrapping suggestions clear of the input in every frame of a transformed edit', async () => {
+  const longPeople = [
+    { id: '1', display: 'Ada Lovelace, mathematician and pioneer of computing' },
+    { id: '2', display: 'Alan Turing, computer scientist and logician' },
+  ]
+  function AboveShouting() {
+    const [value, setValue] = useState('@ zz')
+    return (
+      <div style={{ paddingTop: 260, paddingLeft: 40, width: 180 }}>
+        <MentionsInput
+          value={value}
+          suggestionsPlacement="above"
+          onMentionsChange={(change) => setValue(change.value.toUpperCase())}
+        >
+          <Mention data={longPeople} debounceMs={50} />
+        </MentionsInput>
+      </div>
+    )
+  }
+  await renderBrowser(<AboveShouting />)
+  const input = await place(1)
+  const bottoms: number[] = []
+  let rafId = 0
+  let watching = true
+  const watch = () => {
+    const list = document.querySelector('[data-slot=suggestions]')
+    if (list) bottoms.push(list.getBoundingClientRect().bottom)
+    if (watching) rafId = requestAnimationFrame(watch)
+  }
+  rafId = requestAnimationFrame(watch)
+  try {
+    await userEvent.keyboard('a')
+    await vi.waitFor(() => expect(document.querySelector('[role=option]')).not.toBeNull())
+    await paint()
+    const openedBottom = bottoms.at(-1)!
+    expect(openedBottom).toBeLessThan(input.getBoundingClientRect().bottom)
+    bottoms.length = 0
+    await userEvent.keyboard('d')
+    await paint()
+    expect(input.value).toBe('@AD ZZ')
+    expect(bottoms.length).toBeGreaterThan(0)
+    // Clearing suggestionsPosition on Commit 1 drops `width`, unwrapping items during Commit 2's
+    // height measurement and letting the re-wrapped list drop below its anchored bottom for a frame.
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(openedBottom + 1)
+  } finally {
+    watching = false
+    cancelAnimationFrame(rafId)
+  }
 })
 
 it('warns in development when the owner keeps neither side of the caret and it jumps', async () => {
