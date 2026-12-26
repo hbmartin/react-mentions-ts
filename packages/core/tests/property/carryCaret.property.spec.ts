@@ -71,6 +71,14 @@ describe('carryCaret', () => {
     expect(carryCaret(grouped(from), place(''), grouped(to))).toBe(0)
   })
 
+  test.prop([fc.stringMatching(/^[-*>.( ]{1,4}[a-z\d]$/), text, text])(
+    'stays at the start when text that starts with punctuation is changed after its first letter',
+    (start, before, after) => {
+      fc.pre(!fold(start + after).endsWith(fold(start + before)))
+      expect(carryCaret(start + before, place(''), start + after)).toBe(0)
+    }
+  )
+
   test.prop([fc.stringMatching(/^[a-z\d]{1,6}$/), fc.integer({ min: 1, max: 3 })])(
     'is nowhere at the start of text in brackets that a mask wraps again',
     (inner, depth) => {
@@ -127,6 +135,7 @@ describe('carryCaret', () => {
     expect(carryCaret('😀bc', place(''), '😁bc')).toBeNull()
     expect(carryCaret('a😀 draft', place(''), 'a😁 done')).toBeNull()
     expect(carryCaret('(x))', place(''), '((-x-)-))')).toBeNull()
+    expect(carryCaret('()', place(''), '((-))')).toBeNull()
     // One letter is left, by chance.
     expect(carryCaret('b.', place(''), 'banana')).toBeNull()
   })
@@ -161,6 +170,8 @@ describe('carryCaret', () => {
     expect(carryCaret('bc', place(''), 'b-c')).toBe(0)
     expect(carryCaret('teh cat...', place(''), 'the cat...')).toBe(0)
     expect(carryCaret('i ma', place(''), 'i am')).toBe(0)
+    expect(carryCaret('- call  Sam...', place(''), '- call Sam...')).toBe(0)
+    expect(carryCaret('- hte cat...', place(''), '- the cat...')).toBe(0)
     expect(carryCaret(':) helo', place(''), ':) hello')).toBe(0)
     expect(carryCaret('😀😀 x', place(''), '😀😀 y')).toBe(0)
     expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
