@@ -1010,6 +1010,52 @@ describe('names of a block', () => {
     expect(overloadedFn.report).not.toHaveBeenCalled()
   })
 
+  const format = 'function format(id: string) { return String(id) }'
+  it.each([
+    ['a namespace below it', `${format}\nnamespace format { export const x = 1 }`],
+    ['an ambient one above it', `declare namespace format { let displayName: string }\n${format}`],
+    [
+      'exported ones',
+      `export ${format}\n${'export namespace format { export let x: 1 }\n'.repeat(2)}`,
+    ],
+  ])('lifts a definition whose transform is a function merged with %s', (_name, declarations) => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      ${declarations}
+      const a = <Box><Mention trigger="#" markup="#__id__" displayTransform={format} /></Box>`)
+    expect(output).toContain(
+      'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1, displayTransform: format }'
+    )
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#" />')
+    expect(report).not.toHaveBeenCalled()
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    'import T = Other.T; export type X = T',
+    'import T = Other.T; export namespace Inner { export type X = T }',
+  ])('reads a const that shares its name with a namespace of types: %s', (body) => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      namespace FORMAT { ${body} }
+      const a = <Box><Mention trigger="#" markup={FORMAT} /></Box>`)
+    expect(output).toContain('createMarkupSerializer("#__id__")')
+    expect(output).toContain('<Mention definition={mentionDefinition1} trigger="#" />')
+  })
+
+  it.each([
+    'namespace FORMAT { export import T = Other.T }',
+    'namespace FORMAT { export const x = 1 }\nnamespace FORMAT { export const y = 1 }',
+  ])('does not read a const past a namespace that is a value: %s', (namespaces) => {
+    const { output, report } = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor() {
+        ${namespaces}
+        return <Box><Mention trigger="#" markup={FORMAT} /></Box>
+      }`)
+    expect(output).toBeUndefined()
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+  })
+
   it('keeps a function body var out of default parameter expressions and method parameters out of computed keys', () => {
     const defaultParamMarkup = run(`import { Mention } from 'react-mentions-ts'
       const FORMAT = '#__id__'
@@ -1194,6 +1240,29 @@ describe('line endings', () => {
     )
     expect(run(crOut).output).toBeUndefined()
   })
+
+  it.each([
+    ['LF', '/* a\rb */\n', '\n'],
+    ['CRLF', '/* a\rb */\r\n', '\r\n'],
+    ['CRLF, one of them damaged', '// a\r\r\n', '\r\n'],
+  ])(
+    'joins no added line with a stray CR above the imports of a file in %s',
+    (_name, header, eol) => {
+      const element = (props: string) => `const a = <Box><Mention ${props} /></Box>${eol}`
+      const imports = `${header}import { Mention } from 'react-mentions-ts'${eol}`
+      const { output } = run(imports + element('trigger="#" markup="#__id__"'))
+      expect(output).toBe(
+        [
+          `${imports}import { createMarkupSerializer } from "react-mentions-ts"`,
+          'const mentionSerializer1 = createMarkupSerializer("#__id__")',
+          'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }',
+          '',
+          element('definition={mentionDefinition1} trigger="#"'),
+        ].join(eol)
+      )
+      expect(run(output!).output).toBeUndefined()
+    }
+  )
 
   it('copies an inline transform with the line endings it has', () => {
     const transform = '(id) => {\r\n  return `a\n${id}`\r\n}'
