@@ -126,29 +126,42 @@ describe('a caret in a value the owner made of an edit', () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
   })
 
-  it('keeps a range before text appended at the end', () => {
-    render(<Changing initial="ab" transform={(value) => `${value}!`} />)
-    const input = caret(2)
-    fireEvent.input(input, { target: { value: 'abx', selectionStart: 1, selectionEnd: 3 } })
-    expect(input.value).toBe('abx!')
-    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 3])
-  })
-
-  it('drops a select-all range when the owner keeps neither side', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      render(<Changing initial="abc" transform={() => 'XYZ'} />)
-      const input = caret(3)
-      const restore = vi.spyOn(input, 'setSelectionRange')
-      fireEvent.input(input, { target: { value: 'abcd', selectionStart: 0, selectionEnd: 4 } })
-      expect(input.value).toBe('XYZ')
-      expect(restore).not.toHaveBeenCalled()
-      await new Promise<void>((resolve) => queueMicrotask(resolve))
-      expect(warn).toHaveBeenCalledOnce()
-    } finally {
-      warn.mockRestore()
+  it.each([
+    ['abx', 1, '!', 'abx!'],
+    ['Write!', 5, '!', 'Write!!'],
+    ['Write!', 5, '?!', 'Write!?!'],
+    ['ab', 0, 'ab', 'abab'],
+  ])(
+    'keeps a range at the end of %j, from %i, before %j put after it',
+    (text, start, added, shown) => {
+      render(<Changing initial="a" transform={(value) => `${value}${added}`} />)
+      const input = caret(1)
+      fireEvent.input(input, {
+        target: { value: text, selectionStart: start, selectionEnd: text.length },
+      })
+      expect(input.value).toBe(shown)
+      expect([input.selectionStart, input.selectionEnd]).toEqual([start, text.length])
     }
-  })
+  )
+
+  it.each(['XYZ', 'WXYZ'])(
+    'drops a select-all range when the owner keeps neither side: %s',
+    async (other) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        render(<Changing initial="abc" transform={() => other} />)
+        const input = caret(3)
+        const restore = vi.spyOn(input, 'setSelectionRange')
+        fireEvent.input(input, { target: { value: 'abcd', selectionStart: 0, selectionEnd: 4 } })
+        expect(input.value).toBe(other)
+        expect(restore).not.toHaveBeenCalled()
+        await new Promise<void>((resolve) => queueMicrotask(resolve))
+        expect(warn).toHaveBeenCalledOnce()
+      } finally {
+        warn.mockRestore()
+      }
+    }
+  )
 
   it('drops a range when carried start passes carried end', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
