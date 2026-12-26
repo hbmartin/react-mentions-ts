@@ -127,6 +127,13 @@ describe('a caret in a value the owner made of an edit', () => {
       'ello world',
     ],
     [
+      'collapsed spaces in a bullet that ends in dots',
+      ' - call  Sam...',
+      '- call  Sam...',
+      (value: string) => value.replaceAll(/ +/g, ' '),
+      '- call Sam...',
+    ],
+    [
       'digits grouped in twos',
       '06 12 34 56 78',
       '6 12 34 56 78',

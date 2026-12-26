@@ -31,16 +31,16 @@ const sameLetters = (left: string, right: string) =>
 // Text without what a mask or a number format puts in it.
 const bare = (text: string) => text.replaceAll(/[\p{P}\s]/gu, '')
 
-// Whether the first two characters are the same, or the last two. Punctuation and spaces alone
-// don't count: a mask that puts brackets around the text leaves those by chance.
-const sharesEdge = (text: string, next: string): boolean => {
-  const [first, second = ''] = text
-  const [start, end] = [first + second, text.slice(-2)]
-  return (
-    second !== '' &&
-    ((next.startsWith(start) && bare(start) !== '') || (next.endsWith(end) && bare(end) !== ''))
+// Whether two or more characters at the start are the same, or at the end, with a letter among
+// them. Punctuation and spaces alone don't count: a mask that puts brackets around the text leaves
+// those by chance, so any at that end are read up to the first letter.
+const sharesEdge = (text: string, next: string): boolean =>
+  [/^(?:[^\p{P}\s].|[\p{P}\s]+[^\p{P}\s])/su, /(?:.[^\p{P}\s]|[^\p{P}\s][\p{P}\s]+)$/su].some(
+    (edge) => {
+      const found = edge.exec(text)
+      return found !== null && found[0] === edge.exec(next)?.[0]
+    }
   )
-}
 
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
