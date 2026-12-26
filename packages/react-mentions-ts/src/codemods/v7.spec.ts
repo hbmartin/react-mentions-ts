@@ -683,6 +683,25 @@ describe('names of a block', () => {
     expect(output).toContain('createMarkupSerializer("other:__id__")')
   })
 
+  it('reads the const of a case in the cases, and not in the value they are tested for', () => {
+    const { output } = run(`import { Mention } from 'react-mentions-ts'
+      const FORMAT = '#__id__'
+      function Editor({ pick }) {
+        switch (pick(<Box><Mention trigger="#" markup={FORMAT} /></Box>)) {
+          case 1:
+            const FORMAT = 'other:__id__'
+          default:
+            return <Box><Mention trigger="@" markup={FORMAT} /></Box>
+        }
+      }`)
+    expect(output).toMatch(
+      /Serializer1 = createMarkupSerializer\("#__id__"\)[^]*Serializer2 = createMarkupSerializer\("other:__id__"\)/u
+    )
+    expect(output).toMatch(
+      /pick\(<Box><Mention definition=\{mentionDefinition1\}[^]*return <Box><Mention definition=\{mentionDefinition2\}/u
+    )
+  })
+
   it.each(["team.kind = '@'", 'delete team.kind'])(
     'finds a write below a block that declares a namesake: %s',
     (write) => {
