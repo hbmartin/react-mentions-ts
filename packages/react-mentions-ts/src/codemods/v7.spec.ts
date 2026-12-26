@@ -1056,6 +1056,63 @@ describe('names of a block', () => {
     expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
   })
 
+  describe('a namespace declared more than once', () => {
+    const lines = (...declarations: string[]) =>
+      run(`import { Mention } from 'react-mentions-ts'\n${declarations.join('\n')}`)
+
+    it.each([
+      ['Editor', 'namespace Editor { export const RegExp = (prefix: string) => prefix }'],
+      ['Editor', 'namespace Editor { export function RegExp(prefix: string) { return prefix } }'],
+      ['Editor', 'declare namespace Editor { const RegExp: (prefix: string) => string }'],
+      ['App.Editor', 'namespace App.Editor { export const RegExp = (prefix: string) => prefix }'],
+      ['App.Editor', 'namespace App { export const RegExp = (prefix: string) => prefix }'],
+    ])('does not take what a part of %s exports for the global RegExp: %s', (name, part) => {
+      const { output, report } = lines(
+        part,
+        `namespace ${name} { export const a = <Box><Mention trigger={RegExp('#')} displayTransform={label} /></Box> }`
+      )
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
+
+    it('reads a const that another part exports, not one of the file with its name', () => {
+      const { output } = lines(
+        "const FORMAT = '@__id__'",
+        'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }',
+        "namespace Editor { export const FORMAT = '#__id__' }"
+      )
+      expect(output).toContain('createMarkupSerializer("#__id__")')
+      expect(output).not.toContain('createMarkupSerializer("@__id__")')
+    })
+
+    it.each([
+      ['a name another part keeps to itself', "namespace Editor { const FORMAT = '@__id__' }"],
+      ['a type', 'namespace Editor { export type FORMAT = string }'],
+      ['another namespace', "namespace Other { export const FORMAT = '@__id__' }"],
+      ['one inside another', "namespace Other.Editor { export const FORMAT = '@__id__' }"],
+    ])('reads past %s', (_name, part) => {
+      const { output } = lines(
+        "const FORMAT = '#__id__'",
+        part,
+        'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(output).toContain('createMarkupSerializer("#__id__")')
+    })
+
+    it('sees a field that another part sets', () => {
+      const source = (write: string) => [
+        "import { createMarkupSerializer } from 'react-mentions-ts'",
+        "namespace Editor { export const team = { kind: 'team', serializer: createMarkupSerializer('@[__display__](team:__id__)') } }",
+        `namespace Editor { ${write} }`,
+        'namespace Editor { export const a = <Box><Mention trigger="@" definition={team} /><Mention trigger="#" markup="#__id__" /></Box> }',
+      ]
+      expect(lines(...source('export type T = string')).output).toContain('kind: "#"')
+      const { output, report } = lines(...source("team.kind = '#'"))
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
+  })
+
   it('keeps a function body var out of default parameter expressions and method parameters out of computed keys', () => {
     const defaultParamMarkup = run(`import { Mention } from 'react-mentions-ts'
       const FORMAT = '#__id__'
