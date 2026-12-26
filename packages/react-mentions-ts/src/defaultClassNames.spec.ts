@@ -214,6 +214,31 @@ describe('buildClassNames', () => {
     expect(degraded.control).toBeUndefined()
   })
 
+  it('passes an empty string on, so a class merger can tell it from a slot left out', () => {
+    // The last class given replaces the ones before it, and an empty one drops them.
+    const replace = (...parts: Array<string | undefined>): string =>
+      parts.findLast((part) => part !== undefined) ?? ''
+    const classNames = buildClassNames(replace, {
+      control: '',
+      input: '',
+      suggestionItem: () => '',
+      suggestionsStatus: '',
+    })
+
+    expect(classNames.control).toBeUndefined()
+    expect(resolve(classNames.input, { singleLine: true })).toBeUndefined()
+    expect(resolve(classNames.suggestionItem, { focused: false })).toBeUndefined()
+    expect(
+      resolve(classNames.suggestionsStatus, { type: 'empty', plainText: true })
+    ).toBeUndefined()
+    // Slots left out keep their defaults.
+    expect(classNames.suggestionDisplay).toBe('inline-block')
+
+    const focused = buildClassNames(replace, { suggestionItem: 'app', suggestionItemFocused: '' })
+    expect(resolve(focused.suggestionItem, { focused: false })).toBe('app')
+    expect(resolve(focused.suggestionItem, { focused: true })).toBeUndefined()
+  })
+
   it('gives a class function of the app the state of its slot', () => {
     const input = vi.fn(({ singleLine }: { singleLine: boolean }) => (singleLine ? 'one' : 'many'))
     const suggestionItem = vi.fn(({ focused }: { focused: boolean }) => (focused ? 'on' : 'off'))

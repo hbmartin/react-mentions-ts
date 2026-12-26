@@ -60,28 +60,31 @@ const staticClassNames: Record<StaticSlot, string | undefined> = {
 }
 const staticSlots = Object.keys(staticClassNames) as StaticSlot[]
 
-const normalizeClassName = (className: unknown): string | undefined =>
-  typeof className === 'string' && className.length > 0 ? className : undefined
-
 const resolve = <State>(
   className: SlotClassName<State> | undefined,
   state: State
-): string | undefined =>
-  normalizeClassName(typeof className === 'function' ? className(state) : className)
+): string | undefined => (typeof className === 'function' ? className(state) : className)
+
+// An app without type checking can pass anything, such as null or false.
+const stringOrUndefined = (className: unknown): string | undefined =>
+  typeof className === 'string' ? className : undefined
 
 /**
  * The class for each slot: its default classes and the app's, combined by the class merger.
  * A slot left with no class gets `undefined`, so it renders no empty `class` attribute.
+ * The merger gets an empty string as it is: to a merger of the app's own, it can mean no
+ * classes at all, where `undefined` means none were passed.
  */
 export const mergeSlotClassNames = (
   merge: ClassMerger,
   ...classNames: Array<string | undefined>
 ): string | undefined => {
-  const normalized = classNames.map((value) => normalizeClassName(value))
-  if (!normalized.some(Boolean)) {
+  const strings = classNames.map((value) => stringOrUndefined(value))
+  if (!strings.some(Boolean)) {
     return undefined
   }
-  return normalizeClassName(merge(...normalized))
+  const merged = stringOrUndefined(merge(...strings))
+  return merged === '' ? undefined : merged
 }
 
 /**
