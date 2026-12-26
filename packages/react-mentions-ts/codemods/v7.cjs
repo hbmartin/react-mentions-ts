@@ -18,7 +18,9 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return offset + lo
   }
-  const eol = /\r\n?|\n/.exec(file.source)?.[0] ?? '\n'
+  // The file's first LF or CRLF. A lone CR counts only in a file with neither: elsewhere it is
+  // a stray character, and lines joined with it show as one.
+  const eol = /\r?\n/.exec(file.source)?.[0] ?? (file.source.includes('\r') ? '\r' : '\n')
   const root = j(source)
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
@@ -117,6 +119,8 @@ module.exports = function migrate(file, api, options = {}) {
     else map.set(name, [idPath])
   }
   const addPattern = (map, patternPath) => walkPattern(patternPath, (id) => addBinding(map, id))
+  // Whether a namespace is a value at run time, by TypeScript's rule: not when it holds only
+  // types, and names it imports for its own use.
   const isInstantiatedNamespace = (node) => {
     const body = node?.body
     if (!body) return false
@@ -126,16 +130,10 @@ module.exports = function migrate(file, api, options = {}) {
       const inner = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
       if (!inner) return false
       if (inner.type === 'TSModuleDeclaration') return isInstantiatedNamespace(inner)
-      if (/^(?:TS(?:TypeAlias|Interface)Declaration|EmptyStatement)$/u.test(inner.type)) {
-        return false
-      }
-      if (
-        (inner.type === 'ImportDeclaration' || inner.type === 'TSImportEqualsDeclaration') &&
-        inner.importKind === 'type'
-      ) {
-        return false
-      }
-      return true
+      if (inner.type === 'TSImportEqualsDeclaration') return Boolean(inner.isExport)
+      return !/^(?:TS(?:TypeAlias|Interface)Declaration|ImportDeclaration|EmptyStatement)$/u.test(
+        inner.type
+      )
     })
   }
   const collectLexicalStmt = (map, stmtPath) => {
@@ -295,10 +293,20 @@ module.exports = function migrate(file, api, options = {}) {
         return undefined
     }
   }
+  // The one declaration among those a region has of a name. A namespace that shares its name
+  // with a function, class or enum adds to that value, before or after it, and declares no other.
+  const soleDeclaration = (found) => {
+    if (found.length === 1) return found[0]
+    const [value, ...others] = found.filter((id) => id.parent.node.type !== 'TSModuleDeclaration')
+    return others.length === 0 &&
+      /^(?:Function|Class|TSEnum)Declaration$/u.test(value?.parent.node.type)
+      ? value
+      : undefined
+  }
   // The declaration of a name that the code at this path sees, walking outward by lexical
   // region without ast-types Scope (which omits blocks, enums, static blocks and class names,
-  // and crashes on parameterless catch). Returns undefined when unbound; a region that declares
-  // the name twice returns `{ declared: undefined }` so callers still know it is shadowed.
+  // and crashes on parameterless catch). Returns undefined when unbound; a region with two
+  // values of the name returns `{ declared: undefined }` so callers still know it is shadowed.
   const lookup = (path, name) => {
     for (let prev = null, at = path; at; prev = at, at = at.parentPath) {
       const value = at.value
@@ -333,10 +341,7 @@ module.exports = function migrate(file, api, options = {}) {
       }
       const found = regionBindings(at)?.get(name)
       if (found) {
-        return {
-          declared: found.length === 1 ? found[0] : undefined,
-          isGlobal: value?.type === 'Program',
-        }
+        return { declared: soleDeclaration(found), isGlobal: value?.type === 'Program' }
       }
     }
     return undefined
