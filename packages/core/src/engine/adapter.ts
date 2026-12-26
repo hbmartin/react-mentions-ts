@@ -28,19 +28,112 @@ const letters = (text: string) => text.toLowerCase().toUpperCase()
 const sameLetters = (left: string, right: string) =>
   left === right || letters(left) === letters(right)
 
-// Text without what a mask or a number format puts in it.
-const bare = (text: string) => text.replaceAll(/[\p{P}\s]/gu, '')
+// Characters a mask, bullet, symbol prefix, or number format puts around content.
+const NON_CONTENT = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]/u
+const MARK = /^\p{M}$/u
+const EMOJI = /^\p{So}/u
+const isContent = (unit: string) => !NON_CONTENT.test(unit)
+const contentOf = (units: string[]) => units.filter((unit) => isContent(unit))
 
-// Whether two or more characters at the start are the same, or at the end, with a letter among
-// them. Punctuation and spaces alone don't count: a mask that puts brackets around the text leaves
-// those by chance, so any at that end are read up to the first letter.
-const sharesEdge = (text: string, next: string): boolean =>
-  [/^(?:[^\p{P}\s].|[\p{P}\s]+[^\p{P}\s])/su, /(?:.[^\p{P}\s]|[^\p{P}\s][\p{P}\s]+)$/su].some(
-    (edge) => {
-      const found = edge.exec(text)
-      return found !== null && found[0] === edge.exec(next)?.[0]
+// Groups code points into visual units (base + marks/skin-tone, flag pairs, emoji ZWJ chains).
+const unitsOf = (text: string): string[] => {
+  const units: string[] = []
+  let pendingFlag = false
+  let pendingJoin = false
+  for (const char of text) {
+    const code = Number(char.codePointAt(0))
+    const regional = code >= 0x1_f1_e6 && code <= 0x1_f1_ff
+    const last = units.length - 1
+    const previous = last === -1 ? '' : units[last]
+    if (pendingJoin) {
+      pendingJoin = false
+      if (EMOJI.test(char)) {
+        units[last] = `${previous}\u200D${char}`
+        continue
+      }
+      units.push('\u200D')
     }
+    if (char === '\u200D' && EMOJI.test(previous)) {
+      pendingJoin = true
+      pendingFlag = false
+    } else if (
+      (pendingFlag && regional) ||
+      (previous !== '' &&
+        isContent(previous) &&
+        (MARK.test(char) || (code >= 0x1_f3_fb && code <= 0x1_f3_ff)))
+    ) {
+      units[last] = previous + char
+      pendingFlag = false
+    } else {
+      units.push(char)
+      pendingFlag = regional
+    }
+  }
+  if (pendingJoin) {
+    units.push('\u200D')
+  }
+  return units
+}
+
+// Whether a caret at offset 0 of `before` still belongs at offset 0 of `after`: the owner
+// appended to it, trimmed it, regrouped its separators without prepending new ones, or edited
+// only past its first content unit while keeping a multi-unit (or whole-word) edge intact.
+function keepStart(before: string, after: string): boolean {
+  if (after.startsWith(before) || before.includes(after)) {
+    return true
+  }
+  const beforeUnits = unitsOf(before)
+  const afterUnits = unitsOf(after)
+  const beforeStart = beforeUnits.findIndex((unit) => isContent(unit))
+  const afterStart = afterUnits.findIndex((unit) => isContent(unit))
+  if (beforeStart === -1 || afterStart === -1) {
+    return false
+  }
+  const beforeLead = beforeUnits.slice(0, beforeStart).join('')
+  const afterLead = afterUnits.slice(0, afterStart).join('')
+  if (!beforeLead.includes(afterLead) && !beforeLead.replaceAll(/ +/g, ' ').includes(afterLead)) {
+    return false
+  }
+  const left = beforeUnits.slice(beforeStart)
+  const right = afterUnits.slice(afterStart)
+  if (left[0] !== right[0]) {
+    return false
+  }
+  let prefixLength = 0
+  while (
+    prefixLength < left.length &&
+    prefixLength < right.length &&
+    left[prefixLength] === right[prefixLength]
+  ) {
+    prefixLength += 1
+  }
+  let suffixLength = 0
+  while (
+    suffixLength < left.length - prefixLength &&
+    suffixLength < right.length - prefixLength &&
+    left[left.length - 1 - suffixLength] === right[right.length - 1 - suffixLength]
+  ) {
+    suffixLength += 1
+  }
+  const prefix = left.slice(0, prefixLength)
+  const suffix = suffixLength > 0 ? left.slice(left.length - suffixLength) : []
+  const suffixStart = suffix.findIndex((unit) => isContent(unit))
+  if (
+    contentOf(prefix).length >= 2 ||
+    contentOf(suffix).length >= 2 ||
+    prefix.some((unit) => /\s/u.test(unit)) ||
+    (suffixStart !== -1 && suffix.slice(0, suffixStart).some((unit) => /\s/u.test(unit)))
+  ) {
+    return true
+  }
+  const bareLeft = contentOf(left)
+  const bareRight = contentOf(right)
+  return (
+    bareLeft.length >= 2 &&
+    bareLeft.length === bareRight.length &&
+    bareLeft.every((unit, index) => unit === bareRight[index])
   )
+}
 
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
@@ -56,19 +149,7 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    // The new text is the old with more after it, what a cut at either end left of it, or was
-    // changed only further on. Punctuation and spaces put in or taken out there, as when digits
-    // are grouped anew, don't matter unless the text starts with one, as a mask's brackets do.
-    const before = letters(text)
-    const after = letters(next)
-    const [first] = before
-    return after.startsWith(before) ||
-      before.includes(after) ||
-      (after.startsWith(first) &&
-        (sharesEdge(before, after) ||
-          (bare(first) !== '' && sharesEdge(bare(before), bare(after)))))
-      ? at
-      : null
+    return keepStart(letters(text), letters(next)) ? at : null
   }
   if (
     at > 0 &&

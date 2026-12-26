@@ -7,14 +7,128 @@ import { TRICKY_FRAGMENTS } from './arbitraries/text'
 
 // carryCaret: where a caret in one text belongs in the text an app put in its place.
 
-// Letters whose case depends on their place (Σ) or changes their length (İ, ß).
-const LETTERS = ['a', 'A', 'b', ' ', 'σ', 'ς', 'Σ', 'İ', 'i\u0307', 'ı', 'ß', 'ẞ', 'SS']
+// Letters whose case depends on their place (Σ) or changes their length (İ, ß),
+// plus punctuation/symbols and emoji pairs sharing high (😀/😁) or low (🚀/🪀) surrogates.
+const LETTERS = [
+  'a',
+  'A',
+  'b',
+  ' ',
+  '-',
+  '.',
+  '(',
+  ')',
+  '>',
+  '+',
+  'σ',
+  'ς',
+  'Σ',
+  'İ',
+  'i\u0307',
+  'ı',
+  'ß',
+  'ẞ',
+  'SS',
+  '😁',
+  '🚀',
+  '🪀',
+]
 const text = fc
   .array(fc.constantFrom(...TRICKY_FRAGMENTS, ...LETTERS), { maxLength: 6 })
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
-const bare = (value: string) => value.replaceAll(/[\p{P}\s]/gu, '')
+const NON_CONTENT = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]/u
+const MARK = /^\p{M}$/u
+const EMOJI = /^\p{So}/u
+const isContent = (unit: string) => !NON_CONTENT.test(unit)
+const unitsOf = (value: string): string[] => {
+  const units: string[] = []
+  let pendingFlag = false
+  let pendingJoin = false
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0
+    const regional = code >= 0x1f1e6 && code <= 0x1f1ff
+    const previous = units.at(-1)
+    if (pendingJoin && previous !== undefined && EMOJI.test(char)) {
+      units[units.length - 1] = `${previous}\u200D${char}`
+      pendingJoin = false
+      continue
+    }
+    if (pendingJoin) {
+      units.push('\u200D')
+      pendingJoin = false
+    }
+    if (char === '\u200D' && previous !== undefined && EMOJI.test(previous)) {
+      pendingJoin = true
+      pendingFlag = false
+    } else if (
+      previous !== undefined &&
+      ((pendingFlag && regional) ||
+        (isContent(previous) && (MARK.test(char) || (code >= 0x1f3fb && code <= 0x1f3ff))))
+    ) {
+      units[units.length - 1] = previous + char
+      pendingFlag = false
+    } else {
+      units.push(char)
+      pendingFlag = regional
+    }
+  }
+  if (pendingJoin) {
+    units.push('\u200D')
+  }
+  return units
+}
+const contentOf = (value: string) => unitsOf(value).filter((unit) => isContent(unit))
+const sharesStartEditContract = (before: string, after: string): boolean => {
+  const beforeUnits = unitsOf(before)
+  const afterUnits = unitsOf(after)
+  const beforeStart = beforeUnits.findIndex((unit) => isContent(unit))
+  const afterStart = afterUnits.findIndex((unit) => isContent(unit))
+  if (beforeStart === -1 || afterStart === -1) return false
+  const beforeLead = beforeUnits.slice(0, beforeStart).join('')
+  const afterLead = afterUnits.slice(0, afterStart).join('')
+  if (!beforeLead.includes(afterLead) && !beforeLead.replaceAll(/ +/g, ' ').includes(afterLead)) {
+    return false
+  }
+  const left = beforeUnits.slice(beforeStart)
+  const right = afterUnits.slice(afterStart)
+  if (left[0] !== right[0]) return false
+  let prefixLength = 0
+  while (
+    prefixLength < left.length &&
+    prefixLength < right.length &&
+    left[prefixLength] === right[prefixLength]
+  ) {
+    prefixLength += 1
+  }
+  let suffixLength = 0
+  while (
+    suffixLength < left.length - prefixLength &&
+    suffixLength < right.length - prefixLength &&
+    left[left.length - 1 - suffixLength] === right[right.length - 1 - suffixLength]
+  ) {
+    suffixLength += 1
+  }
+  const prefix = left.slice(0, prefixLength)
+  const suffix = suffixLength > 0 ? left.slice(left.length - suffixLength) : []
+  const suffixStart = suffix.findIndex((unit) => isContent(unit))
+  if (
+    prefix.filter((unit) => isContent(unit)).length >= 2 ||
+    suffix.filter((unit) => isContent(unit)).length >= 2 ||
+    prefix.some((unit) => /\s/u.test(unit)) ||
+    (suffixStart !== -1 && suffix.slice(0, suffixStart).some((unit) => /\s/u.test(unit)))
+  ) {
+    return true
+  }
+  const bareLeft = left.filter((unit) => isContent(unit))
+  const bareRight = right.filter((unit) => isContent(unit))
+  return (
+    bareLeft.length >= 2 &&
+    bareLeft.length === bareRight.length &&
+    bareLeft.every((unit, index) => unit === bareRight[index])
+  )
+}
 const endsInHorizontalSpace = (value: string) => /[\t\p{Zs}]$/u.test(value)
 
 describe('carryCaret', () => {
@@ -51,8 +165,24 @@ describe('carryCaret', () => {
     'stays at the start when text is put in or cut from what followed it, past its first letter',
     (start, middle, end) => {
       const [long, short] = [start + middle + end, start + end]
-      fc.pre(middle.length > 0 && bare(start.slice(0, 1)) !== '')
-      fc.pre(Array.from(bare(fold(short))).length > 2)
+      const startUnits = unitsOf(fold(start))
+      const longUnits = unitsOf(fold(long))
+      const shortUnits = unitsOf(fold(short))
+      const endUnits = unitsOf(fold(end))
+      // `start` keeps at least one content unit intact, and `middle` does not fuse into the
+      // boundary visual unit of `start` or `end` (e.g. via ZWJ or a Regional Indicator pair).
+      fc.pre(middle.length > 0 && contentOf(fold(start)).length > 0)
+      fc.pre(contentOf(fold(short)).length > 2)
+      fc.pre(
+        startUnits.every((unit, index) => longUnits[index] === unit && shortUnits[index] === unit)
+      )
+      fc.pre(
+        endUnits.every(
+          (unit, index) =>
+            longUnits[longUnits.length - endUnits.length + index] === unit &&
+            shortUnits[shortUnits.length - endUnits.length + index] === unit
+        )
+      )
       expect(carryCaret(long, place(''), short)).toBe(0)
       // Text put in that repeats what is there can also be read as put before it.
       fc.pre(fold(long.slice(-short.length)) !== fold(short))
@@ -61,30 +191,76 @@ describe('carryCaret', () => {
   )
 
   test.prop([
-    fc.stringMatching(/^\d{2,16}$/),
+    fc.stringMatching(/^\d{3,16}$/),
     fc.integer({ min: 1, max: 5 }),
     fc.integer({ min: 1, max: 5 }),
     fc.constantFrom(' ', '-', '.', '/', '\u00a0'),
-  ])('stays at the start when a number is grouped anew', (digits, from, to, separator) => {
-    const grouped = (size: number) =>
-      digits.replaceAll(new RegExp(`\\d{${size}}(?=\\d)`, 'g'), `$&${separator}`)
-    expect(carryCaret(grouped(from), place(''), grouped(to))).toBe(0)
-  })
+    fc.constantFrom('', '- ', '((', '+', '$'),
+  ])(
+    'stays at the start when a number is grouped anew, including after deleting its first digit',
+    (digits, from, to, separator, prefix) => {
+      fc.pre(from !== to)
+      const grouped = (raw: string, size: number) =>
+        prefix + raw.replaceAll(new RegExp(`\\d{${size}}(?=\\d)`, 'g'), `$&${separator}`)
+      expect(carryCaret(grouped(digits, from), place(''), grouped(digits, to))).toBe(0)
+      // Deleting the leading digit leaves a short first group before the owner regroups.
+      const afterDelete =
+        prefix +
+        digits
+          .replaceAll(new RegExp(`\\d{${from}}(?=\\d)`, 'g'), `$&${separator}`)
+          .slice(1)
+          .replace(new RegExp(`^\\${separator}`), '')
+      expect(carryCaret(afterDelete, place(''), grouped(digits.slice(1), from))).toBe(0)
+    }
+  )
 
-  test.prop([fc.stringMatching(/^[-*>.( ]{1,4}[a-z\d]$/), text, text])(
-    'stays at the start when text that starts with punctuation is changed after its first letter',
+  test.prop([fc.stringMatching(/^[-*>.(+$ ]{1,4}(?:[a-z\d]{2}|[a-z\d] )$/), text, text])(
+    'stays at the start when text that starts with punctuation or symbols keeps its opening word',
     (start, before, after) => {
       fc.pre(!fold(start + after).endsWith(fold(start + before)))
+      // Ensure `before`/`after` don't fuse into the last character of `start` via combining marks.
+      fc.pre(
+        !/^[\p{M}\u{1F3FB}-\u{1F3FF}]/u.test(before) && !/^[\p{M}\u{1F3FB}-\u{1F3FF}]/u.test(after)
+      )
       expect(carryCaret(start + before, place(''), start + after)).toBe(0)
     }
   )
 
-  test.prop([fc.stringMatching(/^[a-z\d]{1,6}$/), fc.integer({ min: 1, max: 3 })])(
-    'is nowhere at the start of text in brackets that a mask wraps again',
-    (inner, depth) => {
-      const wrapped = `${'('.repeat(depth)}${inner}${')'.repeat(depth)}`
-      expect(carryCaret(wrapped, place(''), `(${wrapped})`)).toBeNull()
-      expect(carryCaret(wrapped, place(''), `(${[...wrapped].join('-')})`)).toBeNull()
+  test.prop([
+    fc.stringMatching(/^[-*>.(+$ ]{0,3}[a-z\d]$/),
+    fc.stringMatching(/^[a-z]{1,4}$/),
+    fc.stringMatching(/^[a-z]{1,4}$/),
+    fc.stringMatching(/^[a-z\d]{2,4}[.!?)\s]{1,4}$/),
+  ])(
+    'stays at the start when text ending in punctuation changes only in the middle',
+    (lead, middleBefore, middleAfter, tail) => {
+      fc.pre(middleBefore !== middleAfter)
+      // Text put in that repeats the original text can also be read as prepended before it.
+      fc.pre(!fold(lead + middleAfter + tail).endsWith(fold(lead + middleBefore + tail)))
+      expect(carryCaret(lead + middleBefore + tail, place(''), lead + middleAfter + tail)).toBe(0)
+    }
+  )
+
+  test.prop([
+    fc.stringMatching(/^[a-z\d]{1,6}$/),
+    fc.integer({ min: 1, max: 3 }),
+    fc.constantFrom(
+      ['(', ')'],
+      ['[', ']'],
+      ['<', '>'],
+      ['|', '|'],
+      ['`', '`'],
+      ['~', '~'],
+      ['$', '$'],
+      ['+', '+'],
+      ['=', '=']
+    ),
+  ])(
+    'is nowhere at the start of text in brackets or symbols that a mask wraps again',
+    (inner, depth, [open, close]) => {
+      const wrapped = `${open.repeat(depth)}${inner}${close.repeat(depth)}`
+      expect(carryCaret(wrapped, place(''), `${open}${wrapped}${close}`)).toBeNull()
+      expect(carryCaret(wrapped, place(''), `${open}${[...wrapped].join('-')}${close}`)).toBeNull()
     }
   )
 
@@ -130,14 +306,78 @@ describe('carryCaret', () => {
     expect(carryCaret('bc', place(''), 'banana')).toBeNull()
     expect(carryCaret(' bc', place(''), ' XYZ')).toBeNull()
     expect(carryCaret('İx', place(''), 'IYZ')).toBeNull()
+    expect(carryCaret('İ cat', place(''), 'I cat')).toBeNull()
     expect(carryCaret('e\u0301x', place(''), 'eXYZ')).toBeNull()
-    // The two emoji start with the same half of a surrogate pair.
+    expect(carryCaret('e\u0301 cat', place(''), 'e cat')).toBeNull()
+    expect(carryCaret('e\u0301x', place(''), 'e\u0301y')).toBeNull()
+    expect(carryCaret('éx', place(''), 'éy')).toBeNull()
+    // Surrogate pairs sharing a high or low surrogate do not count as shared characters.
     expect(carryCaret('😀bc', place(''), '😁bc')).toBeNull()
     expect(carryCaret('a😀 draft', place(''), 'a😁 done')).toBeNull()
+    expect(carryCaret('a🚀!', place(''), 'a🪀!')).toBeNull()
+    expect(carryCaret('a😀!', place(''), 'a🈀!')).toBeNull()
+    expect(carryCaret('a😀x', place(''), 'a🈀x')).toBeNull()
+    expect(carryCaret('a😀x', place(''), 'a🨀x')).toBeNull()
+    expect(carryCaret('((b\u{10100}!', place(''), '((-b-\u{10100}!')).toBeNull()
+    // A single trailing emoji counts as one character, matching BMP characters.
+    expect(carryCaret('b😀', place(''), 'banana😀')).toBeNull()
+    expect(carryCaret('(😀', place(''), '(X😀')).toBeNull()
+    expect(carryCaret('a😀', place(''), 'aXYZ😀')).toBeNull()
+    expect(carryCaret('😀a', place(''), '😀XYZa')).toBeNull()
+    expect(carryCaret('teh🙂', place(''), 'the🙂')).toBeNull()
+    expect(carryCaret('teh☺', place(''), 'the☺')).toBeNull()
+    expect(carryCaret('teh☺️', place(''), 'the☺️')).toBeNull()
+    expect(carryCaret('tehe\u0301', place(''), 'thee\u0301')).toBeNull()
+    expect(carryCaret('tehé', place(''), 'theé')).toBeNull()
+    // Multi-code-point emoji sequences are compared whole.
+    expect(carryCaret('👍🏽 cat', place(''), '👍🏻 cat')).toBeNull()
+    expect(carryCaret('👍🏽x', place(''), '👍🏽y')).toBeNull()
+    expect(carryCaret('👨‍👩‍👧 draft', place(''), '👨‍🍳 done')).toBeNull()
+    expect(carryCaret('a👨‍👩‍👧 draft', place(''), 'a👨‍🍳 done')).toBeNull()
+    expect(carryCaret('👨‍👩‍👧', place(''), '👨👩👧')).toBeNull()
+    expect(carryCaret('😀\u200Dx', place(''), '😀\u200Dy')).toBeNull()
+    expect(carryCaret('😀\u200D', place(''), '😁\u200D')).toBeNull()
+    expect(carryCaret('🇫🇷 cat', place(''), '🇫🇮 cat')).toBeNull()
+    expect(carryCaret('🇫🇷x', place(''), '🇫🇷y')).toBeNull()
+    // Bracket and symbol masks.
     expect(carryCaret('(x))', place(''), '((-x-)-))')).toBeNull()
     expect(carryCaret('()', place(''), '((-))')).toBeNull()
-    // One letter is left, by chance.
+    expect(carryCaret('<b>', place(''), '<-b->')).toBeNull()
+    expect(carryCaret('<<b>>', place(''), '<<-<-b->->>')).toBeNull()
+    expect(carryCaret('|a|', place(''), '|-a-|')).toBeNull()
+    expect(carryCaret('`a`', place(''), '`-a-`')).toBeNull()
+    expect(carryCaret('$10', place(''), '$-1-0')).toBeNull()
+    expect(carryCaret('> abc', place(''), '> xyz')).toBeNull()
+    expect(carryCaret('+ abc', place(''), '+ xyz')).toBeNull()
+    expect(carryCaret('- > abc', place(''), '- > xyz')).toBeNull()
+    expect(carryCaret('- \u200Babc', place(''), '- \u200Bxyz')).toBeNull()
+    // One content unit left by chance, or first content unit replaced/prepended inside punctuation.
     expect(carryCaret('b.', place(''), 'banana')).toBeNull()
+    expect(carryCaret('b.c', place(''), 'b.anana')).toBeNull()
+    expect(carryCaret(' b c', place(''), ' banana')).toBeNull()
+    expect(carryCaret('- bc', place(''), '- banana')).toBeNull()
+    expect(carryCaret('((bc))', place(''), '((banana))')).toBeNull()
+    expect(carryCaret('...bc', place(''), '...banana')).toBeNull()
+    expect(carryCaret('  bc', place(''), '  banana')).toBeNull()
+    expect(carryCaret('(b)', place(''), '(banana)')).toBeNull()
+    expect(carryCaret('(b)', place(''), '(xyz b)')).toBeNull()
+    expect(carryCaret('((b))', place(''), '((xb))')).toBeNull()
+    expect(carryCaret('((b))', place(''), '((x b))')).toBeNull()
+    expect(carryCaret('((x))', place(''), '((-x))')).toBeNull()
+    expect(carryCaret('((cat))', place(''), '((hat))')).toBeNull()
+    expect(carryCaret('((cat))', place(''), '((dog t))')).toBeNull()
+    expect(carryCaret('- cat...', place(''), '- hat...')).toBeNull()
+    expect(carryCaret('- cat...', place(''), '- completely unrelated t...')).toBeNull()
+    expect(carryCaret('hte cat...', place(''), 'the cat...')).toBeNull()
+    expect(carryCaret('- hte cat...', place(''), '- the cat...')).toBeNull()
+    // Unrelated replacements that happen to share stripped letters.
+    expect(carryCaret('a b', place(''), 'abracadabra')).toBeNull()
+    expect(carryCaret('a, b', place(''), 'abracadabra')).toBeNull()
+    expect(carryCaret('a-b', place(''), 'abxyz')).toBeNull()
+    expect(carryCaret('1.2', place(''), '123456')).toBeNull()
+    expect(carryCaret('a! b! c!', place(''), 'antelope bc')).toBeNull()
+    expect(carryCaret('a-😀', place(''), 'a-😁')).toBeNull()
+    expect(carryCaret('teh cat ', place(''), 'the dog t ')).toBeNull()
   })
 
   it('stays before non-space text, line breaks, and BOM appended at the end of a string', () => {
@@ -170,10 +410,38 @@ describe('carryCaret', () => {
     expect(carryCaret('bc', place(''), 'b-c')).toBe(0)
     expect(carryCaret('teh cat...', place(''), 'the cat...')).toBe(0)
     expect(carryCaret('i ma', place(''), 'i am')).toBe(0)
+    expect(carryCaret('i (a)', place(''), 'i (b)')).toBe(0)
+    expect(carryCaret('- i ma', place(''), '- i am')).toBe(0)
+    expect(carryCaret('a\nb', place(''), 'a\nc')).toBe(0)
+    expect(carryCaret('teh\nc', place(''), 'the\nc')).toBe(0)
+    expect(carryCaret('teh. c', place(''), 'the. c')).toBe(0)
+    expect(carryCaret('teh 🙂', place(''), 'the 🙂')).toBe(0)
+    expect(carryCaret('teh 🇫🇷!', place(''), 'the 🇫🇷!')).toBe(0)
     expect(carryCaret('- call  Sam...', place(''), '- call Sam...')).toBe(0)
-    expect(carryCaret('- hte cat...', place(''), '- the cat...')).toBe(0)
+    expect(carryCaret('-  call  Sam  ', place(''), '- call Sam ')).toBe(0)
+    expect(carryCaret('  call  Sam  ', place(''), ' call Sam ')).toBe(0)
+    expect(carryCaret('  - call  Sam  ', place(''), ' - call Sam ')).toBe(0)
+    expect(carryCaret(' - call  Sam...', place(''), '- call Sam...')).toBe(0)
+    expect(carryCaret('- teh cat...', place(''), '- the cat...')).toBe(0)
+    expect(carryCaret('- hello world', place(''), '- hello there')).toBe(0)
+    expect(carryCaret('- i there :)', place(''), '- i there 🙂')).toBe(0)
+    expect(carryCaret('- bc (3)', place(''), '- bc (2)')).toBe(0)
+    expect(carryCaret('**teh  cat**', place(''), '**the cat**')).toBe(0)
+    expect(carryCaret('((hello  world))', place(''), '((hello world))')).toBe(0)
+    expect(carryCaret('  hello  world...', place(''), '  hello world...')).toBe(0)
+    expect(carryCaret('// teh  cat...', place(''), '// the cat...')).toBe(0)
+    expect(carryCaret('> teh  cat...', place(''), '> the cat...')).toBe(0)
+    expect(carryCaret('+ call  Sam...', place(''), '+ call Sam...')).toBe(0)
+    expect(carryCaret('- 6 12 34 56', place(''), '- 61 23 45 6')).toBe(0)
+    expect(carryCaret('((6 12 34 56))', place(''), '((61 23 45 6))')).toBe(0)
+    expect(carryCaret('+6 12 34 56 78', place(''), '+61 23 45 67 8')).toBe(0)
     expect(carryCaret(':) helo', place(''), ':) hello')).toBe(0)
+    expect(carryCaret(':) helo!', place(''), ':) hello!')).toBe(0)
+    expect(carryCaret(':) helo!!', place(''), ':) hello!!')).toBe(0)
     expect(carryCaret('😀😀 x', place(''), '😀😀 y')).toBe(0)
+    expect(carryCaret('👍🏽 draft', place(''), '👍🏽 done')).toBe(0)
+    expect(carryCaret('🇫🇷 draft', place(''), '🇫🇷 done')).toBe(0)
+    expect(carryCaret('👨‍👩‍👧 draft', place(''), '👨‍👩‍👧 done')).toBe(0)
     expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
@@ -193,6 +461,7 @@ describe('carryCaret', () => {
         } else {
           expect(fold(next).startsWith(fold(after))).toBe(false)
           expect(fold(after).includes(fold(next))).toBe(false)
+          expect(sharesStartEditContract(fold(after), fold(next))).toBe(false)
         }
         return
       }
@@ -202,8 +471,9 @@ describe('carryCaret', () => {
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
-        at === 0 && fold(next).codePointAt(0) === fold(after).codePointAt(0),
+        at === 0 && fold(next).startsWith(fold(after)),
         at === 0 && fold(after).includes(fold(next)),
+        at === 0 && sharesStartEditContract(fold(after), fold(next)),
       ]).toContain(true)
     }
   )
