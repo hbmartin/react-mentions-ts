@@ -234,6 +234,7 @@ module.exports = function migrate(file, api, options = {}) {
   const regionCache = new Map()
   const paramCache = new Map()
   const exprNameCache = new Map()
+  const sharedCache = new Map()
   const cached = (cache, key, build) => {
     let map = cache.get(key)
     if (!map) {
@@ -303,6 +304,32 @@ module.exports = function migrate(file, api, options = {}) {
       ? value
       : undefined
   }
+  // The names, from the outermost in, of the namespace this path is in.
+  const namespaceOf = (at) => {
+    const names = []
+    for (let path = at; path; path = path.parent) {
+      if (path.node.type === 'TSModuleDeclaration') names.unshift(path.node.id.name)
+    }
+    return names.join('.')
+  }
+  // What the parts of a namespace declared more than once export. Each part sees it, though the
+  // name is declared in another. All that a part marked `declare` has is exported.
+  const sharedBindings = (declaration) => {
+    const namespace = namespaceOf(declaration)
+    return cached(sharedCache, namespace, (map) => {
+      for (const part of root.find(j.TSModuleBlock).paths()) {
+        if (namespaceOf(part) !== namespace) continue
+        for (const id of Array.from(regionBindings(part).values()).flat()) {
+          let statement = id
+          while (statement.parent.node !== part.node) statement = statement.parent
+          const { type, isExport } = statement.node
+          if (type === 'ExportNamedDeclaration' || isExport || part.parent.node.declare) {
+            addBinding(map, id)
+          }
+        }
+      }
+    })
+  }
   // The declaration of a name that the code at this path sees, walking outward by lexical
   // region without ast-types Scope (which omits blocks, enums, static blocks and class names,
   // and crashes on parameterless catch). Returns undefined when unbound; a region with two
@@ -339,7 +366,9 @@ module.exports = function migrate(file, api, options = {}) {
         }
         continue
       }
-      const found = regionBindings(at)?.get(name)
+      const found =
+        regionBindings(at)?.get(name) ??
+        (value?.type === 'TSModuleDeclaration' ? sharedBindings(at).get(name) : undefined)
       if (found) {
         return { declared: soleDeclaration(found), isGlobal: value?.type === 'Program' }
       }
