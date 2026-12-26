@@ -30,7 +30,7 @@ interface Args<Extra extends Fields> {
   composing: React.RefObject<boolean>
   owner: { frame: BoundFrame; committed: React.RefObject<BoundFrame | null>; rejected: boolean }
   props: MentionsInputProps<Extra>
-  setState: SetMentionsInputState<Extra>
+  setState: SetMentionsInputState
   mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
   config: readonly PreparedMentionChildConfig<Extra>[]
 }
@@ -181,7 +181,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
       dispatch(next ? { type: 'observe', context: next, reason } : { type: 'close' })
     }
   )
-  const clearSuggestions = useEventCallback((patch?: MentionsInputStatePatch<Extra>) => {
+  const clearSuggestions = useEventCallback((patch?: MentionsInputStatePatch) => {
     dispatch({ type: 'close' })
     if (patch) {
       args.setState(patch)

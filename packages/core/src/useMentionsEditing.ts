@@ -31,20 +31,20 @@ import { useCommittedRef, useEventCallback } from './utils/useEventCallback'
 
 interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   mounted: InputElement | null
-  composition: ReturnType<typeof useMentionsComposition<Extra>>
+  composition: ReturnType<typeof useMentionsComposition>
   propose: (change: Proposal, target: InputElement) => () => boolean
   advanceSelection: (range: Proposal['selection'], target: InputElement) => void
   nextCommand: (target: InputElement) => Proposal | null
   projection: Projection
   props: MentionsInputProps<Extra>
-  stateRef: React.RefObject<MentionsInputState<Extra>>
-  setState: SetMentionsInputState<Extra>
+  stateRef: React.RefObject<MentionsInputState>
+  setState: SetMentionsInputState
   inputElementRef: React.RefObject<InputElement | null>
   config: ReadonlyArray<PreparedMentionChildConfig<Extra>>
   acceptRow: (query: QueryInfo, item: SuggestionDataItem<Extra>, caret: number) => EditResult<Extra>
-  cacheSnapshot: (snapshot: MentionValueSnapshot<Extra>) => void
+  cacheSnapshot: (snapshot: MentionValueSnapshot) => void
   updateMentionsQueries: (view: Projection, caret: number, reason: 'edit' | 'move') => void
-  clearSuggestions: (extraPatch?: MentionsInputStatePatch<Extra>) => void
+  clearSuggestions: (extraPatch?: MentionsInputStatePatch) => void
   requestHighlighterScrollSync: () => void
 }
 

@@ -32,8 +32,8 @@ interface ResolveMentionsCompositionChangeArgs {
   targetSelectionEnd: number | null
 }
 
-interface UseMentionsCompositionArgs<Extra extends Record<string, unknown>> {
-  stateRef: React.RefObject<MentionsInputState<Extra>>
+interface UseMentionsCompositionArgs {
+  stateRef: React.RefObject<MentionsInputState>
   inputElementRef: React.RefObject<InputElement | null>
 }
 
@@ -63,10 +63,10 @@ export const resolveMentionsCompositionChange = ({
   }
 }
 
-export const useMentionsComposition = <Extra extends Record<string, unknown>>({
+export const useMentionsComposition = ({
   stateRef,
   inputElementRef,
-}: UseMentionsCompositionArgs<Extra>) => {
+}: UseMentionsCompositionArgs) => {
   const isComposingRef = useRef(false)
   const compositionSelectionRef = useRef<SelectionRange | null>(null)
 

@@ -8,7 +8,7 @@ import type { MentionsInputProps, PreparedMentionChildConfig } from './types'
 
 interface SnapshotCache<Extra extends Record<string, unknown>> {
   config: PreparedMentionChildConfig<Extra>[]
-  snapshot: MentionValueSnapshot<Extra>
+  snapshot: MentionValueSnapshot
 }
 
 function sameDefinitions<Extra extends Record<string, unknown>>(
@@ -50,7 +50,7 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
         return entry.snapshot
       }
     }
-    return deriveMentionValueSnapshot<Extra>(currentValue, preparedChildren.config)
+    return deriveMentionValueSnapshot(currentValue, preparedChildren.config)
   }, [currentValue, preparedChildren.config])
 
   useLayoutEffect(() => {
@@ -62,7 +62,7 @@ export const useMentionValueSnapshot = <Extra extends Record<string, unknown>>(
   }, [currentValue, currentSnapshot, preparedChildren.config])
 
   // Editing publishes this closure with the rest of its committed frame.
-  const cacheSnapshot = (snapshot: MentionValueSnapshot<Extra>) => {
+  const cacheSnapshot = (snapshot: MentionValueSnapshot) => {
     snapshotCacheRef.current = { snapshot, config: preparedChildren.config }
   }
 
