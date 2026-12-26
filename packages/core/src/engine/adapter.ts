@@ -28,6 +28,20 @@ const letters = (text: string) => text.toLowerCase().toUpperCase()
 const sameLetters = (left: string, right: string) =>
   left === right || letters(left) === letters(right)
 
+// Text without what a mask or a number format puts in it.
+const bare = (text: string) => text.replaceAll(/[\p{P}\s]/gu, '')
+
+// Whether the first two characters are the same, or the last two. Punctuation and spaces alone
+// don't count: a mask that puts brackets around the text leaves those by chance.
+const sharesEdge = (text: string, next: string): boolean => {
+  const [first, second = ''] = text
+  const [start, end] = [first + second, text.slice(-2)]
+  return (
+    second !== '' &&
+    ((next.startsWith(start) && bare(start) !== '') || (next.endsWith(end) && bare(end) !== ''))
+  )
+}
+
 /**
  * Where a caret in `text` belongs in the text an owner put in its place: before what followed
  * it, or else after what preceded it, if that is still there in any letter case. A caret at the
@@ -42,15 +56,17 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    // The new text is what a cut at either end left of the old, or was changed only further on:
-    // its first two letters are the same, or its first and last two. Fewer can be by chance, as
-    // in a mask that puts brackets around the text. Half of an emoji is not a letter.
+    // The new text is the old with more after it, what a cut at either end left of it, or was
+    // changed only further on. Punctuation and spaces put in or taken out there, as when digits
+    // are grouped anew, don't matter unless the text starts with one, as a mask's brackets do.
     const before = letters(text)
     const after = letters(next)
-    const [first, second = ''] = before
-    return before.includes(after) ||
-      after.startsWith(first + second) ||
-      (after.startsWith(first) && after.endsWith(before.slice(-2)))
+    const [first] = before
+    return after.startsWith(before) ||
+      before.includes(after) ||
+      (after.startsWith(first) &&
+        (sharesEdge(before, after) ||
+          (bare(first) !== '' && sharesEdge(bare(before), bare(after)))))
       ? at
       : null
   }
