@@ -1702,6 +1702,81 @@ describe('MentionsInputLayout', () => {
       })
     })
 
+    describe('pinned to its control', () => {
+      const viewportWidth = window.innerWidth
+      const pinTo = (
+        control: { left: number; width: number },
+        root: { left: number; width: number } = control,
+        minWidth = ''
+      ) => {
+        const controlElement = document.createElement('div')
+        const highlighter = document.createElement('div')
+        const container = document.createElement('div')
+        controlElement.append(highlighter)
+        for (const [element, { left, width }] of [
+          [controlElement, control],
+          [highlighter, control],
+          [container, root],
+        ] as const) {
+          lay(element, { left, top: 0, width, height: 40 }, { offsetWidth: width })
+        }
+        const position = place(highlighter, container, { anchorMode: 'left', minWidth })
+        // Where the list starts on screen, to compare with the control.
+        return { ...position, screenLeft: root.left + (position?.left ?? Number.NaN) }
+      }
+
+      it('starts where a control that runs past the viewport starts', () => {
+        // Such as an 800px editor in a 600px panel that scrolls: moved left to end inside the
+        // viewport, the list would start before the panel, which clips it.
+        expect(pinTo({ left: viewportWidth - 624, width: 800 })).toMatchObject({
+          left: 0,
+          width: 800,
+        })
+
+        // A control wider than the viewport, before and after the page scrolls.
+        const wide = viewportWidth + 376
+        expect(pinTo({ left: 24, width: wide })).toMatchObject({ left: 0, width: wide })
+        expect(pinTo({ left: -276, width: wide })).toMatchObject({ left: 0, width: wide })
+
+        // Room beside the control in its container, such as padding, does not move the list.
+        expect(pinTo({ left: 40, width: wide }, { left: 24, width: wide + 32 })).toMatchObject({
+          left: 16,
+          width: wide,
+        })
+      })
+
+      it('moves back into the viewport when it is wider than its control', () => {
+        const control = { left: viewportWidth - 200, width: 200 }
+        const container = { left: viewportWidth - 300, width: 300 }
+
+        expect(pinTo(control, container, '256px').screenLeft).toBe(viewportWidth - 256)
+      })
+
+      it('does not start before the container it fits in', () => {
+        // The control is in view and the end of its container is not, as in a panel that scrolls
+        // and starts where the container does.
+        const start = viewportWidth - 224
+
+        expect(
+          pinTo({ left: start, width: 200 }, { left: start, width: 300 }, '256px').screenLeft
+        ).toBe(start)
+      })
+
+      it('moves no further than its control needs, or than the start of the viewport', () => {
+        const container = { left: -276, width: viewportWidth + 600 }
+
+        // The control ends 50px past the viewport, so the list may too.
+        expect(
+          pinTo({ left: viewportWidth - 150, width: 200 }, container, '256px').screenLeft
+        ).toBe(viewportWidth - 206)
+        // No place in the viewport fits this one.
+        expect(
+          pinTo({ left: 24, width: 200 }, container, `${(viewportWidth + 100).toString()}px`)
+            .screenLeft
+        ).toBe(0)
+      })
+    })
+
     // The probe's box lands where the browser would put the list: in a containing block
     // whose padding edge is at (20, 10) on screen, scaled by `scale`. The browser may round
     // the box's offset size.

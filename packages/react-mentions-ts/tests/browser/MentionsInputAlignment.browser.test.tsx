@@ -786,6 +786,51 @@ describe('highlighter box follows the input box', () => {
   })
 
   it.each([
+    // The panel starts where the editor does and ends in view, so what is before it is cut off.
+    ['in a panel that scrolls', { width: 240, marginLeft: 'auto', overflow: 'auto' }],
+    ['on a page that scrolls', { marginLeft: 24 }],
+  ] as const)(
+    'keeps a pinned list at the start of a control that runs past the viewport %s',
+    async (_name, style) => {
+      const width = document.documentElement.clientWidth + 100
+      await renderBrowser(
+        <div data-testid="panel" style={{ ...style, paddingBottom: 120 }}>
+          <div style={{ width }}>
+            <AlignmentFixture
+              initialValue="Hi "
+              typographyCss={`${font} box-sizing: border-box; padding: 4px; border: 1px solid transparent;`}
+              styling="input"
+              suggestionsPortalHost={null}
+              anchorMode="left"
+            />
+          </div>
+        </div>
+      )
+
+      // A click at the middle of the input would first scroll it into view.
+      const input = await getInput()
+      input.focus()
+      input.setSelectionRange(3, 3)
+      const list = await openList()
+      const control = list.closest('[data-slot="root"]')?.querySelector('[data-slot="control"]')
+      if (!control) {
+        throw new Error('Expected the list inside the root, beside its control')
+      }
+
+      expect(control.getBoundingClientRect().right).toBeGreaterThan(window.innerWidth)
+      await expect
+        .poll(() =>
+          Math.abs(list.getBoundingClientRect().left - control.getBoundingClientRect().left)
+        )
+        .toBeLessThanOrEqual(1)
+      expect(list.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        page.getByTestId('panel').element().getBoundingClientRect().left
+      )
+      expect(list.getBoundingClientRect().width).toBe(control.getBoundingClientRect().width)
+    }
+  )
+
+  it.each([
     ['in a portal', undefined],
     ['inside the input', null],
   ] as const)(
