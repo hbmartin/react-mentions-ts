@@ -305,26 +305,35 @@ const scanMarks = (
 // A code span at the start of a text (between runs of as many backticks, with maybe a space at
 // either end that isn't shown).
 const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u
-// A task, up to the next one, in marks that one inside opens too: `_rename _id_`.
+// A task, up to the next one, in marks that one inside opens too: `_rename _id_`. Or, with more text
+// after it, what those marks may be around: `*buy *milk* soon`.
 const STRAY = /^(([*_]|~~|==)\2*)(?=[^\s*_~=]).*?(?<![\s\\]|\2)\1(?= ?$|[> ]+[-*+] \[)/u
-// Where the marks that `text` starts with are closed, and how many of them go together.
-const wrapperOf = (text: string): { end: number; used: number } => {
+const STRAY_INNER = /^(([*_]|~~|==)\2*)(?=[^\s*_~=])(.*?(?<![\s\\]|\2))\1(?!\2)(?=(.?))/u
+// Where the marks that `text` starts with are closed, and how many of them go together. A mark that
+// may be the text's own is only read as a wrapper of what `other` starts with.
+const wrapperOf = (text: string, other: string): { end: number; used: number } => {
   const part = scanMarks(text, Infinity)
   // A `**` may also be two marks with an end each: `**buy* milk*`.
   const found = part.end === 0 ? scanMarks(text, 0, 1) : part
   if (found.end !== 0) {
     return found
   }
-  const [stray, mark] = STRAY.exec(text) ?? ['', '']
-  return { end: stray.length, used: mark.length }
+  const stray = STRAY.exec(text)
+  if (stray) {
+    return { end: stray[0].length, used: stray[1].length }
+  }
+  const [run = '', marks = '', mark = '', inner = '', next = ''] = STRAY_INNER.exec(text) ?? []
+  return inner !== '' && other.startsWith(inner) && flanksOf(mark[0], inner.slice(-1), next).closes
+    ? { end: run.length, used: marks.length }
+    : found
 }
 // Task text without the wrappers it starts with: up to four emphasis/strike layers, then an
 // innermost code span (Markdown syntax inside a code span is literal and not unwrapped). Marks that
 // are all there is, as in `***` or `__]__`, are no wrapper.
-const unwrapTask = (text: string): string => {
+const unwrapTask = (text: string, other: string): string => {
   let current = text
   for (let depth = 0; depth < 4 && /^[*_~=]/u.test(current); depth += 1) {
-    const { end, used } = wrapperOf(current)
+    const { end, used } = wrapperOf(current, other)
     const bare = current.slice(used, Math.max(used, end - used)) + current.slice(end)
     if (end === 0 || !hasContent(bare)) {
       break
@@ -556,10 +565,18 @@ const isLongLabel = (label: string, bare: string): boolean =>
     return rest === '' || isDate(rest) || rest.split(/ \p{Pd} /u).every((each) => isDate(each))
   })
 const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
-// Whether each run of the marks between a label and a task's text closes what the label opened.
-const closesLabel = (marks: string, before: string, lastTick: LastTick): boolean => {
+// How many of the marks between a label and a task's text close what the label opened.
+const labelClosers = (marks: string, before: string, lastTick: LastTick): number => {
   const { open } = scanMarks(before, -1, 2, lastTick)
-  return (marks.match(/(.)\1*/gu) ?? []).every((run) => closesAll(open, run))
+  let closed = 0
+  for (const run of marks.match(/(.)\1*/gu) ?? []) {
+    const { left } = closeMarks(open, run[0], run.length, run.startsWith('`'), -1, Infinity)
+    closed += run.length - left
+    if (left > 0) {
+      break
+    }
+  }
+  return closed
 }
 const INLINE_WRAPPER = /^(?:\*{1,3}|~~|==|`+)$/u
 const HEAD_MARKS = /^[*_~=` ]+/u
@@ -601,18 +618,32 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
       ? between.slice(0, between.length - bodyMarks.length)
       : between
     const afterSep = rest.slice(marks.length)
-    const closes = marks !== '' && closesLabel(marks, fullLabel.slice(0, -1), lastTick)
+    const closed = marks === '' ? 0 : labelClosers(marks, fullLabel.slice(0, -1), lastTick)
+    const closes = marks !== '' && closed === marks.length
     const hardClose = closes && (marks.startsWith('`') || match[0] !== ' ')
     const mayUnwrap =
       !hardClose && MARK_START.test(rest) && rest.replace(HEAD_MARKS, '').startsWith(bodyHead)
     const matches = (candidate: string, openPrefix: string, lastTickIn = lastTick): boolean =>
       matchesAtStart(body, candidate, openPrefix, lastTickIn) &&
       !(exact && hasContent(candidate.slice(body.length)))
-    const bare = mayUnwrap ? unwrapTask(rest) : rest
+    // Whether the text is there without its wrapper, after `skipped` marks that end the label.
+    const isWrapped = (skipped: number): boolean => {
+      const wrapped = rest.slice(skipped)
+      const bare = unwrapTask(wrapped, body)
+      return (
+        bare !== wrapped &&
+        matches(
+          bare,
+          fullLabel + rest.slice(0, skipped),
+          (size) => lastTick(size) - wrapped.length + bare.length
+        )
+      )
+    }
     if (
       matches(rest, fullLabel) ||
-      (bare !== rest &&
-        matches(bare, fullLabel, (size) => lastTick(size) - rest.length + bare.length)) ||
+      (mayUnwrap && isWrapped(0)) ||
+      // The first marks may end the label, and the others wrap the text: `**TODO:****buy milk**`.
+      (closed > 0 && !closes && isWrapped(closed)) ||
       (marks !== '' &&
         // Else they may wrap text of a script without spaces that goes on at once (`**買牛奶**吧`).
         (closes
@@ -707,7 +738,9 @@ const isCut = (was: string, now: string, inTask = false): boolean => {
   )
 }
 // A task's text as it is, and without its wrappers where it has any.
-const formsOf = (text: string): string[] => [...new Set([text, unwrapTask(text)])]
+const formsOf = (text: string, other: string): string[] => [
+  ...new Set([text, unwrapTask(text, other)]),
+]
 // A mark that opens or closes a wrapper, quote, escape, or bracket, with text right after it. A `* ` is a bullet.
 const BARE_OPENER = /^(?!\* $)(?:(?:[~*_`\p{Ps}\p{Pe}<"\\]|==)+.|!+\S)$/u
 // Whether one text goes on where the other ends, not with more of the mark it ends in, and without
@@ -741,8 +774,8 @@ const keepTask = (before: string, after: string, lines: string): boolean | undef
     return true
   }
   // Each form with each, as a wrapped text may get one more wrapper that shows its marks as they are.
-  const forms = formsOf(now)
-  return formsOf(was).some((form) => forms.some((other) => keepStart(form, other, true)))
+  const forms = formsOf(now, was)
+  return formsOf(was, now).some((form) => forms.some((other) => keepStart(form, other, true)))
 }
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
