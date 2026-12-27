@@ -483,6 +483,44 @@ describe('carryCaret', () => {
     ['- [ ] `` C++ ``!', '- [x] C++!'],
     ['- [ ] **`buy milk`**', '- [x] buy milk'],
     ['- [ ]\n- [ ] ', '- [ ]\n- [x] '],
+    // Marks before the text of a task that get a wrapper of their own, or lose it.
+    ['- [ ] ! buy milk', '- [ ] **!** buy milk'],
+    ['- [ ] **!!** buy milk', '- [x] !! buy milk'],
+    ['- [ ] (!) buy milk', '- [ ] ~~(!)~~ buy milk'],
+    ['- [ ] -> home', '- [ ] `->` home'],
+    // A label in the same emphasis as the text, up to the end of both.
+    ['- [ ] buy milk', '- [ ] TODO: _please buy milk_'],
+    ['- [ ] buy milk', '- [ ] TODO: __please buy milk__, soon'],
+    ['- [ ] buy milk', '- [ ] **P1** _due today: buy milk_'],
+    // A long label that has a mark, a date or a time at its end.
+    ['- [ ] ship it', '- [ ] [ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] [ABC-1](https://example.com/browse/ABC-1) **ship it** now'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review: buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review — buy milk'],
+    ['- [ ] buy milk', '- [ ] 2026-12-27 (Sunday) 10:00 buy milk'],
+    // What is left of a cut at a space or a label is whole, however short.
+    ['- [ ] #todo\n- [ ] ', '- [ ] \n- [ ] '],
+    ['- [ ] buy milk\n- [ ]', '- [ ] \n- [ ]'],
+    ['- [ ] buy milk and other things for the week\n- [ ] ', '- [ ] \n- [ ]'],
+    ['- [ ] buy milk\n- [ ] - [ ] ', '- [x] \n- [ ] - [ ] '],
+    ['- [ ] TODO: 買', '- [ ] 買'],
+    ['- [ ] 急：買', '- [ ] 買'],
+    ['- [ ] TODO: **買**', '- [x] 買'],
+    ['- [ ] TODO: 🥛', '- [ ] 🥛'],
+    ['- [ ] P1 5', '- [ ] 5'],
+    // Code spans of any number of backticks, whose content is as it is.
+    ['- [ ] npm i', '- [ ] ```npm i```'],
+    ['- [ ] ```a```', '- [ ] a'],
+    ['- [ ] `foo`', '- [ ] `` `foo` ``'],
+    ['- [ ] `` `foo` ``', '- [x] `foo`'],
+    ['- [ ] a``b', '- [ ] `a``b`'],
+    ['- [ ] **buy** milk', '- [ ] `**buy** milk`'],
+    // A label's own number is no hour, and a whole flag is no part of what it follows.
+    ['- [ ] 5 eggs', '- [ ] P1:5 eggs'],
+    ['- [ ] 5 eggs', '- [ ] 10:30 Q4:5 eggs'],
+    ['- [ ] call Ana', '- [ ] TODO: call Ana🇪🇸'],
+    ['- [ ] go 🇺🇸', '- [ ] TODO: go 🇺🇸🇬🇧'],
     ['- [ ] - [ ] - [ ] **buy milk**, now', '- [ ] - [ ] **buy milk**, now'],
   ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
@@ -559,6 +597,18 @@ describe('carryCaret', () => {
     ['- [ ] hi 👨', '- [ ] TODO: hi 👨‍🍳'],
     ['- [ ] hi 👍', '- [ ] TODO: hi 👍🏽'],
     ['- [ ] foo', '- [ ] TODO: foo_bar'],
+    ['- [ ] foo', '- [ ] TODO: foo__bar'],
+    ['- [ ] go 🇺', '- [ ] TODO: go 🇺🇸'],
+    ['- [ ] go 🇺🇸🇬', '- [ ] TODO: go 🇺🇸🇬🇧'],
+    ['- [ ] 30', '- [ ] 9:15:30'],
+    ['- [ ] 30', '- [ ] at 15:30'],
+    ['- [ ] milk', '- [ ] Went to the store on the corner, then got milk'],
+    ['- [ ] *** foo', '- [x] * bar'],
+    ['- [ ] a ba', '- [ ] b'],
+    ['- [ ] TODO: ba', '- [ ] b'],
+    ['- [ ] a **a', '- [ ] *'],
+    ['- [ ] buy milk?', '- [ ] ?'],
+    ['- [ ] a```', '- [ ] ```'],
     ['- [ ] (buy milk)', '- [ ] ((buy milk))'],
     ['- [ ] (buy milk)', '- [ ] ( (buy milk) )'],
     ['- [ ] **a**', '- [ ] __b__'],
@@ -925,6 +975,15 @@ describe('carryCaret', () => {
     const [taskWas, taskNow] = sameTaskPrefix
       ? [unwrapBody(afterBox[2]), unwrapBody(nextBox[2])]
       : ['', '']
+    // All that followed a space or a label, or a whole word of it, however short.
+    const wholeLeft = (was: string, now: string) => {
+      const words = (value: string): string[] => value.match(/[\p{L}\p{N}\p{So}]+/gu) ?? []
+      const [left, ...others] = words(now)
+      return (
+        [' ', ':'].some((mark) => was.trimEnd().endsWith(mark + now.trimEnd())) ||
+        (left !== undefined && others.length === 0 && words(was).includes(left))
+      )
+    }
     const bodyAfter = withoutLead(untickedAfter)
     const bodyNext = withoutLead(untickedNext)
     const sameLeadStart =
@@ -950,7 +1009,8 @@ describe('carryCaret', () => {
         (nextBox[2].startsWith(afterBox[2]) ||
           afterBox[2].startsWith(nextBox[2]) ||
           taskNow.startsWith(taskWas) ||
-          taskWas.startsWith(taskNow)),
+          taskWas.startsWith(taskNow) ||
+          wholeLeft(afterBox[2], nextBox[2])),
       // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
       // chars or a whole 1-character word/digit at the start.
       at === 0 &&

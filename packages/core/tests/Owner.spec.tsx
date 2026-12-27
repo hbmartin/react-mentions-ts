@@ -204,6 +204,20 @@ describe('a caret in a value the owner made of an edit', () => {
       '- [ ] TODO: _buy milk_',
     ],
     [
+      'a task that gets the link of its issue',
+      'a- [ ] ship it',
+      '- [ ] ship it',
+      (value: string) => value.replace('] ', '] [ABC-1](https://example.com/browse/ABC-1) '),
+      '- [ ] [ABC-1](https://example.com/browse/ABC-1) ship it',
+    ],
+    [
+      'a cleared task above an empty one',
+      'a- [ ] #todo\n- [ ] ',
+      '- [ ] #todo\n- [ ] ',
+      (value: string) => value.replace('#todo', ''),
+      '- [ ] \n- [ ] ',
+    ],
+    [
       'a long checklist whose last task changes its end',
       `a${'- [ ]\n'.repeat(5000)}buy milk?`,
       `${'- [ ]\n'.repeat(5000)}buy milk?`,

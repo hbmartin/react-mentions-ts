@@ -125,16 +125,17 @@ const bareMarks = (lead: string): string =>
   bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
 const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
 // A balanced inline Markdown wrapper at the start of a text (`~~`, `**`, `__`, `*`, `_`), or a
-// code span (single or double backticks, which may have a space at either end that isn't shown).
+// code span (between runs of as many backticks, with maybe a space at either end that isn't shown).
 const WRAPPER = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}])/u
-const CODE = /^(``|`) ?(\S|\S.*?\S) ?\1(?=$|[\s\p{P}\p{S}])/u
+const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?=$|(?!`)[\s\p{P}\p{S}])/u
 const stripWrapper = (text: string, pattern: RegExp): string => {
   const match = pattern.exec(text)
-  // Do not unwrap marks-only spans such as `***` -> `*` or `__]__` -> `]`.
-  if (!match || leadOf(match[2]).length === match[2].length) {
+  if (!match) {
     return text
   }
-  return match[2] + text.slice(match[0].length)
+  const bare = match[2] + text.slice(match[0].length)
+  // Do not leave only marks of a text, as of `***` -> `*` or `__]__` -> `]`.
+  return leadOf(bare).length === bare.length ? text : bare
 }
 // Task text without the wrappers it starts with: up to four emphasis/strike layers, then an
 // innermost code span (Markdown syntax inside a code span is literal and not unwrapped).
@@ -185,35 +186,51 @@ const pastBoxes = (before: string, after: string): [string, string, boolean] => 
 }
 // What ends a short label prefix before a task's text (`TODO: `, `(urgent) `, `待辦：`, `**TODO:**`).
 const LABEL_SEP = /[ :\uFF1A\p{Pe}][~*_`]*/gu
-// Characters that continue a word or multi-code-point visual unit (letters, marks, digits, `_`,
-// emoji ZWJ, skin-tone modifiers, and regional-indicator flag code points).
-const WORD_TAIL = /^[\p{L}\p{M}\p{N}\p{Pc}]/u
-const isWordTail = (tail: string): boolean => {
+// Characters that continue a word or multi-code-point visual unit: letters, marks and digits, also
+// after a `_` (one that ends the word closes its emphasis), emoji ZWJ, skin-tone modifiers, and the
+// second half of a flag.
+const WORD_TAIL = /^\p{Pc}*[\p{L}\p{M}\p{N}]/u
+const HALF_FLAG = /(?<!\p{RI})(?:\p{RI}{2})*\p{RI}$/u
+const matchesAtStart = (was: string, rest: string): boolean => {
+  if (!rest.startsWith(was)) {
+    return false
+  }
+  const tail = rest.slice(was.length)
   const code = tail.codePointAt(0)
   return (
-    code !== undefined &&
-    (WORD_TAIL.test(tail) || code === 0x20_0d || isSkinTone(code) || isRegional(code))
+    code === undefined ||
+    !(
+      WORD_TAIL.test(tail) ||
+      code === 0x20_0d ||
+      isSkinTone(code) ||
+      (isRegional(code) && HALF_FLAG.test(was))
+    )
   )
 }
+// A label is short, unless it has a mark, a date or a time at its end, as the link of an issue has.
 const MAX_LABEL = 24
-const matchesAtStart = (was: string, rest: string): boolean =>
-  rest.startsWith(was) && !isWordTail(rest.slice(was.length, was.length + 2))
-// Whether a short label was put in between a checkbox and the whole of its text:
-// `- [ ] Urgent: buy milk`. Text that is now part of a word, follows a numeric colon (`15:30`),
-// sits deep inside replaced prose, or has only marks before it (as from a mask) has no label.
-const hasLabel = (was: string, now: string): boolean => {
+const MAX_MARKED_LABEL = 256
+const LABEL_MARK = /(?:[:\uFF1A*_\p{Pe}\p{Pd}\p{S}]|\p{Nd}[:./-]\p{Nd}+) ?$/u
+const HOUR = /(?:^|[^\p{L}\p{N}])\p{Nd}+:$/u
+// Whether `now` is a label with the whole of `was` after it: `Urgent: buy milk`. Text that is part
+// of a word, follows the colon of a time (`15:30`), sits deep inside prose, or has only marks before
+// it (as from a mask) has no label.
+const isLabeled = (was: string, now: string): boolean => {
   const offset = leadOf(now).length
-  const maxAt = Math.min(now.length - was.length, offset + MAX_LABEL)
-  if (was.length < 2 || offset + 1 > maxAt) {
+  const maxAt = Math.min(now.length - was.length, offset + MAX_MARKED_LABEL)
+  if (maxAt <= offset) {
     return false
   }
   const prefix = now.slice(offset, maxAt)
   LABEL_SEP.lastIndex = 0
   for (let match = LABEL_SEP.exec(prefix); match !== null; match = LABEL_SEP.exec(prefix)) {
-    const sepAt = offset + match.index
-    const rest = now.slice(sepAt + 1)
-    // A bare colon between digits (`15:30`) is a time or ratio, not a label.
-    if (match[0] === ':' && /\p{Nd}:\p{Nd}/u.test(now.slice(Math.max(0, sepAt - 2), sepAt + 3))) {
+    const label = prefix.slice(0, match.index + 1)
+    const rest = now.slice(offset + label.length)
+    if (
+      (label.length > MAX_LABEL && !LABEL_MARK.test(label)) ||
+      // A bare colon between numbers (`15:30`) is of a time or ratio, not a label.
+      (match[0] === ':' && HOUR.test(label) && /^\p{Nd}/u.test(rest))
+    ) {
       continue
     }
     if (
@@ -221,7 +238,7 @@ const hasLabel = (was: string, now: string): boolean => {
       matchesAtStart(was, unwrapTask(rest)) ||
       (match[0].length > 1 && matchesAtStart(was, now.slice(offset + LABEL_SEP.lastIndex)))
     ) {
-      return contentOf(unitsOf(was)).length > 1
+      return true
     }
   }
   return false
@@ -275,12 +292,26 @@ const isGroupedMatch = (
 }
 
 // Whether one text is the other with more put after it, or cut at either end. Inside a task body,
-// cutting from the left (such as removing a label) requires more than one content unit to remain,
-// matching `hasLabel` and preventing single-letter or punctuation-only false matches (`a**` -> `**`).
-const isCut = (was: string, now: string, inTask = false): boolean =>
-  now.startsWith(was) ||
-  was.startsWith(now) ||
-  (was.includes(now) && (!inTask || contentOf(unitsOf(now)).length > 1))
+// what is left of a cut from the left (such as removing a label) has more than one content unit, or
+// is all that followed a space or label, which prevents single-letter or punctuation-only false
+// matches (`a**` -> `**`).
+const isCut = (was: string, now: string, inTask = false): boolean => {
+  if (now.startsWith(was) || was.startsWith(now)) {
+    return true
+  }
+  const within = was.includes(now)
+  if (!inTask || !within) {
+    return within
+  }
+  const { length } = contentOf(unitsOf(now))
+  return (
+    length > 1 ||
+    was.trimEnd().endsWith(` ${now.trimEnd()}`) ||
+    (length === 1 && isLabeled(now, was))
+  )
+}
+// A task's text as it is, and without its wrappers where it has any.
+const formsOf = (text: string): string[] => [...new Set([text, unwrapTask(text)])]
 // Whether a start caret is kept where both texts are tasks, by what follows their checkboxes, or
 // undefined where they are not.
 const keepTask = (before: string, after: string): boolean | undefined => {
@@ -291,13 +322,9 @@ const keepTask = (before: string, after: string): boolean | undefined => {
   if (was === before) {
     return undefined
   }
-  if (keepStart(was, now, true)) {
-    return true
-  }
-  const [unwrappedWas, unwrappedNow] = [unwrapTask(was), unwrapTask(now)]
-  return (
-    (unwrappedWas !== was || unwrappedNow !== now) && keepStart(unwrappedWas, unwrappedNow, true)
-  )
+  // Each form with each, as a wrapped text may get one more wrapper that shows its marks as they are.
+  const forms = formsOf(now)
+  return formsOf(was).some((left) => forms.some((right) => keepStart(left, right, true)))
 }
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
@@ -306,7 +333,10 @@ const keepTask = (before: string, after: string): boolean | undefined => {
 // tasks, `inTask`, the checkbox before them is what the caret stays at, so the owner may also have
 // put a label in between.
 function keepStart(before: string, after: string, inTask = false): boolean {
-  if (isCut(before, after, inTask) || (inTask && hasLabel(before, after))) {
+  if (
+    isCut(before, after, inTask) ||
+    (inTask && isLabeled(before, after) && contentOf(unitsOf(before)).length > 1)
+  ) {
     return true
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
