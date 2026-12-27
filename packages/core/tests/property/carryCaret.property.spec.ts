@@ -503,6 +503,47 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Waiting on design review — buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review | buy milk'],
     ['- [ ] buy milk', '- [ ] 2026-12-27 (Sunday) 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review → buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review > buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review ⏳ buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review 👍🏽 buy milk'],
+    ['- [ ] buy milk', '- [ ] ==Waiting on design review== buy milk'],
+    ['- [ ] ship it', '- [ ] <https://example.com/browse/ABC-1> ship it'],
+    // The same after one word, marks or an emoji.
+    ['- [ ] ship it', '- [ ] TODO: [ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] TODO:[ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] P1 [ABC-1](https://example.com/browse/ABC-1) **ship it** now'],
+    ['- [ ] ship it', '- [ ] 🔥 [ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] TODO: 🔥 [ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] #[ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] TODO: **Waiting on design review** ship it'],
+    ['- [ ] buy milk', '- [ ] Due 2026-12-27 (Sunday) 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] 📅 2026-12-27 (Sunday) 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] 📅 Due 2026-12-27 (Wednesday) 10:00 buy milk'],
+    // A bold label with its space inside, and bold text with a letter right after it.
+    ['- [ ] buy milk', '- [ ] **TODO: **buy milk'],
+    ['- [ ] 買牛奶', '- [ ] TODO: **買牛奶**吧'],
+    ['- [ ] 買牛奶', '- [ ] 待辦：**買牛奶**吧'],
+    ['- [ ] 買牛奶', '- [ ] TODO: ~~買牛奶~~吧'],
+    // A `_` that the text itself opened.
+    ['- [ ] buy _milk', '- [ ] TODO: buy _milk_'],
+    ['- [ ] _buy milk', '- [ ] TODO: _buy milk_ soon'],
+    // The lines below a cleared task are whole, however short.
+    ['- [ ] buy milk\n- ', '- [ ] \n- '],
+    ['- [x] buy milk\n- ', '- [ ] \n- '],
+    ['- [ ] buy milk\n---', '- [ ] \n---'],
+    ['- [ ] buy milk\r\n---\r\n', '- [ ] \n---\n'],
+    ['- [ ] buy milk\n\n***\n', '- [ ] \n\n***\n'],
+    ['- [ ] buy milk\n```', '- [ ] \n```'],
+    ['- [ ] buy milk\n> ', '- [ ] \n> '],
+    ['- [ ] \n- [ ] buy milk\n- ', '- [ ] \n- [ ] \n- '],
+    ['- [ ] buy milk and other things for the week\n1. ', '- [ ] \n1. '],
+    ['- [ ] buy milk and other things for the week\n- a', '- [ ] \n- a'],
+    // Marks alone, as they are, that text is put after or cut from.
+    ['- [ ] \n- ', '- [x] \n- buy milk'],
+    ['- [ ] # buy milk', '- [x] # '],
+    ['- [ ] @', '- [x] @alice'],
+    ['- [ ] !', '- [x] ! buy milk'],
     // What is left of a cut at a space or a label is whole, however short.
     ['- [ ] #todo\n- [ ] ', '- [ ] \n- [ ] '],
     ['- [ ] buy milk\n- [ ]', '- [ ] \n- [ ]'],
@@ -517,6 +558,9 @@ describe('carryCaret', () => {
     ['- [ ] P1 5', '- [ ] 5'],
     ['- [ ] P1:5', '- [ ] 5'],
     ['- [ ] TODO: a', '- [ ] a '],
+    ['- [ ] TODO: a!', '- [ ] a'],
+    ['- [ ] TODO: 買。', '- [ ] 買'],
+    ['- [ ] TODO: 5 €', '- [ ] 5'],
     ['- [ ] !', '- [x] !'],
     ['- [ ] !', '- [x] !!'],
     // Code spans of any number of backticks, whose content is as it is.
@@ -635,6 +679,10 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Completely unrelated text with version 2.0 buy milk'],
     ['- [ ] milk', '- [ ] Went to the store on 2026-12-27 milk'],
     ['- [ ] buy milk', '- [ ] Completely unrelated text ending in 5$ buy milk'],
+    ['- [ ] milk', '- [ ] Completely (unrelated) note that was updated (yesterday) milk'],
+    ['- [ ] milk', '- [ ] Buy 5 completely unrelated notes on some version 2.0 milk'],
+    ['- [ ] buy milk', '- [ ] TODO: **buy milk'],
+    ['- [ ] foo', '- [ ] TODO: _foo_bar'],
     ['- [ ] buy milk', '- [ ] TODO: `**buy milk**`'],
     ['- [ ] buy milk', '- [ ] TODO: ```**buy milk**```'],
     ['- [ ] buy milk', '- [ ] TODO: `**buy milk'],
@@ -651,6 +699,8 @@ describe('carryCaret', () => {
     ['- [ ] *** foo', '- [x] *'],
     ['- [ ] a ba', '- [ ] b'],
     ['- [ ] TODO: ba', '- [ ] b'],
+    ['- [ ] TODO: 👍🏽', '- [ ] 👍'],
+    ['- [ ] TODO: a\u0301', '- [ ] a'],
     ['- [ ] TODO: a completely different task', '- [ ] a'],
     ['- [ ] buy a new car', '- [ ] a'],
     ['- [ ] get 5 apples', '- [ ] 5'],
@@ -1036,15 +1086,22 @@ describe('carryCaret', () => {
       const nextBody = code[2] + current.slice(code[0].length)
       return withoutLead(nextBody) === '' ? current : nextBody
     }
-    const [afterBox, nextBox] = [TASK_RE.exec(normAfter), TASK_RE.exec(normNext)]
-    const sameTaskPrefix =
-      afterBox !== null &&
-      nextBox !== null &&
-      (afterBox[1].includes(nextBox[1]) ||
-        (afterBox[1] !== '' && afterBox[1].codePointAt(0) === nextBox[1].codePointAt(0)))
-    const [taskWas, taskNow] = sameTaskPrefix
-      ? [unwrapBody(afterBox[2]), unwrapBody(nextBox[2])]
-      : ['', '']
+    // What follows each pair of checkboxes that both texts start with.
+    const bodies: [string, string][] = []
+    for (let [was, now] = [normAfter, normNext]; ; [was, now] = bodies[bodies.length - 1]) {
+      const [wasBox, nowBox] = [TASK_RE.exec(was), TASK_RE.exec(now)]
+      if (
+        !wasBox ||
+        !nowBox ||
+        !(
+          wasBox[1].includes(nowBox[1]) ||
+          (wasBox[1] !== '' && wasBox[1].codePointAt(0) === nowBox[1].codePointAt(0))
+        )
+      ) {
+        break
+      }
+      bodies.push([wasBox[2], nowBox[2]])
+    }
     const soundPrefix = (left: string, right: string) => {
       if (!left.startsWith(right) && !right.startsWith(left)) {
         return false
@@ -1052,8 +1109,16 @@ describe('carryCaret', () => {
       const [short, long] = left.length <= right.length ? [left, right] : [right, left]
       return withoutLead(short) !== '' || withoutLead(long) === '' || TASK_PREFIX.test(short)
     }
-    // Either a trailing task checkbox after a space, or non-empty text that is all that followed a
-    // label separator at the end of `was`.
+    // One text as it is goes on where the other ends, not with more of the mark it ends in.
+    const goesOn = (short: string, long: string) =>
+      long.startsWith(short) && long[short.length] !== short.at(-1)
+    // What follows the checkbox is some of the last lines of the text before.
+    const wholeLines = (was: string, now: string) =>
+      [...was.matchAll(/\n/gu)].some(
+        ({ index }) => squash(was.slice(index + 1)).trim() === now.trim()
+      )
+    // Either a trailing task checkbox after a space, or non-empty text that is all but marks of what
+    // followed a label separator at the end of `was`.
     const wholeLeft = (was: string, now: string) => {
       const trimmedWas = was.trimEnd()
       const trimmedNow = now.trimEnd()
@@ -1068,9 +1133,10 @@ describe('carryCaret', () => {
         while (index !== -1) {
           const tail = trimmedWas.slice(index + 1)
           if (
-            tail === trimmedNow ||
-            unwrapBody(tail) === trimmedNow ||
-            tail.replace(/^[~*_`]+/, '') === trimmedNow
+            [tail, unwrapBody(tail), tail.replace(/^[~*_`]+/, '')].some(
+              (rest) =>
+                rest.startsWith(trimmedNow) && withoutLead(rest.slice(trimmedNow.length)) === ''
+            )
           ) {
             return true
           }
@@ -1082,7 +1148,7 @@ describe('carryCaret', () => {
     const bodyAfter = withoutLead(untickedAfter)
     const bodyNext = withoutLead(untickedNext)
     const sameLeadStart =
-      sameTaskPrefix ||
+      bodies.length > 0 ||
       leadText(untickedAfter).includes(leadText(untickedNext)) ||
       (firstCode(untickedAfter) !== undefined &&
         firstCode(untickedAfter) === firstCode(untickedNext))
@@ -1106,9 +1172,16 @@ describe('carryCaret', () => {
         untickedNext !== '' &&
         untickedAfter.includes(untickedNext),
       at === 0 &&
-        sameTaskPrefix &&
-        [afterBox[2], taskWas].some((was) =>
-          [nextBox[2], taskNow].some((now) => soundPrefix(was, now) || wholeLeft(was, now))
+        bodies.some(
+          ([was, now]) =>
+            goesOn(was, now) ||
+            goesOn(now, was) ||
+            wholeLines(after, now) ||
+            [was, unwrapBody(was)].some((left) =>
+              [now, unwrapBody(now)].some(
+                (right) => soundPrefix(left, right) || wholeLeft(left, right)
+              )
+            )
         ),
       // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
       // chars or a whole 1-character word/digit at the start.
@@ -1152,6 +1225,8 @@ describe('carryCaret', () => {
           '—',
           '🇺',
           '🇸',
+          '\n',
+          '\n- ',
           '\n- [ ] '
         ),
         {

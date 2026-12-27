@@ -12,14 +12,16 @@ const ENTITIES: Record<string, string> = {
 }
 
 // A case-folded text as one that stays at the start is compared: with a run of white space as one
-// space, any quotation mark or escaped HTML character as the same one, and without what only sets
-// an emoji's look.
-const plain = (folded: string) =>
+// space, or as one line break if it has any, any quotation mark or escaped HTML character as the
+// same one, and without what only sets an emoji's look.
+const plainLines = (folded: string) =>
   folded
-    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/\s+/gu, (run) => (/[\n\r]/u.test(run) ? '\n' : ' '))
     .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? '"')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
+// Such a text on one line, with every character at the same place.
+const onOneLine = (lines: string) => lines.replaceAll('\n', ' ')
 // A plain text with a ticked leading task checkbox as an empty one.
 const unticked = (text: string) => text.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)/u, '$1[ ]')
 
@@ -225,13 +227,18 @@ const matchesAtStart = (body: string, rest: string, openEmphasis: boolean): bool
     )
   )
 }
-// A label is short, unless it ends in a label delimiter (`:`, ` — `, ` | `), is wrapped/bracketed
-// end-to-end (`[ABC-1](...)`, `**Waiting…**`), or starts with a digit and ends in a date or time.
+// A label is short, unless it ends in a delimiter (`:`, or a dash, symbol or emoji set off by a space,
+// as ` — `, ` | `, ` → `), is wrapped/bracketed end-to-end (`[ABC-1](...)`, `**Waiting…**`), or
+// starts with a digit and ends in a date or time, maybe after marks or an emoji.
 const MAX_LABEL = 24
 const MAX_MARKED_LABEL = 256
 const LABEL_MARK =
-  /(?:^[\p{Ps}*_~`].*[\p{Pe}*_~`]|^\p{Nd}.*\p{Nd}[:./-]\p{Nd}+|[:\uFF1A]| [\p{Pd}|]) ?$/u
+  /(?:^(?=[^\p{L}\p{N}]*[\p{Ps}*_~`=<]).*[\p{Pe}*_~`=>]|^[^\p{L}\p{N}]*\p{Nd}.*\p{Nd}[:./-]\p{Nd}+|[:\uFF1A]| [\p{Pd}\p{Sm}\p{So}\p{EMod}\u200D]+) ?$/u
+// One word, then one such wrapped part or date: `TODO: [ABC-1](...)`, `Due 2026-12-27 … 10:00`.
+const WORD_AND_MARK =
+  /^[^\p{L}\p{N}]{0,8}[\p{L}\p{N}][^\s\p{Ps}]* ?[^\p{L}\p{N}]{0,8}(?:[\p{Ps}*_~`=<](?:(?![\p{Pe}*_~`=>] ).)*[\p{Pe}*_~`=>]|\p{Nd}.{0,32}\p{Nd}[:./-]\p{Nd}+) ?$/u
 const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
+// Whether the marks between a label and a task's text close a wrapper that the label opened.
 const closesLabel = (marks: string, before: string): boolean => {
   for (const mark of marks) {
     if (!before.includes(mark)) {
@@ -242,8 +249,8 @@ const closesLabel = (marks: string, before: string): boolean => {
 }
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
 // part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
-// prose, or has only marks before it (as from a mask) has no label. When `exact` is true, `body`
-// must consume the entire remainder after the label.
+// prose, or has only marks before it (as from a mask) has no label. When `exact` is true, only
+// marks may follow `body`.
 const isLabeled = (body: string, labeled: string, exact = false): boolean => {
   const offset = leadOf(labeled).length
   const maxAt = Math.min(labeled.length - body.length, offset + MAX_MARKED_LABEL)
@@ -251,6 +258,7 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     return false
   }
   const prefix = labeled.slice(offset, maxAt)
+  const isBodyOpen = OPEN_EMPHASIS.test(body)
   LABEL_SEP.lastIndex = 0
   for (let match = LABEL_SEP.exec(prefix); match !== null; match = LABEL_SEP.exec(prefix)) {
     const label = prefix.slice(0, match.index + 1)
@@ -258,21 +266,25 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     const rest = labeled.slice(offset + label.length)
     const afterSep = labeled.slice(offset + LABEL_SEP.lastIndex)
     if (
-      (label.length > MAX_LABEL && !LABEL_MARK.test(fullLabel)) ||
+      (label.length > MAX_LABEL && !LABEL_MARK.test(fullLabel) && !WORD_AND_MARK.test(label)) ||
       // A colon between numbers (`15:30`, `2026-12-27T15:30`, `15:**30**`) is a time or ratio.
       (match[0].startsWith(':') && HOUR.test(label) && /^ ?\p{Nd}/u.test(afterSep))
     ) {
       continue
     }
-    const openEmphasis = OPEN_EMPHASIS.test(fullLabel)
+    const marks = match[0].slice(1)
+    const openEmphasis = isBodyOpen || OPEN_EMPHASIS.test(fullLabel)
     const matches = (candidate: string): boolean =>
-      exact ? candidate.trimEnd() === body : matchesAtStart(body, candidate, openEmphasis)
+      matchesAtStart(body, candidate, openEmphasis) &&
+      !(exact && hasContent(candidate.slice(body.length)))
     if (
       matches(rest) ||
       matches(unwrapTask(rest)) ||
-      (match[0].length > 1 &&
-        !match[0].startsWith(' ') &&
-        closesLabel(match[0].slice(1), fullLabel.slice(0, -1)) &&
+      (marks !== '' &&
+        // Else they may wrap the text up to a letter, which `unwrapTask` takes for no wrapper:
+        // `**買牛奶**吧`. (A `_` closes nothing there, and marks in a code span are its content.)
+        (closesLabel(marks, fullLabel.slice(0, -1)) ||
+          (/^[*~]+$/u.test(marks) && afterSep.startsWith(marks, body.length))) &&
         matches(afterSep))
     ) {
       return true
@@ -329,9 +341,10 @@ const isGroupedMatch = (
 }
 
 // Whether one text is the other with more put after it, or cut at either end. Inside a task body,
-// a marks-only prefix cannot match text with content unless it is a task checkbox, and a cut from
-// the left (such as removing a label) must leave more than one content unit, a trailing task
-// checkbox, or a single content unit that is all that followed a label.
+// which may be without its wrapper here, a marks-only prefix cannot match text with content unless
+// it is a task checkbox, and a cut from the left (such as removing a label) must leave more than one
+// content unit, a trailing task checkbox, or a single content unit with only marks after it that is
+// all that followed a label.
 const isCut = (was: string, now: string, inTask = false): boolean => {
   if (now.startsWith(was) || was.startsWith(now)) {
     if (!inTask) {
@@ -356,9 +369,13 @@ const isCut = (was: string, now: string, inTask = false): boolean => {
 }
 // A task's text as it is, and without its wrappers where it has any.
 const formsOf = (text: string): string[] => [...new Set([text, unwrapTask(text)])]
+// Whether one text goes on where the other ends, not with more of the mark it ends in: `- buy milk`
+// after `- `, but not `*** foo` after `*`.
+const goesOn = (short: string, long: string): boolean =>
+  long.startsWith(short) && long[short.length] !== short.at(-1)
 // Whether a start caret is kept where both texts are tasks, by what follows their checkboxes, or
-// undefined where they are not.
-const keepTask = (before: string, after: string): boolean | undefined => {
+// undefined where they are not. `lines` is `before` with its line breaks.
+const keepTask = (before: string, after: string, lines: string): boolean | undefined => {
   const [was, now, fits] = pastBoxes(before, after)
   if (!fits) {
     return isCut(unticked(was), unticked(now))
@@ -366,9 +383,19 @@ const keepTask = (before: string, after: string): boolean | undefined => {
   if (was === before) {
     return undefined
   }
+  const [end, left] = [before.trimEnd(), now.trimEnd()]
+  if (
+    // Text as it is may be only marks: unlike what is in a wrapper, those are no chance match.
+    goesOn(was, now) ||
+    goesOn(now, was) ||
+    // The lines below a cleared task are whole, however short: a rule, an empty bullet, a digit.
+    (end.endsWith(left) && lines[end.length - left.length - 1] === '\n')
+  ) {
+    return true
+  }
   // Each form with each, as a wrapped text may get one more wrapper that shows its marks as they are.
   const forms = formsOf(now)
-  return formsOf(was).some((left) => forms.some((right) => keepStart(left, right, true)))
+  return formsOf(was).some((form) => forms.some((other) => keepStart(form, other, true)))
 }
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
@@ -450,13 +477,14 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     if (foldedNext.startsWith(foldedText) || foldedText.includes(foldedNext)) {
       return at
     }
-    const [was, now] = [plain(foldedText), plain(foldedNext)]
+    const lines = plainLines(foldedText)
+    const [was, now] = [onOneLine(lines), onOneLine(plainLines(foldedNext))]
     if (was === '' || now === '') {
       return null
     }
     const [untickedWas, untickedNow] = [unticked(was), unticked(now)]
     return isCut(was, now) ||
-      (keepTask(was, now) ??
+      (keepTask(was, now, lines) ??
         (keepStart(was, now) ||
           ((untickedWas !== was || untickedNow !== now) && keepStart(untickedWas, untickedNow))))
       ? at
