@@ -218,6 +218,20 @@ describe('a caret in a value the owner made of an edit', () => {
       '1:05',
     ],
     [
+      'localized Arabic-Indic minutes that get a zero',
+      '١١:٥',
+      '١:٥',
+      (value: string) => value.replace(/:([\u0660-\u0669])$/, ':٠$1'),
+      '١:٠٥',
+    ],
+    [
+      'localized Arabic-Indic amount that gets decimals',
+      '١٫٢٥ €',
+      '٥ €',
+      (value: string) => value.replace(/^([\u0660-\u0669]+) €$/, '$1٫٠٠ €'),
+      '٥٫٠٠ €',
+    ],
+    [
       'an emoji that gets its color',
       'a❤ hi there',
       '❤ hi there',

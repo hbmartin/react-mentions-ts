@@ -50,9 +50,18 @@ const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
 const leadOf = (text: string): string => LEAD.exec(text)?.[0] ?? ''
 const MARK = /^\p{M}$/u
 const EMOJI = /^\p{So}/u
-const DIGIT = /^\p{N}$/u
+const DIGIT = /^\p{Nd}$/u
 const isContent = (unit: string) => leadOf(unit) === ''
 const contentOf = (units: string[]) => units.filter((unit) => isContent(unit))
+// The zero digit of the decimal script `unit` belongs to (every `\p{Nd}` script is 10 digits).
+const zeroOf = (unit: string): string => {
+  const start = Number(unit.codePointAt(0))
+  let code = start
+  while (DIGIT.test(String.fromCodePoint(code - 1))) {
+    code -= 1
+  }
+  return String.fromCodePoint(start - ((start - code) % 10))
+}
 
 // Groups code points into visual units (base + marks/skin-tone, flag pairs, emoji ZWJ chains).
 const unitsOf = (text: string): string[] => {
@@ -166,19 +175,20 @@ function keepStart(before: string, after: string): boolean {
   const start = shared(left, right)
   const kept = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
-  const fill = DIGIT.test(left[0]) ? '0.,' : ''
+  const zero = DIGIT.test(left[0]) ? zeroOf(left[0]) : ''
+  const fill = zero && `${zero}.,٫．，`
   return (
     holdsWord(left.slice(0, start)) ||
     holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
     // A first word of one letter or digit is still whole, and only spaces or decimal/zero padding
-    // were put in or taken out: `5 €` as `5,00 €`/`5.00€`, `x=` as `x =`, `1:5` as `1:05`.
+    // were put in or taken out: `5 €` as `5,00 €`/`5.00€`, `٥ €` as `٥٫٠٠ €`, `1:5` as `1:05`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
       (isWithin(leftTight, rightTight, fill) || isWithin(rightTight, leftTight, fill))) ||
     // The same content units grouped anew, or digits grouped anew and cut or zero-padded to length.
     (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
     (kept > 2 &&
       [...wasBare, ...nowBare].every((unit) => DIGIT.test(unit)) &&
-      nowBare.slice(wasBare.length).every((unit) => unit === '0'))
+      nowBare.slice(wasBare.length).every((unit) => unit === zero))
   )
 }
 
