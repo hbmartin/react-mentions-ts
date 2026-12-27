@@ -306,9 +306,10 @@ describe('carryCaret', () => {
     }
   )
 
-  // Digit zeros of ASCII, Arabic, Persian, Devanagari, Bengali, Tibetan, Burmese and Adlam.
+  // Digit zeros of ASCII, Arabic, Persian, Devanagari, Bengali, Tibetan, Burmese, Adlam and
+  // double-struck, which follow other digits.
   test.prop([
-    fc.constantFrom(0x30, 0x6_60, 0x6_f0, 0x9_66, 0x9_e6, 0xf_20, 0x10_40, 0x1_e9_50),
+    fc.constantFrom(0x30, 0x6_60, 0x6_f0, 0x9_66, 0x9_e6, 0xf_20, 0x10_40, 0x1_e9_50, 0x1_d7_d8),
     fc.integer({ min: 1, max: 9 }),
     fc.integer({ min: 1, max: 9 }),
     fc.constantFrom('.', ',', '\u066B'),
@@ -582,6 +583,16 @@ describe('carryCaret', () => {
     expect(carryCaret('((abc))', place(''), '((a-b-c-d-e-f))')).toBeNull()
     expect(carryCaret('1.2', place(''), '123456')).toBeNull()
     expect(carryCaret('1.2.3', place(''), '123456')).toBeNull()
+    // Localized decimal zero and separator padding (negative: non-zero or cross-script).
+    for (const [before, after] of [
+      ['١:٥', '١:٩٥'],
+      ['١.٢.٣', '١٢٣٤٥٦'],
+      ['1:5', '1:٠٥'],
+      ['١:٥', '١:05'],
+      ['١:٥', '١:abc٥'],
+    ] as const) {
+      expect(carryCaret(before, place(''), after)).toBeNull()
+    }
     expect(carryCaret('a! b! c!', place(''), 'antelope bc')).toBeNull()
     expect(carryCaret('a-😀', place(''), 'a-😁')).toBeNull()
     expect(carryCaret('teh cat ', place(''), 'the dog t ')).toBeNull()
@@ -679,6 +690,21 @@ describe('carryCaret', () => {
     expect(carryCaret('A>B', place(''), 'A&gt;B')).toBe(0)
     expect(carryCaret('A"B', place(''), 'A&quot;B')).toBe(0)
     expect(carryCaret("A'B", place(''), 'A&#39;B')).toBe(0)
+    // Localized decimal zeros, decimal separators, and grouped-number padding.
+    for (const [before, after] of [
+      ['١:٥', '١:٠٥'],
+      ['١:٠٥', '١:٥'],
+      ['٥ €', '٥٫٠٠ €'],
+      ['٥ €', '٥٫٠٠€'],
+      ['۱:۵', '۱:۰۵'],
+      ['१:५', '१:०५'],
+      ['５ €', '５．００ €'],
+      ['𝟙:𝟝', '𝟙:𝟘𝟝'],
+      ['٦ ١٢ ٣٤ ٥٦ ٧٨', '٦١ ٢٣ ٤٥ ٦٧ ٨٠'],
+      ['٦ ١٢ ٣٤ ٥٦ ٧٨ ٩٠', '٦١ ٢٣ ٤٥ ٦٧ ٨٩'],
+    ] as const) {
+      expect(carryCaret(before, place(''), after)).toBe(0)
+    }
     // Digits grouped anew and cut or filled up as well.
     expect(carryCaret('6 12 34 56 78 90', place(''), '61 23 45 67 89')).toBe(0)
     expect(carryCaret('6 12 34 56 78', place(''), '61 23 45 67 80')).toBe(0)
@@ -690,6 +716,9 @@ describe('carryCaret', () => {
     expect(carryCaret('bc', place(''), '')).toBe(0)
     expect(carryCaret('\uFE0F', place(''), '')).toBe(0)
   })
+
+  const ONE_CHAR_START =
+    /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u
 
   test.prop([text, text, text])(
     'is in the new text beside what it was beside, or nowhere',
@@ -727,12 +756,8 @@ describe('carryCaret', () => {
       const oneCharWordStart =
         firstCode(bodyAfter) !== undefined &&
         firstCode(bodyAfter) === firstCode(bodyNext) &&
-        /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u.test(
-          bodyAfter
-        ) &&
-        /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u.test(
-          bodyNext
-        )
+        ONE_CHAR_START.test(bodyAfter) &&
+        ONE_CHAR_START.test(bodyNext)
       expect([
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),

@@ -33,21 +33,16 @@ const ENTITIES: Record<string, string> = {
   '&LT;': '<',
   '&GT;': '>',
 }
-const DIGIT = /^\p{Nd}$/u
-// The digits of a script follow each other from its zero, so only that has no digit before it.
-const plainZero = (digit: string) =>
-  DIGIT.test(String.fromCodePoint(Number(digit.codePointAt(0)) - 1)) ? digit : '0'
 
 // A case-folded text as one that stays at the start is compared: with a run of white space as one
-// space, any quotation mark or escaped HTML character as the same one, the zero of any script as
-// `0`, and without what only sets an emoji's look.
+// space, any quotation mark or escaped HTML character as the same one, and without what only sets
+// an emoji's look.
 const plain = (folded: string) =>
   folded
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? '"')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
-    .replaceAll(/\p{Nd}/gu, plainZero)
 // A plain text with a ticked leading checkbox as an empty one.
 const unticked = (text: string) => text.replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
 
@@ -56,8 +51,18 @@ const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
 const leadOf = (text: string): string => LEAD.exec(text)?.[0] ?? ''
 const MARK = /^\p{M}$/u
 const EMOJI = /^\p{So}/u
+const DIGIT = /^\p{Nd}$/u
 const isContent = (unit: string) => leadOf(unit) === ''
 const contentOf = (units: string[]) => units.filter((unit) => isContent(unit))
+// The zero digit of the decimal script `unit` belongs to (every `\p{Nd}` script is 10 digits).
+const zeroOf = (unit: string): string => {
+  const start = Number(unit.codePointAt(0))
+  let code = start
+  while (DIGIT.test(String.fromCodePoint(code - 1))) {
+    code -= 1
+  }
+  return String.fromCodePoint(start - ((start - code) % 10))
+}
 
 // Groups code points into visual units (base + marks/skin-tone, flag pairs, emoji ZWJ chains).
 const unitsOf = (text: string): string[] => {
@@ -110,15 +115,15 @@ const holdsWord = (edge: string[]): boolean => {
   const first = edge.findIndex((unit) => isContent(unit))
   return first !== -1 && (contentOf(edge).length > 1 || edge.includes(' ', first))
 }
-// What an owner puts in to pad a number, time or price, or to escape a character.
-const FILL = /^[0.,\u066B:\\\p{Pd}]$/u
+// What an owner puts in beside zeros to pad a number, time or price, or to escape a character.
+const FILL = /^[.,٫．，:\\\p{Pd}]$/u
 // Whether `whole` has every unit of `part` in order, with only padding between them.
-const isWithin = (part: string[], whole: string[]): boolean => {
+const isWithin = (part: string[], whole: string[], zero: string): boolean => {
   let found = 0
   for (const unit of whole) {
     if (unit === part[found]) {
       found += 1
-    } else if (!FILL.test(unit)) {
+    } else if (unit !== zero && !FILL.test(unit)) {
       return false
     }
   }
@@ -192,19 +197,21 @@ function keepStart(before: string, after: string): boolean {
   const kept = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
   const number = numberOf(wasBare)
+  const digit = wasBare.find((unit) => DIGIT.test(unit)) ?? ''
+  const zero = digit === '' ? '' : zeroOf(digit)
   return (
     holdsWord(left.slice(0, start)) ||
     holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
     // A first word of one letter or digit is still whole, and only spaces or padding were put in
-    // or taken out: `5 €` as `5,00 €`, `x=` as `x =`, `A-1` as `A-01`, `9-5` as `9:00-5:00`.
+    // or taken out: `5 €` as `5,00 €`, `٥ €` as `٥٫٠٠ €`, `A-1` as `A-01`, `9-5` as `9:00-5:00`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
-      (isWithin(leftTight, rightTight) || isWithin(rightTight, leftTight))) ||
+      (isWithin(leftTight, rightTight, zero) || isWithin(rightTight, leftTight, zero))) ||
     // The same content units grouped anew. When three or more are left, some at the end may be
     // cut, and a number may be zero-padded to length or get a unit: `930` as `9:30 AM`.
     (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
     (kept > 2 &&
       (nowBare.length === kept ||
-        (number.length > 2 && /^0*$/u.test(numberOf(nowBare).slice(number.length)))))
+        (number.length > 2 && numberOf(nowBare).slice(number.length).replaceAll(zero, '') === '')))
   )
 }
 

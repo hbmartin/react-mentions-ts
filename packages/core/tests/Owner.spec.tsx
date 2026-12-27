@@ -260,18 +260,25 @@ describe('a caret in a value the owner made of an edit', () => {
       '1,234 USD',
     ],
     [
-      'an amount in Arabic digits that gets decimals',
-      '١٥ €',
-      '٥ €',
-      (value: string) => value.replace(/^([٠-٩]) €$/, '$1٫٠٠ €'),
-      '٥٫٠٠ €',
-    ],
-    [
       'a seat number that gets a zero',
       'AA-1',
       'A-1',
       (value: string) => value.replace(/-(\d)$/, '-0$1'),
       'A-01',
+    ],
+    [
+      'localized Arabic-Indic minutes that get a zero',
+      '١١:٥',
+      '١:٥',
+      (value: string) => value.replace(/:([\u0660-\u0669])$/, ':٠$1'),
+      '١:٠٥',
+    ],
+    [
+      'localized Arabic-Indic amount that gets decimals',
+      '١٫٢٥ €',
+      '٥ €',
+      (value: string) => value.replace(/^([\u0660-\u0669]+) €$/, '$1٫٠٠ €'),
+      '٥٫٠٠ €',
     ],
     [
       'an emoji that gets its color',

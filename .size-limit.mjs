@@ -32,5 +32,5 @@ export default [
     components: '30.1 kB',
     everything: '31.1 kB',
   }),
-  ...entries('react-mentions-ts-core', 'core', { components: '28.6 kB', everything: '29.5 kB' }),
+  ...entries('react-mentions-ts-core', 'core', { components: '28.7 kB', everything: '29.5 kB' }),
 ]

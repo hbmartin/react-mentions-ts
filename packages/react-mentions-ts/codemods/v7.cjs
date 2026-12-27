@@ -436,108 +436,135 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return false
   }
+  const recordIds = (map, name, ids) => {
+    if (ids.length === 0) return false
+    const existing = map.get(name)
+    if (!existing) {
+      map.set(name, [...ids])
+      return true
+    }
+    let added = false
+    for (const id of ids) {
+      if (!existing.includes(id)) {
+        existing.push(id)
+        added = true
+      }
+    }
+    return added
+  }
+  const isDirectExport = (partNode, id, implicit) => {
+    let statement = id
+    while (statement.parent.node !== partNode) statement = statement.parent
+    const { type, isExport } = statement.node
+    return (
+      type === 'ExportNamedDeclaration' ||
+      (type === 'TSImportEqualsDeclaration' ? isExport : implicit)
+    )
+  }
+  const collectSpecifier = (
+    part,
+    specPath,
+    bindings,
+    localTypes,
+    localExportedTypes,
+    names,
+    deferred
+  ) => {
+    const spec = specPath.value
+    if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type') return
+    // The name can be in quotes: `export { template as "FORMAT" }`.
+    const exportedName = specifierName(spec.exported)
+    if (!exportedName) return
+    const localName = spec.local.name
+    const localIds = bindings.get(localName)
+    if (localIds) {
+      recordIds(names, exportedName, localIds)
+      return
+    }
+    if (!localExportedTypes.has(localName) && localTypes?.has(localName)) return
+    deferred.push({ part, specPath, localName, exportedName })
+  }
+  const collectPartExports = (part, declared, names, deferred) => {
+    const bindings = regionBindings(part)
+    const implicit = ambient(part) && !hasExportList(part.node)
+    for (const [name, ids] of bindings) {
+      const exported = ids.filter((id) => isDirectExport(part.node, id, implicit))
+      recordIds(declared, name, exported)
+      recordIds(names, name, exported)
+    }
+    const localTypes = regionTypes(part)
+    const localExportedTypes = exportedTypes(part)
+    part.get('body').each((stmtPath) => {
+      const stmt = stmtPath.value
+      if (
+        stmt.type !== 'ExportNamedDeclaration' ||
+        stmt.declaration ||
+        stmt.exportKind === 'type'
+      ) {
+        return
+      }
+      stmtPath
+        .get('specifiers')
+        .each((specPath) =>
+          collectSpecifier(
+            part,
+            specPath,
+            bindings,
+            localTypes,
+            localExportedTypes,
+            names,
+            deferred
+          )
+        )
+    })
+  }
+  const resolveBareSpecifier = (item, declared, namespaceTypes, names) => {
+    const { part, specPath, localName, exportedName } = item
+    const direct = declared.get(localName)
+    if (direct) {
+      recordIds(names, exportedName, direct)
+      return
+    }
+    if (namespaceTypes?.has(localName) || isTypeShadowed(part, localName)) return
+    const outer = lookup(part.parent.parentPath, localName)
+    if (!outer) return
+    recordIds(
+      names,
+      exportedName,
+      outer.declared ? [outer.declared] : (outer.shared ?? [specPath.get('exported')])
+    )
+  }
+  const propagateMergedTypes = (deferred, namespaceTypes, names) => {
+    if (!namespaceTypes?.size) return
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const { localName, exportedName } of deferred) {
+        if (!namespaceTypes.has(localName)) continue
+        const found = names.get(localName)
+        if (found && recordIds(names, exportedName, found)) changed = true
+      }
+    }
+  }
   // What the parts of a namespace declared more than once export, each to the others, by name.
   const sharedNames = (declaration) => {
     const namespace = namespaceOf(declaration)
     if (!namespace) return undefined
     return cached(sharedCache, namespace, (names) => {
-      const record = (name, ids) => {
-        if (ids.length === 0) return false
-        const existing = names.get(name)
-        if (!existing) {
-          names.set(name, [...ids])
-          return true
-        }
-        let added = false
-        for (const id of ids) {
-          if (!existing.includes(id)) {
-            existing.push(id)
-            added = true
-          }
-        }
-        return added
-      }
-      // The names a part exports with a declaration. An export list sees these before those of
-      // outer scopes, but passes over a name that is itself only listed, `export { x as name }`.
-      const declaredNames = new Set(sharedTypes(declaration))
-      // Export-list specifiers not satisfied by a local value binding or shadowed by a private
-      // local type. Values under declared names propagate to a fixed point.
+      // Direct declarations vs published export-list aliases: a bare export-list source name
+      // resolves against direct declarations and outer scopes (not another part's export-list
+      // alias), while an exported type of the namespace merges with any published export of the
+      // same name.
+      const declared = new Map()
       const deferred = []
       for (const part of allModuleBlocks()) {
-        if (namespaceOf(part) !== namespace) continue
-        const bindings = regionBindings(part)
-        const implicit = ambient(part) && !hasExportList(part.node)
-        for (const [name, ids] of bindings) {
-          const exportedIds = ids.filter((id) => {
-            let statement = id
-            while (statement.parent.node !== part.node) statement = statement.parent
-            const { type, isExport } = statement.node
-            return (
-              type === 'ExportNamedDeclaration' ||
-              (type === 'TSImportEqualsDeclaration' ? isExport : implicit)
-            )
-          })
-          record(name, exportedIds)
-          if (exportedIds.length > 0) declaredNames.add(name)
-        }
-        const localTypes = regionTypes(part)
-        const localExportedTypes = exportedTypes(part)
-        part.get('body').each((stmtPath) => {
-          const stmt = stmtPath.value
-          if (
-            stmt.type !== 'ExportNamedDeclaration' ||
-            stmt.declaration ||
-            stmt.exportKind === 'type'
-          ) {
-            return
-          }
-          stmtPath.get('specifiers').each((specPath) => {
-            const spec = specPath.value
-            if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type') return
-            // The name can be in quotes: `export { template as "FORMAT" }`.
-            const exportedName = specifierName(spec.exported)
-            if (!exportedName) return
-            const localName = spec.local.name
-            const localIds = bindings.get(localName)
-            if (localIds) {
-              record(exportedName, localIds)
-              return
-            }
-            if (!localExportedTypes.has(localName) && localTypes?.has(localName)) {
-              return
-            }
-            deferred.push({ part, specPath, localName, exportedName })
-          })
-        })
+        if (namespaceOf(part) === namespace) collectPartExports(part, declared, names, deferred)
       }
-      const propagate = () => {
-        let changed = true
-        while (changed) {
-          changed = false
-          for (const { localName, exportedName } of deferred) {
-            const found = declaredNames.has(localName) && names.get(localName)
-            if (found && record(exportedName, found)) changed = true
-          }
-        }
+      const namespaceTypes = sharedTypes(declaration)
+      for (const item of deferred) {
+        resolveBareSpecifier(item, declared, namespaceTypes, names)
       }
-      propagate()
-      let resolvedOuter = false
-      for (const { part, specPath, localName, exportedName } of deferred) {
-        if (declaredNames.has(localName) || isTypeShadowed(part, localName)) {
-          continue
-        }
-        const outer = lookup(part.parent.parentPath, localName)
-        if (
-          outer &&
-          record(
-            exportedName,
-            outer.declared ? [outer.declared] : (outer.shared ?? [specPath.get('exported')])
-          )
-        ) {
-          resolvedOuter = true
-        }
-      }
-      if (resolvedOuter) propagate()
+      propagateMergedTypes(deferred, namespaceTypes, names)
     })
   }
   // The declaration of a name that the code at this path sees, walking outward by lexical
