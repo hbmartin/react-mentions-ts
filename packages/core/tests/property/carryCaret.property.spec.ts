@@ -515,6 +515,8 @@ describe('carryCaret', () => {
     ['- [ ] `foo`', '- [ ] `` `foo` ``'],
     ['- [ ] `` `foo` ``', '- [x] `foo`'],
     ['- [ ] a``b', '- [ ] `a``b`'],
+    ['- [ ] `id`s', '- [ ] ```id```s'],
+    ['- [ ] ids', '- [x] `id`s'],
     ['- [ ] **buy** milk', '- [ ] `**buy** milk`'],
     // A label's own number is no hour, and a whole flag is no part of what it follows.
     ['- [ ] 5 eggs', '- [ ] P1:5 eggs'],
@@ -609,6 +611,7 @@ describe('carryCaret', () => {
     ['- [ ] a **a', '- [ ] *'],
     ['- [ ] buy milk?', '- [ ] ?'],
     ['- [ ] a```', '- [ ] ```'],
+    ['- [ ] `id`s', '- [x] `no`s'],
     ['- [ ] (buy milk)', '- [ ] ((buy milk))'],
     ['- [ ] (buy milk)', '- [ ] ( (buy milk) )'],
     ['- [ ] **a**', '- [ ] __b__'],
@@ -964,7 +967,7 @@ describe('carryCaret', () => {
         }
         current = nextBody
       }
-      return current.replace(/^(``|`) ?(\S|\S.*?\S) ?\1(?=$|[\s\p{P}\p{S}])/u, '$2')
+      return current.replace(/^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u, '$2')
     }
     const [afterBox, nextBox] = [TASK_RE.exec(normAfter), TASK_RE.exec(normNext)]
     const sameTaskPrefix =
@@ -1010,7 +1013,9 @@ describe('carryCaret', () => {
           afterBox[2].startsWith(nextBox[2]) ||
           taskNow.startsWith(taskWas) ||
           taskWas.startsWith(taskNow) ||
-          wholeLeft(afterBox[2], nextBox[2])),
+          [afterBox[2], taskWas].some((was) =>
+            [nextBox[2], taskNow].some((now) => wholeLeft(was, now))
+          )),
       // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
       // chars or a whole 1-character word/digit at the start.
       at === 0 &&

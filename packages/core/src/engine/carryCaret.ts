@@ -127,7 +127,7 @@ const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
 // A balanced inline Markdown wrapper at the start of a text (`~~`, `**`, `__`, `*`, `_`), or a
 // code span (between runs of as many backticks, with maybe a space at either end that isn't shown).
 const WRAPPER = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}])/u
-const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?=$|(?!`)[\s\p{P}\p{S}])/u
+const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u
 const stripWrapper = (text: string, pattern: RegExp): string => {
   const match = pattern.exec(text)
   if (!match) {
