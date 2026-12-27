@@ -543,8 +543,19 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] *Waiting on [**ABC-1**](u) review* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on 2 * 3 grid review* buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on 2 ** 3 result** buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on (foo) * 2 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on [ABC-1](u) * 2 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on step 1: * 2 grid review* buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on design review: ** buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on 買"**最終**"設計 review** buy milk'],
+    ['- [ ] buy (1) * 2', '- [ ] TODO: *buy (1) * 2*'],
+    ['- [ ] a: * 2', '- [ ] TODO: *a: * 2*'],
+    ['- [ ] a] * 2', '- [ ] TODO: *a] * 2*'],
+    ['- [ ] a) _ 2', '- [ ] TODO: _a) _ 2_'],
     ['- [ ] ship it', '- [ ] `C:\\Users\\build\\output\\release\\` ship it'],
     ['- [ ] ship it', '- [ ] TODO: `C:\\Users\\build\\output\\release\\` ship it'],
+    ['- [ ] ship it', `- [ ] ${'`'.repeat(17)}Waiting on design review${'`'.repeat(17)} ship it`],
     // A bracket that is code or part of a smiley.
     ['- [ ] ship it', '- [ ] [Fix `]` in the parser grammar] ship it'],
     ['- [ ] ship it', '- [ ] (Fix `(` in the parser grammar) ship it'],
@@ -592,6 +603,12 @@ describe('carryCaret', () => {
     // Dates as they are written out, and a range of two whole ones.
     ['- [ ] buy milk', '- [ ] December 27, 2026, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] December 27, 2026 at 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Due December 27, 2026, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] December 27 (Sunday) 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] December 27, 2026 – December 28, 2026 buy milk'],
+    ['- [ ] buy milk', '- [ ] Deadline 27 December 2026 buy milk'],
+    ['- [ ] buy milk', '- [ ] Due 27 December 2026 10:00 AM buy milk'],
+    ['- [ ] buy milk', '- [ ] Due 1º diciembre 2026, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Due 27th December 2026, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Due 27th of December, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Fällig 27. Dezember 2026, 10:00 buy milk'],
@@ -607,12 +624,19 @@ describe('carryCaret', () => {
     // A bold label with its space inside, and bold text with a letter right after it.
     ['- [ ] buy milk', '- [ ] **TODO: **buy milk'],
     ['- [ ] buy milk', '- [ ] `TODO: `buy milk'],
+    ['- [ ] buy milk', '- [ ] ==TODO: ==buy milk'],
+    ['- [ ] buy milk', '- [ ] ==TODO:==buy milk'],
+    ['- [ ] buy milk', '- [ ] ``TODO: `x: ``buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on the `design: **buy milk'],
     ['- [ ] buy milk', '- [ ] **P1** *TODO: *buy milk'],
     ['- [ ] buy milk', '- [ ] ~~**TODO:**~~buy milk'],
     ['- [ ] 買牛奶', '- [ ] **買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: **買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] 待辦：**買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: ~~買牛奶~~吧'],
+    ['- [ ] 買牛奶', '- [ ] TODO: ==買牛奶==吧'],
+    ['- [ ] 買牛奶', '- [ ] TODO: ***買牛奶***吧'],
+    ['- [ ] 買牛奶', '- [ ] TODO: `買牛奶`吧'],
     ['- [ ] 牛乳', '- [ ] TODO: **牛乳**を飲む'],
     ['- [ ] 우유', '- [ ] TODO: **우유**를'],
     ['- [ ] コーヒー', '- [ ] TODO: **コーヒー**ー'],
@@ -642,6 +666,7 @@ describe('carryCaret', () => {
     ['- [ ] buy _milk', '- [ ] TODO: buy _milk_'],
     ['- [ ] buy _milk', '- [ ] **TODO: **buy _milk_'],
     ['- [ ] _buy __milk', '- [ ] TODO: _buy __milk___'],
+    ['- [ ] ___buy milk', '- [ ] TODO: ___buy milk__ now_'],
     ['- [ ] buy *milk*', '- [ ] ***Note _now: buy *milk*_'],
     ['- [ ] _buy milk', '- [ ] TODO: _buy milk_ soon'],
     ['- [ ] _TODO: a_', '- [ ] a'],
@@ -760,6 +785,17 @@ describe('carryCaret', () => {
     // Backticks in runs of a new length each, so that none is closed.
     const ticks = Array.from({ length: 1_400 }, (_, index) => `${'`'.repeat(index + 1)}a `).join('')
     expect(carryCaret(`- [ ] ${ticks}`, place(''), `- [x] ~~${ticks}`)).toBeNull()
+    // Many label separators before long tails must not amplify scans across `unwrapTask`.
+    const ticks16 = `${Array.from({ length: 16 }, (_, index) => `${'`'.repeat(index + 1)}a `).join('')}${'x '.repeat(20_000)}`
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [ ] a${':'.repeat(250)}${ticks16}`)
+    ).toBeNull()
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [x] ${'a: '.repeat(80)}${unpaired}`)
+    ).toBeNull()
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [ ] a${':*b'.repeat(80)}${ticks16}`)
+    ).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
   })
 
@@ -823,6 +859,8 @@ describe('carryCaret', () => {
     ['- [ ] buy _milk', '- [ ] TODO: buy _milk_bar'],
     ['- [ ] go 🇺', '- [ ] TODO: go 🇺🇸'],
     ['- [ ] go 🇺🇸🇬', '- [ ] TODO: go 🇺🇸🇬🇧'],
+    ['- [ ] buy milk', '- [ ] Completely unrelated long sentence 🇺 buy milk'],
+    ['- [ ] buy milk', '- [ ] Completely unrelated long sentence 🔥🇺 buy milk'],
     ['- [ ] 30', '- [ ] 9:15:30'],
     ['- [ ] 30', '- [ ] at 15:30'],
     ['- [ ] milk', '- [ ] Went to the store on the corner, then got milk'],
@@ -837,6 +875,11 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Completely *unrelated*, note that was updated *yesterday* milk'],
     ['- [ ] milk', '- [ ] Completely (unrelated and never closed at the end milk'],
     ['- [ ] milk', '- [ ] Completely (unrelated and never closed before that (yesterday) milk'],
+    ['- [ ] milk', '- [ ] (Completely (unrelated note from yesterday) milk'],
+    ['- [ ] milk', '- [ ] [Unclosed **bold label from yesterday** milk'],
+    ['- [ ] milk', '- [ ] `Unclosed (code span from yesterday) milk'],
+    ['- [ ] milk', '- [ ] Note \\(completely unrelated note from yesterday) milk'],
+    ['- [ ] milk', '- [ ] Note \\*completely unrelated note from yesterday* milk'],
     ['- [ ] milk', '- [ ] Completely unrelated(as the note said yesterday) milk'],
     ['- [ ] milk', '- [ ] Completely `unrelated`, note that was `updated` milk'],
     ['- [ ] milk', '- [ ] Completely [unrelated], note that was [updated] milk'],
@@ -858,10 +901,46 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Check 5 notes about 10:00 milk'],
     ['- [ ] milk', '- [ ] 1. Unrelated meeting at 10:00 milk'],
     ['- [ ] milk', '- [ ] Check 5 major notes at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 5 main notes 10:00 milk'],
+    ['- [ ] milk', '- [ ] Reviewing 5 main at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Fix 3 design review bugs 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 5 output files 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 5 decimal places 10:00 milk'],
+    ['- [ ] milk', '- [ ] Fix 3 separate bugs 10:00 milk'],
+    ['- [ ] milk', '- [ ] Fix 4 margin issues 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 2 settings pages 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 3 outdated docs 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 3 display bugs 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 3 generated files 10:00 milk'],
+    ['- [ ] milk', '- [ ] Read 2 novel chapters 10:00 milk'],
+    ['- [ ] milk', '- [ ] Issue 12 error 5000 at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Read May 5 notes at 10:00 milk'],
     ['- [ ] milk', '- [ ] [ABC-1](u) went to the store for [ABC-2](v) milk'],
     ['- [ ] milk', '- [ ] Completely *a* unrelated note and **b** milk'],
     ['- [ ] milk', '- [ ] Completely **a* unrelated *b* milk'],
     ['- [ ] milk', '- [ ] Completely ***a** unrelated *b* note *c* milk'],
+    ['- [ ] milk', '- [ ] *Completely unrelated long note *a* milk'],
+    ['- [ ] milk', '- [ ] **Completely unrelated long note **a** milk'],
+    ['- [ ] milk', '- [ ] _Completely unrelated long note _a_ milk'],
+    ['- [ ] milk', '- [ ] ~~Completely unrelated long note ~~a~~ milk'],
+    ['- [ ] milk', '- [ ] ==Completely unrelated long note ==a== milk'],
+    ['- [ ] milk', '- [ ] Completely *a unrelated *b* milk'],
+    ['- [ ] milk', '- [ ] Completely **a unrelated **b** milk'],
+    ['- [ ] milk', '- [ ] **Completely* unrelated prose **P1** milk'],
+    ['- [ ] milk', '- [ ] *Completely unrelated (foo) * milk'],
+    ['- [ ] milk', '- [ ] _Completely unrelated (foo) _ milk'],
+    ['- [ ] milk', '- [ ] Note `Completely unrelated **foo:**milk`'],
+    ['- [ ] milk', '- [ ] Note `Completely unrelated _foo: milk_`'],
+    ['- [ ] milk', '- [ ] Note ``Completely unrelated `foo:`milk``'],
+    ['- [ ] buy milk', '- [ ] x `a **b:**buy milk`'],
+    ['- [ ] foo', '- [ ] x `a _b: foo_`'],
+    ['- [ ] ab', '- [ ] **TODO:**a**b'],
+    ['- [ ] ab', '- [ ] `TODO: `a`b'],
+    ['- [ ] ab', '- [ ] *TODO:*a*b'],
+    ['- [ ] ab', '- [ ] ~~TODO:~~a~~b'],
+    ['- [ ] a', '- [x] *a *b* completely unrelated'],
+    ['- [ ] *foo', '- [x] **foo *unrelated*'],
+    ['- [ ] ~~foo', '- [x] ~~~~foo~~'],
     ['- [ ] ship it', '- [ ] [Documenting a literal closing bracket \\] ship it'],
     ['- [ ] ship it', '- [ ] (Documenting a literal closing bracket \\) ship it'],
     ['- [ ] milk', '- [ ] Completely unrelated note about bread + milk'],
@@ -936,8 +1015,15 @@ describe('carryCaret', () => {
     ['- [ ] ```buy milk```', '- [x] ```'],
     ['- [ ] ** foo', '- [x] **'],
     ['- [ ] ==', '- [x] ==completely unrelated=='],
+    ['- [ ] **==', '- [x] **==completely unrelated==**'],
+    ['- [ ] ==(', '- [x] ==(completely unrelated)=='],
     ['- [ ] (', '- [x] (completely unrelated)'],
+    ['- [ ] <', '- [x] <completely unrelated>'],
+    ['- [ ] "', '- [x] "completely unrelated"'],
+    ['- [ ] )', '- [x] )completely unrelated'],
+    ['- [ ] \\*', '- [x] \\*completely unrelated'],
     ['- [ ] !', '- [x] !completely unrelated'],
+    ['- [ ] !!', '- [x] !!completely unrelated'],
     ['- [ ] a ba', '- [ ] b'],
     ['- [ ] TODO: ba', '- [ ] b'],
     ['- [ ] TODO: 👍🏽', '- [ ] 👍'],
@@ -1373,10 +1459,10 @@ describe('carryCaret', () => {
       (withoutLead(short) !== '' ||
         withoutLead(long) === '' ||
         short.endsWith(' ') ||
-        // A `*` with a space after it is a bullet, and a `!` alone is no trigger of a mention.
-        (short === '*' || short === '!'
+        // A `*` with a space after it is a bullet, and `!` runs alone are no trigger of a mention.
+        (short === '*' || /^!+$/u.test(short)
           ? long[short.length] === ' '
-          : short !== '==' && !/^[~*_`\p{Ps}]+$/u.test(short)))
+          : !/^(?:[~*_`\p{Ps}\p{Pe}<"\\]|==)+$/u.test(short)))
     // What follows the checkbox is some of the last lines of the text before.
     const wholeLines = (was: string, now: string) =>
       [...was.matchAll(/[\n\r]/gu)].some(
@@ -1398,7 +1484,7 @@ describe('carryCaret', () => {
         while (index !== -1) {
           const tail = trimmedWas.slice(index + 1)
           if (
-            [...unwrapBodies(tail), tail.replace(/^[~*_`]+/, '')].some((rest) => {
+            [...unwrapBodies(tail), tail.replace(/^[~*_`=]+/, '')].some((rest) => {
               if (!rest.startsWith(trimmedNow)) {
                 return false
               }
@@ -1531,10 +1617,34 @@ describe('carryCaret', () => {
 
   // So few letters and marks that two random tasks are often nearly the same.
   const markedText = fc
-    .array(fc.constantFrom('a', 'b', '買', ' ', ' ', ': ', '*', '**', '_', '~~', '`', '(', ')'), {
-      minLength: 1,
-      maxLength: 7,
-    })
+    .array(
+      fc.constantFrom(
+        'a',
+        'b',
+        '買',
+        ' ',
+        ' ',
+        ': ',
+        '：',
+        '*',
+        '**',
+        '***',
+        '_',
+        '__',
+        '~~',
+        '==',
+        '`',
+        '\\',
+        '(',
+        ')',
+        '[',
+        ']'
+      ),
+      {
+        minLength: 1,
+        maxLength: 7,
+      }
+    )
     .map((parts) => parts.join(''))
 
   test.prop([markedText, markedText])(
