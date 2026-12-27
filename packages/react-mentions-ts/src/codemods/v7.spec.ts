@@ -1138,6 +1138,26 @@ describe('names of a block', () => {
         'an exported type and a value another part lists',
         'const T = "x"\ndeclare namespace Editor { function f(): string; export { f as T } }\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
       ],
+      [
+        'a value another part exports when an outer type shares its name',
+        'type T = number\nnamespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export { T as FORMAT } }',
+      ],
+      [
+        'an ambient value another part exports when an outer interface shares its name',
+        'interface T { value: string }\ndeclare namespace Editor { const T: "@__id__" }\ndeclare namespace Editor { export { T as FORMAT } }',
+      ],
+      [
+        'a value in one part and an exported type in a second part',
+        'type T = number\nnamespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export type T = string }\ndeclare namespace Editor { export { T as FORMAT } }',
+      ],
+      [
+        'a chained export list across parts in reverse order',
+        'type A = number\ndeclare namespace Editor { export type B = string; export { B as "FORMAT" } }\ndeclare namespace Editor { export { A as "B" } }\nnamespace Editor { export const A = "@__id__" }',
+      ],
+      [
+        'a non-instantiated exported namespace merged with a value from another part',
+        'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export namespace T { export type X = number } export { T as FORMAT } }',
+      ],
     ])('leaves a name that another part exports for review: %s', (_name, part) => {
       const { output, report } = lines(
         "const FORMAT = '#__id__'",
@@ -1194,8 +1214,20 @@ describe('names of a block', () => {
         'const T = "@__id__"\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
       ],
       [
+        'an exported type in another part that no part has a value for',
+        'const T = "@__id__"\ndeclare namespace Editor { export type T = string }\ndeclare namespace Editor { export { T as FORMAT } }',
+      ],
+      [
+        'an ambient type in another part that no part has a value for',
+        'const T = "@__id__"\ndeclare namespace Editor { type T = string }\ndeclare namespace Editor { export { T as FORMAT } }',
+      ],
+      [
         'a private type beside a value another part exports',
         'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { type T = string; export { T as FORMAT } }',
+      ],
+      [
+        'a private type listed in the same export list beside a value another part exports',
+        'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { type T = string; export { T, T as FORMAT } }',
       ],
       [
         'an exported type beside a value another part keeps to itself',
@@ -1241,6 +1273,41 @@ describe('names of a block', () => {
         'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
       expect(output).toContain('createMarkupSerializer("#__id__")')
+    })
+
+    it('resolves same-namespace and enclosing-namespace exports past cross-part types', () => {
+      const sameNamespacePastEnclosingType = lines(
+        "const FORMAT = '#__id__'",
+        'declare namespace App { type T = number; export namespace Editor { export { T as FORMAT } } }',
+        'namespace App.Editor { export const T = "@__id__" }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(sameNamespacePastEnclosingType.output).toBeUndefined()
+      expect(sameNamespacePastEnclosingType.report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic')
+      )
+
+      const enclosingExportedTypeOnly = lines(
+        "const T = '@__id__'",
+        "const FORMAT = '#__id__'",
+        'namespace App { export type T = string }',
+        'declare namespace App { export namespace Editor { export { T as FORMAT } } }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(enclosingExportedTypeOnly.output).toContain('createMarkupSerializer("#__id__")')
+
+      const enclosingMergedTypeAndValue = lines(
+        "const T = 'outer'",
+        "const FORMAT = '#__id__'",
+        'namespace App { export type T = string }',
+        'namespace App { export const T = "@__id__" }',
+        'declare namespace App { export namespace Editor { export { T as FORMAT } } }',
+        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+      )
+      expect(enclosingMergedTypeAndValue.output).toBeUndefined()
+      expect(enclosingMergedTypeAndValue.report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic')
+      )
     })
 
     it.each([

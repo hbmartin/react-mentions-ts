@@ -8,7 +8,7 @@ import { TRICKY_FRAGMENTS } from './arbitraries/text'
 // carryCaret: where a caret in one text belongs in the text an app put in its place.
 
 // Letters whose case depends on their place (Σ) or changes their length (İ, ß),
-// plus punctuation/symbols and emoji pairs sharing high (😀/😁) or low (🚀/🪀) surrogates.
+// plus punctuation/symbols, quotes, emoji selectors, and astral pairs sharing high/low surrogates.
 const LETTERS = [
   'a',
   'A',
@@ -20,6 +20,12 @@ const LETTERS = [
   ')',
   '>',
   '+',
+  '$',
+  '€',
+  "'",
+  '"',
+  '“',
+  '”',
   'σ',
   'ς',
   'Σ',
@@ -32,6 +38,13 @@ const LETTERS = [
   '😁',
   '🚀',
   '🪀',
+  '\uFE0E',
+  '\uFE0F',
+  '\u20E3',
+  '\u{10100}',
+  '\u{10101}',
+  '\u{1F3FB}',
+  '\u{1F3FF}',
 ]
 const text = fc
   .array(fc.constantFrom(...TRICKY_FRAGMENTS, ...LETTERS), { maxLength: 6 })
@@ -40,10 +53,31 @@ const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
 // The letters and digits of a text, and the text up to the space after its first word.
 const lettersOf = (value: string) => fold(value).match(/[\p{L}\p{N}]/gu) ?? []
-const squash = (value: string) => fold(value).replaceAll(/\s+/gu, ' ')
+const squash = (value: string) =>
+  fold(value)
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
+    .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
 const openingOf = (value: string) => /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(squash(value))?.[0]
-const withoutLead = (value: string) => squash(value).replace(/^[^\p{L}\p{N}\p{So}]+/u, '')
-const firstOf = (value: string) => String.fromCodePoint(value.codePointAt(0) ?? 0)
+const leadText = (value: string) =>
+  /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u.exec(value)?.[0] ?? ''
+const withoutLead = (value: string) => value.slice(leadText(value).length)
+const firstCode = (value: string) => value.codePointAt(0)
+const sharedContentCount = (left: string, right: string) => {
+  const counts = new Map<string, number>()
+  for (const ch of left.match(/[\p{L}\p{N}\p{So}]/gu) ?? []) {
+    counts.set(ch, (counts.get(ch) ?? 0) + 1)
+  }
+  let sharedCount = 0
+  for (const ch of right.match(/[\p{L}\p{N}\p{So}]/gu) ?? []) {
+    const remaining = counts.get(ch) ?? 0
+    if (remaining > 0) {
+      counts.set(ch, remaining - 1)
+      sharedCount += 1
+    }
+  }
+  return sharedCount
+}
 // Characters that become one with the one before them, or with the one after them.
 const JOINS_BEFORE = /^[\p{M}\p{Regional_Indicator}\u200D\u{1F3FB}-\u{1F3FF}]/u
 const JOINS_AFTER = /[\p{Regional_Indicator}\u200D]$/u
@@ -154,41 +188,88 @@ describe('carryCaret', () => {
     (lead, middle, rest) => {
       const [long, short] = [lead + middle + rest, lead + rest]
       expect(carryCaret(long, place(''), short)).toBe(0)
-      // Text put in that repeats what is there can also be read as put before it.
-      fc.pre(!long.endsWith(short))
       expect(carryCaret(short, place(''), long)).toBe(0)
     }
   )
 
-  const CLEANUPS = {
-    'white space is collapsed': (value: string) => value.replaceAll(/\s+/g, ' '),
-    'quotation marks are curled': (value: string) =>
-      value.replaceAll(/"([^"]*)"/g, '\u201C$1\u201D').replaceAll("'", '\u2019'),
-    'quotation marks are low and high': (value: string) =>
-      value.replaceAll(/"([^"]*)"/g, '\u201E$1\u201C'),
-    'a space follows a list or heading mark': (value: string) =>
-      value.replace(/^([-*>#])(?=\S)/, '$1 '),
-    'a box is ticked': (value: string) => value.replace('[ ]', '[x]'),
-    'a box is cleared': (value: string) => value.replace('[x]', '[ ]'),
-    'characters are escaped': (value: string) => value.replaceAll('&', '&amp;'),
-    'an emoji gets its color': (value: string) => value.replaceAll('\u2764', '\u2764\uFE0F'),
-  }
+  const CLEANUPS: ReadonlyArray<
+    readonly [string, readonly string[], readonly string[], (value: string) => string]
+  > = [
+    [
+      'white space is collapsed',
+      ['', '-', '- ', '-\t', '-\n\n', '  '],
+      ['  ', '\t', '\u00a0 '],
+      (value) => value.replaceAll(/\s+/g, ' '),
+    ],
+    [
+      'quotation marks are curled',
+      ['', '- '],
+      [' "', '" ', " '"],
+      (value) => value.replaceAll(/"([^"]*)"/g, '\u201C$1\u201D').replaceAll("'", '\u2019'),
+    ],
+    [
+      'quotation marks are low and high',
+      ['', '- '],
+      [' "', '" '],
+      (value) => value.replaceAll(/"([^"]*)"/g, '\u201E$1\u201C'),
+    ],
+    [
+      'a space follows a list or heading mark',
+      ['-', '*', '>', '#'],
+      [' ', '  '],
+      (value) => value.replace(/^([-*>#])(?=\S)/, '$1 '),
+    ],
+    [
+      'a box is ticked',
+      ['- [ ] ', '* [ ] ', '+ [ ] ', '[ ] '],
+      [' '],
+      (value) => value.replace('[ ]', '[x]'),
+    ],
+    [
+      'a box is cleared',
+      ['- [x] ', '* [x] ', '+ [x] ', '[x] '],
+      [' '],
+      (value) => value.replace('[x]', '[ ]'),
+    ],
+    [
+      'characters are escaped',
+      ['', '- '],
+      ['&', '<', '>', ' & ', ' < '],
+      (value) =>
+        value
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;'),
+    ],
+    [
+      'an emoji gets its color',
+      ['\u2764 ', '- \u2764 '],
+      [' ', ' \u2764 '],
+      (value) => value.replaceAll('\u2764', '\u2764\uFE0F'),
+    ],
+  ]
   test.prop([
-    fc.constantFrom('', '-', '- ', '-\t', '#', '>', '* ', '- [ ] ', '- [x] ', '- "', '\u2764 '),
-    fc.array(fc.stringMatching(/^[a-z]{2,6}$/), { minLength: 2, maxLength: 4 }),
-    fc.constantFrom(' ', '  ', '\t', '\u00a0 ', ' & ', '" "', " '", ' \u2764 '),
+    fc.constantFrom(...CLEANUPS),
+    fc.nat(),
+    fc.nat(),
+    fc.array(fc.stringMatching(/^[a-z]{1,6}$/), { minLength: 1, maxLength: 4 }),
     fc.constantFrom('', '.', '...', '"', '  '),
-    fc.constantFrom(...(Object.keys(CLEANUPS) as (keyof typeof CLEANUPS)[])),
-  ])('stays at the start of text that is only tidied', (lead, words, between, end, cleanup) => {
-    const value = lead + words.join(between) + end
-    expect(carryCaret(value, place(''), CLEANUPS[cleanup](value))).toBe(0)
-  })
+  ])(
+    'stays at the start of text that is only tidied',
+    ([_name, leads, betweens, cleanup], leadIndex, betweenIndex, words, end) => {
+      const lead = leads[leadIndex % leads.length]
+      const between = betweens[betweenIndex % betweens.length]
+      const value = lead + words.join(between) + end
+      expect(carryCaret(value, place(''), cleanup(value))).toBe(0)
+    }
+  )
 
   test.prop([
     fc.integer({ min: 1, max: 9999 }),
     fc.constantFrom('\u20AC', '\u20BD', '\u00A2', '%', 'kr'),
     fc.constantFrom('', ' ', '\u00a0'),
-    fc.constantFrom('.00 ', ',00 ', ',00\u00a0', ' '),
+    fc.constantFrom('.00 ', ',00 ', ',00\u00a0', '.00', ',00', ' '),
   ])(
     'stays at the start of an amount that gets decimals or a space before its unit',
     (amount, unit, space, decimals) => {
@@ -359,13 +440,46 @@ describe('carryCaret', () => {
     // Punctuation alone, a second currency sign, and one letter behind other punctuation.
     expect(carryCaret('---!', place(''), '---?')).toBeNull()
     expect(carryCaret('$12$', place(''), '$$12$$')).toBeNull()
+    expect(carryCaret('$12', place(''), '$$ 12')).toBeNull()
+    expect(carryCaret('$12', place(''), '$€£¥ 12')).toBeNull()
+    expect(carryCaret('$ 12$', place(''), '$$$12$')).toBeNull()
     expect(carryCaret('-12', place(''), '--12-')).toBeNull()
+    expect(carryCaret('-12', place(''), '--- 12')).toBeNull()
+    expect(carryCaret('((xy))', place(''), '((-xy))')).toBeNull()
+    expect(carryCaret('<bc>', place(''), '<-bc>')).toBeNull()
+    expect(carryCaret('««bc»»', place(''), '««-bc»»')).toBeNull()
     expect(carryCaret('1.2', place(''), '1xyz.2')).toBeNull()
+    expect(carryCaret('1.2', place(''), '1.xyz2')).toBeNull()
+    expect(carryCaret('1.2', place(''), '1.9992')).toBeNull()
+    expect(carryCaret('(1)', place(''), '(1-2-3)')).toBeNull()
+    expect(carryCaret('(b)', place(''), '(b-anana)')).toBeNull()
+    expect(carryCaret('(b)', place(''), '(b, completely unrelated)')).toBeNull()
+    expect(carryCaret('(b-completely-different)', place(''), '(b)')).toBeNull()
+    expect(carryCaret('b.c', place(''), 'b.arbecue')).toBeNull()
+    expect(carryCaret('a-long-sentence-here', place(''), 'a-e')).toBeNull()
+    // Bare emoji variation selectors / keycap marks do not match unrelated text.
+    expect(carryCaret('\uFE0F', place(''), 'completely unrelated')).toBeNull()
+    expect(carryCaret('\uFE0E', place(''), 'XYZ')).toBeNull()
+    expect(carryCaret('\u20E3', place(''), 'hello world')).toBeNull()
+    expect(carryCaret('hello world', place(''), '\uFE0F')).toBeNull()
+    // Distinct astral leading punctuation/symbols sharing a high surrogate do not match.
+    expect(carryCaret('\u{10100}ab', place(''), '\u{10101}ab')).toBeNull()
+    expect(carryCaret('\u{10100}ab', place(''), '\u{10101} xyz ab')).toBeNull()
+    expect(carryCaret('\u{1F3FB}cat', place(''), '\u{1F3FF}cat')).toBeNull()
+    expect(carryCaret('\u{1EEF0}ab', place(''), '\u{1EEF1}ab')).toBeNull()
+    // Visual units (ZWJ chains and flag pairs) are not split across leading-punctuation edits.
+    expect(carryCaret('- 👨‍🍳 hi', place(''), '- 🍳 hi')).toBeNull()
+    expect(carryCaret('- 🍳 hi', place(''), '- 👨‍🍳 hi')).toBeNull()
+    expect(carryCaret('- 🇺🇫🇷x', place(''), '- 🇫🇷x')).toBeNull()
     // Unrelated replacements that happen to share stripped letters.
     expect(carryCaret('a b', place(''), 'abracadabra')).toBeNull()
     expect(carryCaret('a, b', place(''), 'abracadabra')).toBeNull()
     expect(carryCaret('a-b', place(''), 'abxyz')).toBeNull()
+    expect(carryCaret('a-b-c', place(''), 'abcdef')).toBeNull()
+    expect(carryCaret('c a t', place(''), 'caterpillar')).toBeNull()
+    expect(carryCaret('((abc))', place(''), '((a-b-c-d-e-f))')).toBeNull()
     expect(carryCaret('1.2', place(''), '123456')).toBeNull()
+    expect(carryCaret('1.2.3', place(''), '123456')).toBeNull()
     expect(carryCaret('a! b! c!', place(''), 'antelope bc')).toBeNull()
     expect(carryCaret('a-😀', place(''), 'a-😁')).toBeNull()
     expect(carryCaret('teh cat ', place(''), 'the dog t ')).toBeNull()
@@ -437,21 +551,32 @@ describe('carryCaret', () => {
     // Only the punctuation or spaces before the text changed, or a letter after them went.
     expect(carryCaret('-item one', place(''), '- item one')).toBe(0)
     expect(carryCaret('#title here', place(''), '# title here')).toBe(0)
+    expect(carryCaret('\u{10100}ab', place(''), '\u{10100} ab')).toBe(0)
     expect(carryCaret('- "hi" there', place(''), '- “hi” there')).toBe(0)
     expect(carryCaret('- [ ] task one', place(''), '- [x] task one')).toBe(0)
     expect(carryCaret('- [x] task one', place(''), '- [ ] task one')).toBe(0)
+    expect(carryCaret('- [ ] a', place(''), '- [x] a')).toBe(0)
+    expect(carryCaret('- [x] a', place(''), '- [ ] a')).toBe(0)
+    expect(carryCaret('- [ ] task one', place(''), '- [x] task one!')).toBe(0)
+    expect(carryCaret('- [ ] task one ', place(''), '- [x] task one')).toBe(0)
     expect(carryCaret('$1234', place(''), '$ 1,234')).toBe(0)
     expect(carryCaret('-1234', place(''), '-$1,234')).toBe(0)
     expect(carryCaret('-\tcall  Sam...', place(''), '- call Sam...')).toBe(0)
     expect(carryCaret('-\n\ncall  Sam', place(''), '- call Sam')).toBe(0)
     expect(carryCaret('  xhello  ', place(''), '  hello  ')).toBe(0)
-    // A first word of one letter or digit is whole, and text was only put in or taken out.
+    expect(carryCaret('  xhello  ', place(''), '  hello')).toBe(0)
+    // A first word of one letter or digit is whole, and only spaces or number padding changed.
     expect(carryCaret('5 €', place(''), '5,00 €')).toBe(0)
+    expect(carryCaret('5 €', place(''), '5.00€')).toBe(0)
     expect(carryCaret('5€', place(''), '5 €')).toBe(0)
     expect(carryCaret('x=', place(''), 'x =')).toBe(0)
     expect(carryCaret('1:5', place(''), '1:05')).toBe(0)
     expect(carryCaret('1/02', place(''), '1/2')).toBe(0)
     expect(carryCaret('A&B', place(''), 'A&amp;B')).toBe(0)
+    expect(carryCaret('A<B', place(''), 'A&lt;B')).toBe(0)
+    expect(carryCaret('A>B', place(''), 'A&gt;B')).toBe(0)
+    expect(carryCaret('A"B', place(''), 'A&quot;B')).toBe(0)
+    expect(carryCaret("A'B", place(''), 'A&#39;B')).toBe(0)
     // Digits grouped anew and cut or filled up as well.
     expect(carryCaret('6 12 34 56 78 90', place(''), '61 23 45 67 89')).toBe(0)
     expect(carryCaret('6 12 34 56 78', place(''), '61 23 45 67 80')).toBe(0)
@@ -461,12 +586,15 @@ describe('carryCaret', () => {
     expect(carryCaret('1️⃣ cat', place(''), '1 cat')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
+    expect(carryCaret('\uFE0F', place(''), '')).toBe(0)
   })
 
   test.prop([text, text, text])(
     'is in the new text beside what it was beside, or nowhere',
     (before, after, next) => {
       const at = carryCaret(before + after, place(before), next)
+      const normAfter = squash(after)
+      const normNext = squash(next)
       if (at === null) {
         expect(after.length).toBeGreaterThan(0)
         // A letter whose cases differ in length, as İ and i̇ do, can't be placed by its length.
@@ -475,25 +603,49 @@ describe('carryCaret', () => {
         if (before.length > 0) {
           expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
         } else {
-          expect(squash(next).startsWith(squash(after))).toBe(false)
-          expect(squash(after).includes(squash(next))).toBe(false)
-          // The text up to its second word is never lost at the start.
-          const opening = openingOf(after)
-          expect(opening !== undefined && opening === openingOf(next)).toBe(false)
+          expect(fold(next).startsWith(fold(after))).toBe(false)
+          expect(fold(after).includes(fold(next))).toBe(false)
+          if (normAfter !== '' && normNext !== '') {
+            expect(normNext.startsWith(normAfter)).toBe(false)
+            expect(normAfter.includes(normNext)).toBe(false)
+            // The text up to its second word is never lost at the start.
+            const opening = openingOf(after)
+            expect(opening !== undefined && opening === openingOf(next)).toBe(false)
+          }
         }
         return
       }
       expect(at).toBeGreaterThanOrEqual(0)
       expect(at).toBeLessThanOrEqual(next.length)
+      const bodyAfter = withoutLead(normAfter)
+      const bodyNext = withoutLead(normNext)
+      const sameLeadStart =
+        leadText(normAfter).includes(leadText(normNext)) ||
+        (firstCode(normAfter) !== undefined && firstCode(normAfter) === firstCode(normNext))
+      const oneCharWordStart =
+        firstCode(bodyAfter) !== undefined &&
+        firstCode(bodyAfter) === firstCode(bodyNext) &&
+        /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u.test(
+          bodyAfter
+        ) &&
+        /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u.test(
+          bodyNext
+        )
       expect([
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
-        at === 0 && squash(next).startsWith(squash(after)),
-        at === 0 && squash(after).includes(squash(next)),
-        // Changed further on: the same punctuation or the same letter comes first.
-        at === 0 && firstOf(squash(next)) === firstOf(squash(after)),
-        at === 0 && firstOf(withoutLead(next)) === firstOf(withoutLead(after)),
+        at === 0 && fold(next).startsWith(fold(after)),
+        at === 0 && fold(after).includes(fold(next)),
+        at === 0 && normAfter !== '' && normNext !== '' && normNext.startsWith(normAfter),
+        at === 0 && normAfter !== '' && normNext !== '' && normAfter.includes(normNext),
+        // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
+        // chars or a whole 1-character word/digit at the start.
+        at === 0 &&
+          bodyAfter !== '' &&
+          bodyNext !== '' &&
+          sameLeadStart &&
+          (sharedContentCount(normAfter, normNext) >= 2 || oneCharWordStart),
       ]).toContain(true)
     }
   )

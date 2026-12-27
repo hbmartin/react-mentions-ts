@@ -28,19 +28,29 @@ const letters = (text: string) => text.toLowerCase().toUpperCase()
 const sameLetters = (left: string, right: string) =>
   left === right || letters(left) === letters(right)
 
-// A text as one that stays at the start is compared: in one letter case, with a run of white space
-// as one space and any quotation mark as the same one, and without what only sets an emoji's look.
-const plain = (text: string) =>
-  letters(text)
+const ENTITIES: Record<string, string> = {
+  '&AMP;': '&',
+  '&LT;': '<',
+  '&GT;': '>',
+}
+
+// A case-folded text as one that stays at the start is compared: with a run of white space as one
+// space, any quotation mark or escaped HTML character as the same one, a ticked leading checkbox
+// as an empty one, and without what only sets an emoji's look.
+const plain = (folded: string) =>
+  folded
     .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? '"')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
+    .replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
 const leadOf = (text: string): string => LEAD.exec(text)?.[0] ?? ''
 const MARK = /^\p{M}$/u
 const EMOJI = /^\p{So}/u
+const DIGIT = /^\p{N}$/u
 const isContent = (unit: string) => leadOf(unit) === ''
 const contentOf = (units: string[]) => units.filter((unit) => isContent(unit))
 
@@ -95,12 +105,14 @@ const holdsWord = (edge: string[]): boolean => {
   const first = edge.findIndex((unit) => isContent(unit))
   return first !== -1 && (contentOf(edge).length > 1 || edge.includes(' ', first))
 }
-// Whether every unit of `part` is in `whole`, in the same order.
-const isWithin = (part: string[], whole: string[]): boolean => {
+// Whether `whole` has every unit of `part` in order with only characters from `fill` between them.
+const isWithin = (part: string[], whole: string[], fill: string): boolean => {
   let found = 0
   for (const unit of whole) {
     if (unit === part[found]) {
       found += 1
+    } else if (!fill.includes(unit)) {
+      return false
     }
   }
   return found === part.length
@@ -111,26 +123,24 @@ const bareLead = (lead: string): string => lead.replaceAll(/[\p{Sc} ]/gu, '')
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
 // again, or text that has one letter in common by chance, is none of these.
 function keepStart(before: string, after: string): boolean {
+  if (before === '' || after === '') {
+    return false
+  }
   if (after.startsWith(before) || before.includes(after)) {
     return true
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
-  const [wasText, nowText] = [before.slice(wasLead.length), after.slice(nowLead.length)]
-  const [left, right] = [unitsOf(wasText), unitsOf(nowText)]
+  const [left, right] = [
+    unitsOf(before.slice(wasLead.length)),
+    unitsOf(after.slice(nowLead.length)),
+  ]
   const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
-  const sameFirst = wasLead !== '' && nowLead.startsWith(wasLead.slice(0, 1))
-  // Only the punctuation before the text changed, or what is in it, as in a box that is ticked.
-  if (
-    sameFirst &&
-    ((wasBare.length > 1 && after.endsWith(wasText)) ||
-      (nowBare.length > 1 && before.endsWith(nowText)))
-  ) {
-    return true
-  }
-  // Else it may be cut, or get spaces or one currency sign. Any other is what a mask puts there.
+  const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
+  // The leading punctuation may be cut, or get spaces or one currency sign. Any other is what a
+  // mask puts there.
   if (
     left.length === 0 ||
-    left[0] !== right[0] ||
+    right.length === 0 ||
     !(
       wasLead.includes(nowLead) ||
       (sameFirst && bareLead(wasLead) === bareLead(nowLead) && !/\p{Sc}.*\p{Sc}/u.test(nowLead))
@@ -138,20 +148,37 @@ function keepStart(before: string, after: string): boolean {
   ) {
     return false
   }
+  const [revLeft, revRight] = [left.toReversed(), right.toReversed()]
+  const tail = shared(revLeft, revRight)
+  const trimTail =
+    revLeft[0] === ' ' && revRight[0] !== ' ' ? shared(revLeft.slice(1), revRight) : tail
+  // Text put in or cut right after kept leading punctuation or spaces, leaving the rest intact.
+  if (
+    sameFirst &&
+    ((wasBare.length > 1 && tail === left.length) ||
+      (nowBare.length > 1 && trimTail === right.length))
+  ) {
+    return true
+  }
+  if (left[0] !== right[0]) {
+    return false
+  }
   const start = shared(left, right)
-  const [leftEnd, rightEnd] = [left, right].map((units) => units.slice(start).toReversed())
   const kept = shared(wasBare, nowBare)
+  const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
+  const fill = DIGIT.test(left[0]) ? '0.,' : ''
   return (
     holdsWord(left.slice(0, start)) ||
-    holdsWord(leftEnd.slice(0, shared(leftEnd, rightEnd))) ||
-    // A first word of one letter or digit is still whole, and text was only put in or only taken
-    // out: `5 €` as `5,00 €`, or `1:5` as `1:05`.
+    holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
+    // A first word of one letter or digit is still whole, and only spaces or decimal/zero padding
+    // were put in or taken out: `5 €` as `5,00 €`/`5.00€`, `x=` as `x =`, `1:5` as `1:05`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
-      (isWithin(left, right) || isWithin(right, left))) ||
-    // The same letters or digits grouped anew. When some at the end were cut, added or changed as
-    // well, three must be left: two can be chance.
-    kept > 2 ||
-    (kept === 2 && wasBare.length === 2 && nowBare.length === 2)
+      (isWithin(leftTight, rightTight, fill) || isWithin(rightTight, leftTight, fill))) ||
+    // The same content units grouped anew, or digits grouped anew and cut or zero-padded to length.
+    (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
+    (kept > 2 &&
+      [...wasBare, ...nowBare].every((unit) => DIGIT.test(unit)) &&
+      nowBare.slice(wasBare.length).every((unit) => unit === '0'))
   )
 }
 
@@ -169,7 +196,12 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    return keepStart(plain(text), plain(next)) ? at : null
+    const [foldedText, foldedNext] = [letters(text), letters(next)]
+    return foldedNext.startsWith(foldedText) ||
+      foldedText.includes(foldedNext) ||
+      keepStart(plain(foldedText), plain(foldedNext))
+      ? at
+      : null
   }
   if (
     at > 0 &&
