@@ -148,39 +148,64 @@ const HEADING_OR_QUOTE = /^( ?)(?:(#)#*|(>)[> ]*) /u
 const bareMarks = (lead: string): string =>
   bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
 const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
-// Removes one balanced inline Markdown wrapper (`~~`, `**`, `_`, `` ` ``) around task text.
-const unwrapTask = (text: string): string =>
-  text.replace(/^(~~|\*\*|_|`)(.+?)\1(?=$|[\s\p{P}])/u, '$2')
+// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**` or `_`, and a code
+// span, which may have a space at either end that isn't shown.
+const WRAPPER = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}])/u
+const CODE = /^` ?(\S|\S.*?\S) ?`(?=$|[\s\p{P}])/u
+// Task text without the wrappers it starts with. They nest a few deep, as in `~~***text***~~`.
+const unwrapTask = (text: string, depth = 4): string =>
+  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2').replace(CODE, '$1'), depth - 1)
 // Leading decimal-digit visual units (counts visual units, avoiding UTF-16 length skew on astral digits).
 const leadingDigits = (bare: string[]): string[] => {
   const end = bare.findIndex((unit) => !DIGIT.test(unit))
   return end === -1 ? bare : bare.slice(0, end)
 }
-const GROUP_SEP = /^[ \-./,"]$/u
+const GROUP_SEP = /^[ \-./,٫．，"\u066C]$/u
 const UNIT_NUM = /^[\p{Nd} \-./,٫．，:"\u066C]+/u
 // Whether what follows the leading number looks like at most a single unit (`USD`, `m²`, `m2`).
 const hasUnitTail = (units: string[]): boolean => {
   const tail = units.join('').replace(UNIT_NUM, '').trim()
   return !tail.includes(' ') && !/\p{Nd}{2}/u.test(tail)
 }
-// Whether `before` and `after` are both task items with compatible prefixes, checked on their bodies.
-const sameTask = (before: string, after: string): boolean | undefined => {
-  const nowMatch = TASK_BOX.exec(after)
-  const wasMatch = nowMatch?.[2] === ' ' ? TASK_BOX.exec(before) : null
-  if (!nowMatch || !wasMatch) {
-    return undefined
+const isCompatiblePrefix = (was: string, now: string): boolean =>
+  was.includes(now) ||
+  (was !== '' && was.codePointAt(0) === now.codePointAt(0) && bareMarks(was) === bareMarks(now))
+// Two texts past the checkboxes that both start with, and whether those go together. A loop, as
+// each empty line of a long checklist is one more checkbox once white space is collapsed.
+const pastBoxes = (before: string, after: string): [string, string, boolean] => {
+  let [was, now] = [before, after]
+  for (;;) {
+    const nowBox = TASK_BOX.exec(now)
+    const wasBox = nowBox?.[2] === ' ' ? TASK_BOX.exec(was) : null
+    if (!nowBox || !wasBox) {
+      return [was, now, true]
+    }
+    const wasTask = was.slice(wasBox[0].length)
+    const nowTask = now.slice(nowBox[0].length)
+    if (!wasTask || !nowTask || !isCompatiblePrefix(wasBox[1], nowBox[1])) {
+      return [was, now, false]
+    }
+    was = wasTask
+    now = nowTask
   }
-  const [wasPrefix, nowPrefix] = [wasMatch[1], nowMatch[1]]
-  return (
-    (wasPrefix.includes(nowPrefix) ||
-      (wasPrefix !== '' &&
-        wasPrefix.codePointAt(0) === nowPrefix.codePointAt(0) &&
-        bareMarks(wasPrefix) === bareMarks(nowPrefix))) &&
-    keepStart(
-      unwrapTask(before.slice(wasMatch[0].length)),
-      unwrapTask(after.slice(nowMatch[0].length))
-    )
-  )
+}
+// What a label ends in, and the wrappers that may come between it and the text of its task.
+const LABEL_END = /[ :\uFF1A\p{Pe}][~*_`]*$/u
+// Whether a label was put in between a checkbox and the whole of its text: `- [ ] Urgent: buy milk`.
+// Text that is now part of a word, or that has only marks before it, as from a mask, has no label.
+const hasLabel = (was: string, now: string): boolean => {
+  let at = now.indexOf(was, leadOf(now).length + 1)
+  while (at !== -1) {
+    const end = at + was.length
+    if (
+      LABEL_END.test(now.slice(Math.max(0, at - 9), at)) &&
+      !/^[\p{L}\p{M}\p{N}]/u.test(now.slice(end, end + 2))
+    ) {
+      return contentOf(unitsOf(was)).length > 1
+    }
+    at = now.indexOf(was, at + 1)
+  }
+  return false
 }
 const isCompatibleLead = (wasLead: string, nowLead: string, sameFirst: boolean): boolean =>
   wasLead.includes(nowLead) ||
@@ -230,19 +255,35 @@ const isGroupedMatch = (
   )
 }
 
+// Whether one text is the other with more put after it, or cut at either end.
+const isCut = (was: string, now: string): boolean => now.startsWith(was) || was.includes(now)
+// Whether a start caret is kept where both texts are tasks, by what follows their checkboxes, or
+// undefined where they are not.
+const keepTask = (before: string, after: string): boolean | undefined => {
+  const [was, now, fits] = pastBoxes(before, after)
+  if (!fits) {
+    return isCut(was, now)
+  }
+  return was === before
+    ? undefined
+    : keepStart(was, now, true) || keepStart(unwrapTask(was), unwrapTask(now), true)
+}
+
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
-// again, or text that has one letter in common by chance, is none of these.
-function keepStart(before: string, after: string): boolean {
+// again, or text that has one letter in common by chance, is none of these. For the texts of two
+// tasks, `inTask`, the checkbox before them is what the caret stays at, so the owner may also have
+// put a label in between.
+function keepStart(before: string, after: string, inTask = false): boolean {
   if (before === '' || after === '') {
     return false
   }
-  if (after.startsWith(before) || before.includes(after)) {
+  if (isCut(before, after) || (inTask && hasLabel(before, after))) {
     return true
   }
-  const taskMatch = sameTask(before, after)
-  if (taskMatch !== undefined) {
-    return taskMatch
+  const kept = inTask ? undefined : keepTask(before, after)
+  if (kept !== undefined) {
+    return kept
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
   const [left, right] = [
@@ -272,7 +313,7 @@ function keepStart(before: string, after: string): boolean {
     return false
   }
   const start = shared(left, right)
-  const kept = shared(wasBare, nowBare)
+  const same = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
   return (
     holdsWord(left.slice(0, start)) ||
@@ -281,7 +322,7 @@ function keepStart(before: string, after: string): boolean {
     // backslash escapes were put in or taken out: `5 €` as `5,00 €`, `A-1` as `A-01`, `x*` as `x\*`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
       (isWithin(leftTight, rightTight) || isWithin(rightTight, leftTight))) ||
-    isGroupedMatch(left, right, wasBare, nowBare, leftTight, rightTight, kept)
+    isGroupedMatch(left, right, wasBare, nowBare, leftTight, rightTight, same)
   )
 }
 
