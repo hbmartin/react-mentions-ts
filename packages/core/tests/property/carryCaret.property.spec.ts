@@ -649,6 +649,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Rendez-vous 27 déc. à 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 May from 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 March Sunday 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 27 March Sunday, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder May 5 at 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Lembrete 27 set 2026, 10:00 buy milk'],
     ...['May', 'March', 'Dec', 'Mar'].map((month) => [
@@ -666,12 +667,15 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sun.) 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder December 27 (Sunday), 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder December 27, Sunday, 2026 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder December 27, Sun., 2026 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 27 December, Sun., 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Erinnerung 27. Dez., Sonntag, 2026 buy milk'],
     // A range of days.
     ['- [ ] buy milk', '- [ ] Reminder 27-28 December 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27/28 Dez., 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder December 27 – 28 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder December 27–28, 2026 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder December 27 and 28 at about 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Erinnerung 27. und 28. Dezember 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 Dec 26 10:00 buy milk'],
     // A date after a label in brackets or marks.
