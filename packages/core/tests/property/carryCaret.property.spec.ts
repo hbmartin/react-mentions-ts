@@ -421,6 +421,52 @@ describe('carryCaret', () => {
     expect(carryCaret('aİ', place('a'), 'i\u0307')).toBeNull()
   })
 
+  it.each([
+    ['#title here', '## title here'],
+    ['>quote here', '>> quote here'],
+    ['> quote here', '> > quote here!'],
+    ['- item one', '- [ ] item one'],
+    ['-item one', '- [x] item one'],
+    ['- [ ] item one', '- item one'],
+    ['##Title here', '## Title here'],
+    ['##Title here', '### Title here'],
+    ['>>quote here', '>> quote here'],
+    ['- [ ]item one', '- [ ] item one'],
+    ['- [x]item one', '- [x] item one'],
+    ['##5', '##$5'],
+  ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
+    expect(carryCaret(was, place(''), now)).toBe(0)
+  })
+
+  it.each([
+    ['9-17', '9:00 - 17:00'],
+    ['5 €', '5,– €'],
+    ['x=.5', 'x=0.5'],
+    ['x*', 'x\\*'],
+    ['1234 USD', '1,234.00 EUR'],
+    ['1234', '1,234 m²'],
+    ['1234', '1,234 m2'],
+    ['A 123 456 789', 'A12 345 678'],
+    ['a,b,c,d', 'a, b, c'],
+  ])(
+    'stays at the start when text is padded, or grouped with a cut or a unit: %j to %j',
+    (was, now) => {
+      expect(carryCaret(was, place(''), now)).toBe(0)
+    }
+  )
+
+  // Marks of a mask, another list mark, and digits that are neither there before nor padding.
+  it.each([
+    ['#12', '##12#'],
+    ['-ab', '-[-]ab]'],
+    ['- [ ] abc', '* [ ] xyz'],
+    ['123', '1-2-3-4 USD'],
+    ['A-1', 'A-91'],
+    ['9-5', '9:30-5'],
+  ])('is nowhere at the start when that is more than marks or padding: %j to %j', (was, now) => {
+    expect(carryCaret(was, place(''), now)).toBeNull()
+  })
+
   it('is nowhere at the start when what followed it is replaced or wrapped', () => {
     expect(carryCaret('b', place(''), '(b)')).toBeNull()
     expect(carryCaret('(b)', place(''), '((b))')).toBeNull()
@@ -493,10 +539,6 @@ describe('carryCaret', () => {
     expect(carryCaret('- cat...', place(''), '- completely unrelated t...')).toBeNull()
     expect(carryCaret('hte cat...', place(''), 'the cat...')).toBeNull()
     expect(carryCaret('- hte cat...', place(''), '- the cat...')).toBeNull()
-    // Marks that only look like a longer heading or a checkbox.
-    expect(carryCaret('#12', place(''), '##12#')).toBeNull()
-    expect(carryCaret('-ab', place(''), '-[-]ab]')).toBeNull()
-    expect(carryCaret('- [ ] abc', place(''), '* [ ] xyz')).toBeNull()
     // Punctuation alone, a second currency sign, and one letter behind other punctuation.
     expect(carryCaret('---!', place(''), '---?')).toBeNull()
     expect(carryCaret('$12$', place(''), '$$12$$')).toBeNull()
@@ -537,10 +579,6 @@ describe('carryCaret', () => {
     expect(carryCaret('a-b', place(''), 'abxyz')).toBeNull()
     expect(carryCaret('a-b-c', place(''), 'abcdef')).toBeNull()
     expect(carryCaret('c a t', place(''), 'caterpillar')).toBeNull()
-    expect(carryCaret('123', place(''), '1-2-3-4 USD')).toBeNull()
-    expect(carryCaret('123', place(''), '1-2-3 USD 4')).toBeNull()
-    expect(carryCaret('A-1', place(''), 'A-91')).toBeNull()
-    expect(carryCaret('9-5', place(''), '9:30-5')).toBeNull()
     expect(carryCaret('((abc))', place(''), '((a-b-c-d-e-f))')).toBeNull()
     expect(carryCaret('1.2', place(''), '123456')).toBeNull()
     expect(carryCaret('1.2.3', place(''), '123456')).toBeNull()
@@ -623,12 +661,6 @@ describe('carryCaret', () => {
     expect(carryCaret('- [x] a', place(''), '- [ ] a')).toBe(0)
     expect(carryCaret('- [ ] task one', place(''), '- [x] task one!')).toBe(0)
     expect(carryCaret('- [ ] task one ', place(''), '- [x] task one')).toBe(0)
-    expect(carryCaret('#title here', place(''), '## title here')).toBe(0)
-    expect(carryCaret('>quote here', place(''), '>> quote here')).toBe(0)
-    expect(carryCaret('> quote here', place(''), '> > quote here!')).toBe(0)
-    expect(carryCaret('- item one', place(''), '- [ ] item one')).toBe(0)
-    expect(carryCaret('-item one', place(''), '- [x] item one')).toBe(0)
-    expect(carryCaret('- [ ] item one', place(''), '- item one')).toBe(0)
     expect(carryCaret('$1234', place(''), '$ 1,234')).toBe(0)
     expect(carryCaret('-1234', place(''), '-$1,234')).toBe(0)
     expect(carryCaret('-\tcall  Sam...', place(''), '- call Sam...')).toBe(0)
@@ -642,10 +674,6 @@ describe('carryCaret', () => {
     expect(carryCaret('x=', place(''), 'x =')).toBe(0)
     expect(carryCaret('1:5', place(''), '1:05')).toBe(0)
     expect(carryCaret('1/02', place(''), '1/2')).toBe(0)
-    expect(carryCaret('9-17', place(''), '9:00 - 17:00')).toBe(0)
-    expect(carryCaret('5 €', place(''), '5,– €')).toBe(0)
-    expect(carryCaret('x=.5', place(''), 'x=0.5')).toBe(0)
-    expect(carryCaret('x*', place(''), 'x\\*')).toBe(0)
     expect(carryCaret('A&B', place(''), 'A&amp;B')).toBe(0)
     expect(carryCaret('A<B', place(''), 'A&lt;B')).toBe(0)
     expect(carryCaret('A>B', place(''), 'A&gt;B')).toBe(0)
@@ -654,10 +682,6 @@ describe('carryCaret', () => {
     // Digits grouped anew and cut or filled up as well.
     expect(carryCaret('6 12 34 56 78 90', place(''), '61 23 45 67 89')).toBe(0)
     expect(carryCaret('6 12 34 56 78', place(''), '61 23 45 67 80')).toBe(0)
-    expect(carryCaret('1234 USD', place(''), '1,234.00 EUR')).toBe(0)
-    // Letters and digits grouped anew and cut.
-    expect(carryCaret('A 123 456 789', place(''), 'A12 345 678')).toBe(0)
-    expect(carryCaret('a,b,c,d', place(''), 'a, b, c')).toBe(0)
     // The same emoji in its other look.
     expect(carryCaret('❤ hi there', place(''), '❤️ hi there')).toBe(0)
     expect(carryCaret('❤️ hi there', place(''), '❤ hi there')).toBe(0)

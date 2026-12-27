@@ -40,7 +40,7 @@ const plainZero = (digit: string) =>
 
 // A case-folded text as one that stays at the start is compared: with a run of white space as one
 // space, any quotation mark or escaped HTML character as the same one, the zero of any script as
-// `0`, a ticked leading checkbox as an empty one, and without what only sets an emoji's look.
+// `0`, and without what only sets an emoji's look.
 const plain = (folded: string) =>
   folded
     .replaceAll(/\s+/gu, ' ')
@@ -48,7 +48,8 @@ const plain = (folded: string) =>
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
     .replaceAll(/\p{Nd}/gu, plainZero)
-    .replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
+// A plain text with a ticked leading checkbox as an empty one.
+const unticked = (text: string) => text.replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
@@ -123,18 +124,16 @@ const isWithin = (part: string[], whole: string[]): boolean => {
   }
   return found === part.length
 }
-// Leading punctuation without what an owner can add to it: spaces, a currency sign, a checkbox
-// after a list mark, or more marks of a heading or quote.
-const bareLead = (lead: string): string =>
-  lead
-    .replace(/^(?:(#)#*|(>)[> ]*) /u, '$1$2')
-    .replace(/\[[ \p{P}\p{Sm}]\] /u, '')
-    .replaceAll(/[\p{Sc} ]/gu, '')
+const bareLead = (lead: string): string => lead.replaceAll(/[\p{Sc} ]/gu, '')
+// Leading punctuation with a heading or quote of any depth as the same, and without a checkbox.
+// Only a space after them tells these from a mask.
+const bareMarks = (lead: string): string =>
+  bareLead(lead.replace(/^(?:(#)#*|(>)[> ]*) /u, '$1$2').replace(/\[[ \p{P}\p{Sm}]\] /u, ''))
 // What is before a leading checkbox, whatever its mark says of the task, or undefined for none.
 const beforeBox = (text: string): string | undefined =>
   /^([\p{P}\p{Sm}\s]*?)\[[ \p{P}\p{Sm}]\](?: |$)/u.exec(text)?.[1]
-// The number that a list of letters and digits is, with or without a unit after it.
-const numberOf = (bare: string[]): string => /^(\p{N}*)\P{N}*$/u.exec(bare.join(''))?.[1] ?? ''
+// The digits that a list of letters and digits starts with.
+const numberOf = (bare: string[]): string => bare.join('').replace(/\P{Nd}.*/u, '')
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
@@ -159,14 +158,17 @@ function keepStart(before: string, after: string): boolean {
   ]
   const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
   const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
-  // The leading punctuation may be cut, or get what `bareLead` leaves out, but no second currency
-  // sign. Any other is what a mask puts there.
+  // The leading punctuation may be cut, or get spaces, one currency sign, a checkbox, or more marks
+  // of a heading or quote. Any other is what a mask puts there.
   if (
     left.length === 0 ||
     right.length === 0 ||
     !(
       wasLead.includes(nowLead) ||
-      (sameFirst && bareLead(wasLead) === bareLead(nowLead) && !/\p{Sc}.*\p{Sc}/u.test(nowLead))
+      (sameFirst &&
+        (bareLead(wasLead) === bareLead(nowLead) ||
+          bareMarks(`${wasLead} `) === bareMarks(nowLead)) &&
+        !/\p{Sc}.*\p{Sc}/u.test(nowLead))
     )
   ) {
     return false
@@ -189,7 +191,7 @@ function keepStart(before: string, after: string): boolean {
   const start = shared(left, right)
   const kept = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
-  const [wasNumber, nowNumber] = [numberOf(wasBare), numberOf(nowBare)]
+  const number = numberOf(wasBare)
   return (
     holdsWord(left.slice(0, start)) ||
     holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
@@ -202,8 +204,7 @@ function keepStart(before: string, after: string): boolean {
     (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
     (kept > 2 &&
       (nowBare.length === kept ||
-        (Math.min(wasNumber.length, nowNumber.length) > 2 &&
-          /^0*$/u.test(nowNumber.slice(wasNumber.length)))))
+        (number.length > 2 && /^0*$/u.test(numberOf(nowBare).slice(number.length)))))
   )
 }
 
@@ -222,9 +223,11 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
   }
   if (at === 0 && !atEnd) {
     const [foldedText, foldedNext] = [letters(text), letters(next)]
+    const [was, now] = [plain(foldedText), plain(foldedNext)]
     return foldedNext.startsWith(foldedText) ||
       foldedText.includes(foldedNext) ||
-      keepStart(plain(foldedText), plain(foldedNext))
+      keepStart(was, now) ||
+      keepStart(unticked(was), unticked(now))
       ? at
       : null
   }

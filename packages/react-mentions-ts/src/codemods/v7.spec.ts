@@ -1155,10 +1155,6 @@ describe('names of a block', () => {
         'type A = number\ndeclare namespace Editor { export type B = string; export { B as "FORMAT" } }\ndeclare namespace Editor { export { A as "B" } }\nnamespace Editor { export const A = "@__id__" }',
       ],
       [
-        'an outer value, past a type of its name that is only in an export list',
-        'const A = "@__id__"\ndeclare namespace Editor { type T = string; export { T as A } }\ndeclare namespace Editor { export { A as FORMAT } }',
-      ],
-      [
         'a non-instantiated exported namespace merged with a value from another part',
         'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export namespace T { export type X = number } export { T as FORMAT } }',
       ],
@@ -1234,18 +1230,6 @@ describe('names of a block', () => {
         'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { type T = string; export { T, T as FORMAT } }',
       ],
       [
-        'a name that only the same export list makes, to an outer type',
-        'type A = number\ndeclare namespace Editor { function B(): string; export { B as A, A as FORMAT } }',
-      ],
-      [
-        'a name that only the export list of another part makes, to an outer type',
-        'type A = number\ndeclare namespace Editor { function B(): string; export { B as A } }\ndeclare namespace Editor { export { A as FORMAT } }',
-      ],
-      [
-        'a name that an export list gives an outer value, to an outer type',
-        'type A = number\nconst B = "@__id__"\ndeclare namespace Editor { export { A as FORMAT, B as A } }',
-      ],
-      [
         'an exported type beside a value another part keeps to itself',
         'namespace Editor { const T = "@__id__" }\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
       ],
@@ -1289,6 +1273,26 @@ describe('names of a block', () => {
         'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
       expect(output).toContain('createMarkupSerializer("#__id__")')
+    })
+
+    it.each([
+      'declare namespace Editor { function B(): string; export { B as A, A as FORMAT } }',
+      'declare namespace Editor { export { A as FORMAT } }\ndeclare namespace Editor { type B = string; export { B as A } }',
+      'const B = "@__id__"\ndeclare namespace Editor { export { A as FORMAT, B as A } }',
+    ])('reads a name from the outer scope when only an export list makes it: %s', (parts) => {
+      const withOuter = (outer: string) =>
+        lines(
+          outer,
+          "const FORMAT = '#__id__'",
+          parts,
+          'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+        )
+      expect(withOuter('type A = number').output).toContain('createMarkupSerializer("#__id__")')
+      const value = withOuter("const A = '@__id__'")
+      expect(value.output).toBeUndefined()
+      expect(value.report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic')
+      )
     })
 
     it('resolves same-namespace and enclosing-namespace exports past cross-part types', () => {
