@@ -43,8 +43,8 @@ const plain = (folded: string) =>
     .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? '"')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
-// A plain text with a ticked leading checkbox as an empty one.
-const unticked = (text: string) => text.replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
+// A plain text with a ticked leading task checkbox as an empty one.
+const unticked = (text: string) => text.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)/u, '$1[ ]')
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
@@ -115,30 +115,120 @@ const holdsWord = (edge: string[]): boolean => {
   const first = edge.findIndex((unit) => isContent(unit))
   return first !== -1 && (contentOf(edge).length > 1 || edge.includes(' ', first))
 }
-// What an owner puts in beside zeros to pad a number, time or price, or to escape a character.
-const FILL = /^[.,٫．，:\\\p{Pd}]$/u
-// Whether `whole` has every unit of `part` in order, with only padding between them.
-const isWithin = (part: string[], whole: string[], zero: string): boolean => {
+// Characters an owner puts in beside zeros to pad a number, time, or whole price (`5,– €`).
+const NUM_FILL = /^[.,٫．，:\u2013\u2014]$/u
+// Whether `whole` has every unit of `part` in order, with only numeric padding (when `part` holds
+// a digit) or backslash escapes before kept punctuation/symbols between them.
+const isWithin = (part: string[], whole: string[]): boolean => {
+  const digit = part.find((unit) => DIGIT.test(unit))
+  const zero = digit === undefined ? '' : zeroOf(digit)
   let found = 0
-  for (const unit of whole) {
+  for (let index = 0; index < whole.length; index += 1) {
+    const unit = whole[index]
     if (unit === part[found]) {
       found += 1
-    } else if (unit !== zero && !FILL.test(unit)) {
+    } else if (
+      !(
+        (unit === '\\' &&
+          found < part.length &&
+          whole[index + 1] === part[found] &&
+          !isContent(part[found])) ||
+        (zero !== '' && (unit === zero || NUM_FILL.test(unit)))
+      )
+    ) {
       return false
     }
   }
   return found === part.length
 }
 const bareLead = (lead: string): string => lead.replaceAll(/[\p{Sc} ]/gu, '')
-// Leading punctuation with a heading or quote of any depth as the same, and without a checkbox.
-// Only a space after them tells these from a mask.
+// Leading punctuation with a spaced Markdown heading, quote, or list checkbox.
+const LIST_BOX = /^([> ]*[-*+] )\[[ \p{P}\p{Sm}]\] /u
+const HEADING_OR_QUOTE = /^( ?)(?:(#)#*|(>)[> ]*) /u
 const bareMarks = (lead: string): string =>
-  bareLead(lead.replace(/^(?:(#)#*|(>)[> ]*) /u, '$1$2').replace(/\[[ \p{P}\p{Sm}]\] /u, ''))
-// What is before a leading checkbox, whatever its mark says of the task, or undefined for none.
-const beforeBox = (text: string): string | undefined =>
-  /^([\p{P}\p{Sm}\s]*?)\[[ \p{P}\p{Sm}]\](?: |$)/u.exec(text)?.[1]
-// The digits that a list of letters and digits starts with.
-const numberOf = (bare: string[]): string => bare.join('').replace(/\P{Nd}.*/u, '')
+  bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
+const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
+// Removes one balanced inline Markdown wrapper (`~~`, `**`, `_`, `` ` ``) around task text.
+const unwrapTask = (text: string): string =>
+  text.replace(/^(~~|\*\*|_|`)(.+?)\1(?=$|[\s\p{P}])/u, '$2')
+// Leading decimal-digit visual units (counts visual units, avoiding UTF-16 length skew on astral digits).
+const leadingDigits = (bare: string[]): string[] => {
+  const end = bare.findIndex((unit) => !DIGIT.test(unit))
+  return end === -1 ? bare : bare.slice(0, end)
+}
+const GROUP_SEP = /^[ \-./,"]$/u
+const UNIT_NUM = /^[\p{Nd} \-./,٫．，:"\u066C]+/u
+// Whether what follows the leading number looks like at most a single unit (`USD`, `m²`, `m2`).
+const hasUnitTail = (units: string[]): boolean => {
+  const tail = units.join('').replace(UNIT_NUM, '').trim()
+  return !tail.includes(' ') && !/\p{Nd}{2}/u.test(tail)
+}
+// Whether `before` and `after` are both task items with compatible prefixes, checked on their bodies.
+const sameTask = (before: string, after: string): boolean | undefined => {
+  const nowMatch = TASK_BOX.exec(after)
+  const wasMatch = nowMatch?.[2] === ' ' ? TASK_BOX.exec(before) : null
+  if (!nowMatch || !wasMatch) {
+    return undefined
+  }
+  const [wasPrefix, nowPrefix] = [wasMatch[1], nowMatch[1]]
+  return (
+    (wasPrefix.includes(nowPrefix) ||
+      (wasPrefix !== '' &&
+        wasPrefix.codePointAt(0) === nowPrefix.codePointAt(0) &&
+        bareMarks(wasPrefix) === bareMarks(nowPrefix))) &&
+    keepStart(
+      unwrapTask(before.slice(wasMatch[0].length)),
+      unwrapTask(after.slice(nowMatch[0].length))
+    )
+  )
+}
+const isCompatibleLead = (wasLead: string, nowLead: string, sameFirst: boolean): boolean =>
+  wasLead.includes(nowLead) ||
+  (sameFirst &&
+    (bareLead(wasLead) === bareLead(nowLead) ||
+      ((HEADING_OR_QUOTE.test(nowLead) || LIST_BOX.test(nowLead)) &&
+        bareMarks(`${wasLead} `) === bareMarks(nowLead))) &&
+    !/\p{Sc}.*\p{Sc}/u.test(nowLead))
+// Whether regrouped content units still represent the same text (exact, truncated code/list, or
+// leading 3+ digit number zero-padded/trimmed with an optional single unit).
+const isGroupedMatch = (
+  left: string[],
+  right: string[],
+  wasBare: string[],
+  nowBare: string[],
+  leftTight: string[],
+  rightTight: string[],
+  kept: number
+): boolean => {
+  if (kept >= 2 && wasBare.length === kept && nowBare.length === kept) {
+    return true
+  }
+  if (kept <= 2) {
+    return false
+  }
+  if (
+    nowBare.length === kept &&
+    ((!isContent(left[1]) && shared(leftTight, rightTight) === rightTight.length) ||
+      (nowBare.some((unit) => DIGIT.test(unit)) &&
+        right
+          .slice(0, right.findLastIndex((unit) => isContent(unit)) + 1)
+          .every((unit) => isContent(unit) || GROUP_SEP.test(unit))))
+  ) {
+    return true
+  }
+  const [wasNum, nowNum] = [leadingDigits(wasBare), leadingDigits(nowBare)]
+  const sharedDigits = shared(wasNum, nowNum)
+  if (sharedDigits <= 2) {
+    return false
+  }
+  const zero = zeroOf(wasNum[0])
+  return (
+    wasNum.slice(sharedDigits).every((unit) => unit === zero) &&
+    nowNum.slice(sharedDigits).every((unit) => unit === zero) &&
+    hasUnitTail(left) &&
+    hasUnitTail(right)
+  )
+}
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
@@ -147,14 +237,12 @@ function keepStart(before: string, after: string): boolean {
   if (before === '' || after === '') {
     return false
   }
-  const box = beforeBox(before)
-  if (
-    after.startsWith(before) ||
-    before.includes(after) ||
-    // A checkbox is as good as a word: the task's text and state are what comes later.
-    (box !== undefined && box === beforeBox(after))
-  ) {
+  if (after.startsWith(before) || before.includes(after)) {
     return true
+  }
+  const taskMatch = sameTask(before, after)
+  if (taskMatch !== undefined) {
+    return taskMatch
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
   const [left, right] = [
@@ -163,19 +251,9 @@ function keepStart(before: string, after: string): boolean {
   ]
   const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
   const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
-  // The leading punctuation may be cut, or get spaces, one currency sign, a checkbox, or more marks
-  // of a heading or quote. Any other is what a mask puts there.
-  if (
-    left.length === 0 ||
-    right.length === 0 ||
-    !(
-      wasLead.includes(nowLead) ||
-      (sameFirst &&
-        (bareLead(wasLead) === bareLead(nowLead) ||
-          bareMarks(`${wasLead} `) === bareMarks(nowLead)) &&
-        !/\p{Sc}.*\p{Sc}/u.test(nowLead))
-    )
-  ) {
+  // The leading punctuation may be cut, or get spaces, one currency sign, a list checkbox, or more
+  // marks of a heading or quote. Any other is what a mask puts there.
+  if (left.length === 0 || right.length === 0 || !isCompatibleLead(wasLead, nowLead, sameFirst)) {
     return false
   }
   const [revLeft, revRight] = [left.toReversed(), right.toReversed()]
@@ -196,22 +274,14 @@ function keepStart(before: string, after: string): boolean {
   const start = shared(left, right)
   const kept = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
-  const number = numberOf(wasBare)
-  const digit = wasBare.find((unit) => DIGIT.test(unit)) ?? ''
-  const zero = digit === '' ? '' : zeroOf(digit)
   return (
     holdsWord(left.slice(0, start)) ||
     holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
-    // A first word of one letter or digit is still whole, and only spaces or padding were put in
-    // or taken out: `5 €` as `5,00 €`, `٥ €` as `٥٫٠٠ €`, `A-1` as `A-01`, `9-5` as `9:00-5:00`.
+    // A first word of one letter or digit is still whole, and only spaces, numeric padding, or
+    // backslash escapes were put in or taken out: `5 €` as `5,00 €`, `A-1` as `A-01`, `x*` as `x\*`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
-      (isWithin(leftTight, rightTight, zero) || isWithin(rightTight, leftTight, zero))) ||
-    // The same content units grouped anew. When three or more are left, some at the end may be
-    // cut, and a number may be zero-padded to length or get a unit: `930` as `9:30 AM`.
-    (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
-    (kept > 2 &&
-      (nowBare.length === kept ||
-        (number.length > 2 && numberOf(nowBare).slice(number.length).replaceAll(zero, '') === '')))
+      (isWithin(leftTight, rightTight) || isWithin(rightTight, leftTight))) ||
+    isGroupedMatch(left, right, wasBare, nowBare, leftTight, rightTight, kept)
   )
 }
 
@@ -231,10 +301,11 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
   if (at === 0 && !atEnd) {
     const [foldedText, foldedNext] = [letters(text), letters(next)]
     const [was, now] = [plain(foldedText), plain(foldedNext)]
+    const [untickedWas, untickedNow] = [unticked(was), unticked(now)]
     return foldedNext.startsWith(foldedText) ||
       foldedText.includes(foldedNext) ||
       keepStart(was, now) ||
-      keepStart(unticked(was), unticked(now))
+      ((untickedWas !== was || untickedNow !== now) && keepStart(untickedWas, untickedNow))
       ? at
       : null
   }
