@@ -28,11 +28,20 @@ const letters = (text: string) => text.toLowerCase().toUpperCase()
 const sameLetters = (left: string, right: string) =>
   left === right || letters(left) === letters(right)
 
-// Characters a mask, bullet, symbol prefix, or number format puts around content.
-const NON_CONTENT = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]/u
+// A text as one that stays at the start is compared: in one letter case, with a run of white space
+// as one space and any quotation mark as the same one, and without what only sets an emoji's look.
+const plain = (text: string) =>
+  letters(text)
+    .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
+    .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
+
+// The characters a mask, bullet, symbol prefix, or number format puts around content.
+const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
+const leadOf = (text: string): string => LEAD.exec(text)?.[0] ?? ''
 const MARK = /^\p{M}$/u
 const EMOJI = /^\p{So}/u
-const isContent = (unit: string) => !NON_CONTENT.test(unit)
+const isContent = (unit: string) => leadOf(unit) === ''
 const contentOf = (units: string[]) => units.filter((unit) => isContent(unit))
 
 // Groups code points into visual units (base + marks/skin-tone, flag pairs, emoji ZWJ chains).
@@ -75,63 +84,74 @@ const unitsOf = (text: string): string[] => {
   return units
 }
 
-// Whether a caret at offset 0 of `before` still belongs at offset 0 of `after`: the owner
-// appended to it, trimmed it, regrouped its separators without prepending new ones, or edited
-// only past its first content unit while keeping a multi-unit (or whole-word) edge intact.
+// How many units two lists have in common from their start.
+const shared = (left: string[], right: string[]): number => {
+  const end = left.findIndex((unit, index) => unit !== right[index])
+  return end === -1 ? left.length : end
+}
+// Whether the units shared at an edge, read inward, are more than chance: two letters or digits,
+// or a whole word.
+const holdsWord = (edge: string[]): boolean => {
+  const first = edge.findIndex((unit) => isContent(unit))
+  return first !== -1 && (contentOf(edge).length > 1 || edge.includes(' ', first))
+}
+// Whether every unit of `part` is in `whole`, in the same order.
+const isWithin = (part: string[], whole: string[]): boolean => {
+  let found = 0
+  for (const unit of whole) {
+    if (unit === part[found]) {
+      found += 1
+    }
+  }
+  return found === part.length
+}
+const bareLead = (lead: string): string => lead.replaceAll(/[\p{Sc} ]/gu, '')
+
+// Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
+// more after it, cut it at either end, or changed it only further on. A mask that wraps the text
+// again, or text that has one letter in common by chance, is none of these.
 function keepStart(before: string, after: string): boolean {
   if (after.startsWith(before) || before.includes(after)) {
     return true
   }
-  const beforeUnits = unitsOf(before)
-  const afterUnits = unitsOf(after)
-  const beforeStart = beforeUnits.findIndex((unit) => isContent(unit))
-  const afterStart = afterUnits.findIndex((unit) => isContent(unit))
-  if (beforeStart === -1 || afterStart === -1) {
-    return false
-  }
-  const beforeLead = beforeUnits.slice(0, beforeStart).join('')
-  const afterLead = afterUnits.slice(0, afterStart).join('')
-  if (!beforeLead.includes(afterLead) && !beforeLead.replaceAll(/ +/g, ' ').includes(afterLead)) {
-    return false
-  }
-  const left = beforeUnits.slice(beforeStart)
-  const right = afterUnits.slice(afterStart)
-  if (left[0] !== right[0]) {
-    return false
-  }
-  let prefixLength = 0
-  while (
-    prefixLength < left.length &&
-    prefixLength < right.length &&
-    left[prefixLength] === right[prefixLength]
-  ) {
-    prefixLength += 1
-  }
-  let suffixLength = 0
-  while (
-    suffixLength < left.length - prefixLength &&
-    suffixLength < right.length - prefixLength &&
-    left[left.length - 1 - suffixLength] === right[right.length - 1 - suffixLength]
-  ) {
-    suffixLength += 1
-  }
-  const prefix = left.slice(0, prefixLength)
-  const suffix = suffixLength > 0 ? left.slice(left.length - suffixLength) : []
-  const suffixStart = suffix.findIndex((unit) => isContent(unit))
+  const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
+  const [wasText, nowText] = [before.slice(wasLead.length), after.slice(nowLead.length)]
+  const [left, right] = [unitsOf(wasText), unitsOf(nowText)]
+  const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
+  const sameFirst = wasLead !== '' && nowLead.startsWith(wasLead.slice(0, 1))
+  // Only the punctuation before the text changed, or what is in it, as in a box that is ticked.
   if (
-    contentOf(prefix).length >= 2 ||
-    contentOf(suffix).length >= 2 ||
-    prefix.some((unit) => /\s/u.test(unit)) ||
-    (suffixStart !== -1 && suffix.slice(0, suffixStart).some((unit) => /\s/u.test(unit)))
+    sameFirst &&
+    ((wasBare.length > 1 && after.endsWith(wasText)) ||
+      (nowBare.length > 1 && before.endsWith(nowText)))
   ) {
     return true
   }
-  const bareLeft = contentOf(left)
-  const bareRight = contentOf(right)
+  // Else it may be cut, or get spaces or one currency sign. Any other is what a mask puts there.
+  if (
+    left.length === 0 ||
+    left[0] !== right[0] ||
+    !(
+      wasLead.includes(nowLead) ||
+      (sameFirst && bareLead(wasLead) === bareLead(nowLead) && !/\p{Sc}.*\p{Sc}/u.test(nowLead))
+    )
+  ) {
+    return false
+  }
+  const start = shared(left, right)
+  const [leftEnd, rightEnd] = [left, right].map((units) => units.slice(start).toReversed())
+  const kept = shared(wasBare, nowBare)
   return (
-    bareLeft.length >= 2 &&
-    bareLeft.length === bareRight.length &&
-    bareLeft.every((unit, index) => unit === bareRight[index])
+    holdsWord(left.slice(0, start)) ||
+    holdsWord(leftEnd.slice(0, shared(leftEnd, rightEnd))) ||
+    // A first word of one letter or digit is still whole, and text was only put in or only taken
+    // out: `5 €` as `5,00 €`, or `1:5` as `1:05`.
+    ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
+      (isWithin(left, right) || isWithin(right, left))) ||
+    // The same letters or digits grouped anew. When some at the end were cut, added or changed as
+    // well, three must be left: two can be chance.
+    kept > 2 ||
+    (kept === 2 && wasBare.length === 2 && nowBare.length === 2)
   )
 }
 
@@ -149,7 +169,7 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     return from as Control
   }
   if (at === 0 && !atEnd) {
-    return keepStart(letters(text), letters(next)) ? at : null
+    return keepStart(plain(text), plain(next)) ? at : null
   }
   if (
     at > 0 &&

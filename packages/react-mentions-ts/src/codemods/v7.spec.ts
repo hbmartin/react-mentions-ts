@@ -1126,6 +1126,18 @@ describe('names of a block', () => {
         'a merged local type and value in an export list',
         'declare namespace Editor { type T = string; const T: string; export { T as "FORMAT" } }',
       ],
+      [
+        'an exported type and the value another part exports under its name',
+        'const T = "x"\nnamespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
+      ],
+      [
+        'an exported interface and a function of a later part',
+        'const T = "x"\ndeclare namespace Editor { export interface T { value: string } export { T as "FORMAT" } }\nnamespace Editor { export function T() {} }',
+      ],
+      [
+        'an exported type and a value another part lists',
+        'const T = "x"\ndeclare namespace Editor { function f(): string; export { f as T } }\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
+      ],
     ])('leaves a name that another part exports for review: %s', (_name, part) => {
       const { output, report } = lines(
         "const FORMAT = '#__id__'",
@@ -1176,6 +1188,18 @@ describe('names of a block', () => {
       [
         'a local type shadowing an outer value in a quoted ambient export list',
         'const T = "@__id__"\ndeclare namespace Editor { type T = string; export { T as "FORMAT" } }',
+      ],
+      [
+        'an exported type that no other part has a value for',
+        'const T = "@__id__"\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
+      ],
+      [
+        'a private type beside a value another part exports',
+        'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { type T = string; export { T as FORMAT } }',
+      ],
+      [
+        'an exported type beside a value another part keeps to itself',
+        'namespace Editor { const T = "@__id__" }\ndeclare namespace Editor { export type T = string; export { T as FORMAT } }',
       ],
       [
         'a local interface shadowing an outer value in an ambient export list',

@@ -38,97 +38,16 @@ const text = fc
   .map((parts) => parts.join(''))
 const place = (before: string) => before.length as Control
 const fold = (value: string) => value.toLowerCase().toUpperCase()
-const NON_CONTENT = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]/u
-const MARK = /^\p{M}$/u
-const EMOJI = /^\p{So}/u
-const isContent = (unit: string) => !NON_CONTENT.test(unit)
-const unitsOf = (value: string): string[] => {
-  const units: string[] = []
-  let pendingFlag = false
-  let pendingJoin = false
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0
-    const regional = code >= 0x1f1e6 && code <= 0x1f1ff
-    const previous = units.at(-1)
-    if (pendingJoin && previous !== undefined && EMOJI.test(char)) {
-      units[units.length - 1] = `${previous}\u200D${char}`
-      pendingJoin = false
-      continue
-    }
-    if (pendingJoin) {
-      units.push('\u200D')
-      pendingJoin = false
-    }
-    if (char === '\u200D' && previous !== undefined && EMOJI.test(previous)) {
-      pendingJoin = true
-      pendingFlag = false
-    } else if (
-      previous !== undefined &&
-      ((pendingFlag && regional) ||
-        (isContent(previous) && (MARK.test(char) || (code >= 0x1f3fb && code <= 0x1f3ff))))
-    ) {
-      units[units.length - 1] = previous + char
-      pendingFlag = false
-    } else {
-      units.push(char)
-      pendingFlag = regional
-    }
-  }
-  if (pendingJoin) {
-    units.push('\u200D')
-  }
-  return units
-}
-const contentOf = (value: string) => unitsOf(value).filter((unit) => isContent(unit))
-const sharesStartEditContract = (before: string, after: string): boolean => {
-  const beforeUnits = unitsOf(before)
-  const afterUnits = unitsOf(after)
-  const beforeStart = beforeUnits.findIndex((unit) => isContent(unit))
-  const afterStart = afterUnits.findIndex((unit) => isContent(unit))
-  if (beforeStart === -1 || afterStart === -1) return false
-  const beforeLead = beforeUnits.slice(0, beforeStart).join('')
-  const afterLead = afterUnits.slice(0, afterStart).join('')
-  if (!beforeLead.includes(afterLead) && !beforeLead.replaceAll(/ +/g, ' ').includes(afterLead)) {
-    return false
-  }
-  const left = beforeUnits.slice(beforeStart)
-  const right = afterUnits.slice(afterStart)
-  if (left[0] !== right[0]) return false
-  let prefixLength = 0
-  while (
-    prefixLength < left.length &&
-    prefixLength < right.length &&
-    left[prefixLength] === right[prefixLength]
-  ) {
-    prefixLength += 1
-  }
-  let suffixLength = 0
-  while (
-    suffixLength < left.length - prefixLength &&
-    suffixLength < right.length - prefixLength &&
-    left[left.length - 1 - suffixLength] === right[right.length - 1 - suffixLength]
-  ) {
-    suffixLength += 1
-  }
-  const prefix = left.slice(0, prefixLength)
-  const suffix = suffixLength > 0 ? left.slice(left.length - suffixLength) : []
-  const suffixStart = suffix.findIndex((unit) => isContent(unit))
-  if (
-    prefix.filter((unit) => isContent(unit)).length >= 2 ||
-    suffix.filter((unit) => isContent(unit)).length >= 2 ||
-    prefix.some((unit) => /\s/u.test(unit)) ||
-    (suffixStart !== -1 && suffix.slice(0, suffixStart).some((unit) => /\s/u.test(unit)))
-  ) {
-    return true
-  }
-  const bareLeft = left.filter((unit) => isContent(unit))
-  const bareRight = right.filter((unit) => isContent(unit))
-  return (
-    bareLeft.length >= 2 &&
-    bareLeft.length === bareRight.length &&
-    bareLeft.every((unit, index) => unit === bareRight[index])
-  )
-}
+// The letters and digits of a text, and the text up to the space after its first word.
+const lettersOf = (value: string) => fold(value).match(/[\p{L}\p{N}]/gu) ?? []
+const squash = (value: string) => fold(value).replaceAll(/\s+/gu, ' ')
+const openingOf = (value: string) => /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(squash(value))?.[0]
+const withoutLead = (value: string) => squash(value).replace(/^[^\p{L}\p{N}\p{So}]+/u, '')
+const firstOf = (value: string) => String.fromCodePoint(value.codePointAt(0) ?? 0)
+// Characters that become one with the one before them, or with the one after them.
+const JOINS_BEFORE = /^[\p{M}\p{Regional_Indicator}\u200D\u{1F3FB}-\u{1F3FF}]/u
+const JOINS_AFTER = /[\p{Regional_Indicator}\u200D]$/u
+const fuse = (left: string, right: string) => JOINS_AFTER.test(left) || JOINS_BEFORE.test(right)
 const endsInHorizontalSpace = (value: string) => /[\t\p{Zs}]$/u.test(value)
 
 describe('carryCaret', () => {
@@ -165,24 +84,9 @@ describe('carryCaret', () => {
     'stays at the start when text is put in or cut from what followed it, past its first letter',
     (start, middle, end) => {
       const [long, short] = [start + middle + end, start + end]
-      const startUnits = unitsOf(fold(start))
-      const longUnits = unitsOf(fold(long))
-      const shortUnits = unitsOf(fold(short))
-      const endUnits = unitsOf(fold(end))
-      // `start` keeps at least one content unit intact, and `middle` does not fuse into the
-      // boundary visual unit of `start` or `end` (e.g. via ZWJ or a Regional Indicator pair).
-      fc.pre(middle.length > 0 && contentOf(fold(start)).length > 0)
-      fc.pre(contentOf(fold(short)).length > 2)
-      fc.pre(
-        startUnits.every((unit, index) => longUnits[index] === unit && shortUnits[index] === unit)
-      )
-      fc.pre(
-        endUnits.every(
-          (unit, index) =>
-            longUnits[longUnits.length - endUnits.length + index] === unit &&
-            shortUnits[shortUnits.length - endUnits.length + index] === unit
-        )
-      )
+      fc.pre(middle.length > 0 && lettersOf(start).length > 0 && lettersOf(short).length > 2)
+      // What is put in or cut stands on its own: it is no part of the characters beside it.
+      fc.pre(!fuse(start, middle) && !fuse(middle, end) && !fuse(start, end))
       expect(carryCaret(long, place(''), short)).toBe(0)
       // Text put in that repeats what is there can also be read as put before it.
       fc.pre(fold(long.slice(-short.length)) !== fold(short))
@@ -238,6 +142,88 @@ describe('carryCaret', () => {
       // Text put in that repeats the original text can also be read as prepended before it.
       fc.pre(!fold(lead + middleAfter + tail).endsWith(fold(lead + middleBefore + tail)))
       expect(carryCaret(lead + middleBefore + tail, place(''), lead + middleAfter + tail)).toBe(0)
+    }
+  )
+
+  test.prop([
+    fc.stringMatching(/^[-*>.(# ]{1,3}$/),
+    fc.stringMatching(/^[a-z]{1,3}$/),
+    fc.stringMatching(/^[a-z\d]{2,6}[.!) ]{0,3}$/),
+  ])(
+    'stays at the start when text is put in or cut right after the punctuation or spaces there',
+    (lead, middle, rest) => {
+      const [long, short] = [lead + middle + rest, lead + rest]
+      expect(carryCaret(long, place(''), short)).toBe(0)
+      // Text put in that repeats what is there can also be read as put before it.
+      fc.pre(!long.endsWith(short))
+      expect(carryCaret(short, place(''), long)).toBe(0)
+    }
+  )
+
+  const CLEANUPS = {
+    'white space is collapsed': (value: string) => value.replaceAll(/\s+/g, ' '),
+    'quotation marks are curled': (value: string) =>
+      value.replaceAll(/"([^"]*)"/g, '\u201C$1\u201D').replaceAll("'", '\u2019'),
+    'quotation marks are low and high': (value: string) =>
+      value.replaceAll(/"([^"]*)"/g, '\u201E$1\u201C'),
+    'a space follows a list or heading mark': (value: string) =>
+      value.replace(/^([-*>#])(?=\S)/, '$1 '),
+    'a box is ticked': (value: string) => value.replace('[ ]', '[x]'),
+    'a box is cleared': (value: string) => value.replace('[x]', '[ ]'),
+    'characters are escaped': (value: string) => value.replaceAll('&', '&amp;'),
+    'an emoji gets its color': (value: string) => value.replaceAll('\u2764', '\u2764\uFE0F'),
+  }
+  test.prop([
+    fc.constantFrom('', '-', '- ', '-\t', '#', '>', '* ', '- [ ] ', '- [x] ', '- "', '\u2764 '),
+    fc.array(fc.stringMatching(/^[a-z]{2,6}$/), { minLength: 2, maxLength: 4 }),
+    fc.constantFrom(' ', '  ', '\t', '\u00a0 ', ' & ', '" "', " '", ' \u2764 '),
+    fc.constantFrom('', '.', '...', '"', '  '),
+    fc.constantFrom(...(Object.keys(CLEANUPS) as (keyof typeof CLEANUPS)[])),
+  ])('stays at the start of text that is only tidied', (lead, words, between, end, cleanup) => {
+    const value = lead + words.join(between) + end
+    expect(carryCaret(value, place(''), CLEANUPS[cleanup](value))).toBe(0)
+  })
+
+  test.prop([
+    fc.integer({ min: 1, max: 9999 }),
+    fc.constantFrom('\u20AC', '\u20BD', '\u00A2', '%', 'kr'),
+    fc.constantFrom('', ' ', '\u00a0'),
+    fc.constantFrom('.00 ', ',00 ', ',00\u00a0', ' '),
+  ])(
+    'stays at the start of an amount that gets decimals or a space before its unit',
+    (amount, unit, space, decimals) => {
+      expect(carryCaret(`${amount}${space}${unit}`, place(''), `${amount}${decimals}${unit}`)).toBe(
+        0
+      )
+    }
+  )
+
+  test.prop([
+    fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 2, maxLength: 3 }),
+    fc.constantFrom(':', '/', '.', '-'),
+  ])('stays at the start of a time or date whose later parts get a zero', (parts, separator) => {
+    const [first, ...rest] = parts
+    const short = parts.join(separator)
+    const long = [first, ...rest.map((part) => `0${part}`)].join(separator)
+    expect(carryCaret(short, place(''), long)).toBe(0)
+    expect(carryCaret(long, place(''), short)).toBe(0)
+  })
+
+  test.prop([
+    fc.stringMatching(/^[1-9]\d{6,19}$/),
+    fc.integer({ min: 2, max: 5 }),
+    fc.integer({ min: 4, max: 16 }),
+    fc.constantFrom(' ', '-', '.'),
+    fc.constantFrom('', '- ', '+'),
+  ])(
+    'stays at the start when a number is grouped anew and cut or filled up to a length',
+    (digits, size, length, separator, lead) => {
+      const grouped = (raw: string) =>
+        lead + raw.replaceAll(new RegExp(`\\d{${size}}(?=\\d)`, 'g'), `$&${separator}`)
+      // The groups stand as they did before the first digit was deleted.
+      const left = lead + grouped(`0${digits}`).slice(lead.length + 1)
+      const next = grouped(digits.slice(0, length).padEnd(length, '0'))
+      expect(carryCaret(left, place(''), next)).toBe(0)
     }
   )
 
@@ -370,6 +356,11 @@ describe('carryCaret', () => {
     expect(carryCaret('- cat...', place(''), '- completely unrelated t...')).toBeNull()
     expect(carryCaret('hte cat...', place(''), 'the cat...')).toBeNull()
     expect(carryCaret('- hte cat...', place(''), '- the cat...')).toBeNull()
+    // Punctuation alone, a second currency sign, and one letter behind other punctuation.
+    expect(carryCaret('---!', place(''), '---?')).toBeNull()
+    expect(carryCaret('$12$', place(''), '$$12$$')).toBeNull()
+    expect(carryCaret('-12', place(''), '--12-')).toBeNull()
+    expect(carryCaret('1.2', place(''), '1xyz.2')).toBeNull()
     // Unrelated replacements that happen to share stripped letters.
     expect(carryCaret('a b', place(''), 'abracadabra')).toBeNull()
     expect(carryCaret('a, b', place(''), 'abracadabra')).toBeNull()
@@ -443,6 +434,31 @@ describe('carryCaret', () => {
     expect(carryCaret('🇫🇷 draft', place(''), '🇫🇷 done')).toBe(0)
     expect(carryCaret('👨‍👩‍👧 draft', place(''), '👨‍👩‍👧 done')).toBe(0)
     expect(carryCaret('i there :)', place(''), 'i there 🙂')).toBe(0)
+    // Only the punctuation or spaces before the text changed, or a letter after them went.
+    expect(carryCaret('-item one', place(''), '- item one')).toBe(0)
+    expect(carryCaret('#title here', place(''), '# title here')).toBe(0)
+    expect(carryCaret('- "hi" there', place(''), '- “hi” there')).toBe(0)
+    expect(carryCaret('- [ ] task one', place(''), '- [x] task one')).toBe(0)
+    expect(carryCaret('- [x] task one', place(''), '- [ ] task one')).toBe(0)
+    expect(carryCaret('$1234', place(''), '$ 1,234')).toBe(0)
+    expect(carryCaret('-1234', place(''), '-$1,234')).toBe(0)
+    expect(carryCaret('-\tcall  Sam...', place(''), '- call Sam...')).toBe(0)
+    expect(carryCaret('-\n\ncall  Sam', place(''), '- call Sam')).toBe(0)
+    expect(carryCaret('  xhello  ', place(''), '  hello  ')).toBe(0)
+    // A first word of one letter or digit is whole, and text was only put in or taken out.
+    expect(carryCaret('5 €', place(''), '5,00 €')).toBe(0)
+    expect(carryCaret('5€', place(''), '5 €')).toBe(0)
+    expect(carryCaret('x=', place(''), 'x =')).toBe(0)
+    expect(carryCaret('1:5', place(''), '1:05')).toBe(0)
+    expect(carryCaret('1/02', place(''), '1/2')).toBe(0)
+    expect(carryCaret('A&B', place(''), 'A&amp;B')).toBe(0)
+    // Digits grouped anew and cut or filled up as well.
+    expect(carryCaret('6 12 34 56 78 90', place(''), '61 23 45 67 89')).toBe(0)
+    expect(carryCaret('6 12 34 56 78', place(''), '61 23 45 67 80')).toBe(0)
+    // The same emoji in its other look.
+    expect(carryCaret('❤ hi there', place(''), '❤️ hi there')).toBe(0)
+    expect(carryCaret('❤️ hi there', place(''), '❤ hi there')).toBe(0)
+    expect(carryCaret('1️⃣ cat', place(''), '1 cat')).toBe(0)
     expect(carryCaret('ß', place(''), 'SS')).toBe(0)
     expect(carryCaret('bc', place(''), '')).toBe(0)
   })
@@ -459,9 +475,11 @@ describe('carryCaret', () => {
         if (before.length > 0) {
           expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
         } else {
-          expect(fold(next).startsWith(fold(after))).toBe(false)
-          expect(fold(after).includes(fold(next))).toBe(false)
-          expect(sharesStartEditContract(fold(after), fold(next))).toBe(false)
+          expect(squash(next).startsWith(squash(after))).toBe(false)
+          expect(squash(after).includes(squash(next))).toBe(false)
+          // The text up to its second word is never lost at the start.
+          const opening = openingOf(after)
+          expect(opening !== undefined && opening === openingOf(next)).toBe(false)
         }
         return
       }
@@ -471,9 +489,11 @@ describe('carryCaret', () => {
         after.length > 0 && fold(next.slice(at)) === fold(after),
         before.length > 0 && fold(next.slice(0, at)) === fold(before),
         after.length === 0 && at === next.length,
-        at === 0 && fold(next).startsWith(fold(after)),
-        at === 0 && fold(after).includes(fold(next)),
-        at === 0 && sharesStartEditContract(fold(after), fold(next)),
+        at === 0 && squash(next).startsWith(squash(after)),
+        at === 0 && squash(after).includes(squash(next)),
+        // Changed further on: the same punctuation or the same letter comes first.
+        at === 0 && firstOf(squash(next)) === firstOf(squash(after)),
+        at === 0 && firstOf(withoutLead(next)) === firstOf(withoutLead(after)),
       ]).toContain(true)
     }
   )

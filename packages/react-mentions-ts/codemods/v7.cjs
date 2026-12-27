@@ -384,6 +384,14 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return names.length > 0 ? names.join('.') : undefined
   }
+  // Whether a block exports a type of this name with its declaration, `export type T = ...`.
+  const exportsType = (block, name) => {
+    const types = new Set()
+    for (const stmt of block.body) {
+      if (stmt.type === 'ExportNamedDeclaration') collectTypeStmt(types, stmt)
+    }
+    return types.has(name)
+  }
   let moduleBlocks
   const allModuleBlocks = () => (moduleBlocks ??= root.find(j.TSModuleBlock).paths())
   // Whether `name` resolves to a type-only declaration before any outer value binding.
@@ -409,6 +417,8 @@ module.exports = function migrate(file, api, options = {}) {
       const record = (name, ids) => {
         if (ids.length > 0) names.set(name, [...(names.get(name) ?? []), ...ids])
       }
+      // Listed names of types that this part exports, by the name they are exported under.
+      const merged = []
       for (const part of allModuleBlocks()) {
         if (namespaceOf(part) !== namespace) continue
         const bindings = regionBindings(part)
@@ -447,6 +457,10 @@ module.exports = function migrate(file, api, options = {}) {
               record(exportedName, localIds)
               return
             }
+            if (exportsType(part.node, spec.local.name)) {
+              merged.push([exportedName, spec.local.name])
+              return
+            }
             if (isTypeShadowed(part, spec.local.name)) {
               return
             }
@@ -460,6 +474,9 @@ module.exports = function migrate(file, api, options = {}) {
           })
         })
       }
+      // An exported type is one name with the value that another part exports under it, so a
+      // list that exports the type exports that value too.
+      for (const [exportedName, name] of merged) record(exportedName, names.get(name) ?? [])
     })
   }
   // The declaration of a name that the code at this path sees, walking outward by lexical

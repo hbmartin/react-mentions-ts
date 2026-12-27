@@ -155,6 +155,66 @@ describe('a caret in a value the owner made of an edit', () => {
       '- the cat...',
     ],
     [
+      'a space put after a list mark',
+      'a-item one',
+      '-item one',
+      (value: string) => value.replace(/^-(?=\S)/, '- '),
+      '- item one',
+    ],
+    [
+      'curled quotation marks',
+      'a- "hi" there',
+      '- "hi" there',
+      (value: string) => value.replaceAll(/"([^"]*)"/g, '“$1”'),
+      '- “hi” there',
+    ],
+    [
+      'a ticked box',
+      'a- [ ] task one',
+      '- [ ] task one',
+      (value: string) => value.replace('[ ]', '[x]'),
+      '- [x] task one',
+    ],
+    [
+      'a collapsed tab after a bullet',
+      'a-\tcall  Sam...',
+      '-\tcall  Sam...',
+      (value: string) => value.replaceAll(/\s+/g, ' '),
+      '- call Sam...',
+    ],
+    [
+      'an amount that gets decimals',
+      '1,25 €',
+      '5 €',
+      (value: string) => value.replace(/^(\d+) €$/, '$1,00 €'),
+      '5,00 €',
+    ],
+    [
+      'minutes that get a zero',
+      '11:5',
+      '1:5',
+      (value: string) => value.replace(/:(\d)$/, ':0$1'),
+      '1:05',
+    ],
+    [
+      'an emoji that gets its color',
+      'a❤ hi there',
+      '❤ hi there',
+      (value: string) => value.replaceAll(/❤(?!\uFE0F)/gu, '❤\uFE0F'),
+      '❤\uFE0F hi there',
+    ],
+    [
+      'digits grouped in twos and cut to ten',
+      '06 12 34 56 78 90',
+      '6 12 34 56 78 90',
+      (value: string) =>
+        value
+          .replaceAll(' ', '')
+          .slice(0, 10)
+          .replaceAll(/\d{2}(?=\d)/g, '$& '),
+      '61 23 45 67 89',
+    ],
+    [
       'digits grouped in twos',
       '06 12 34 56 78',
       '6 12 34 56 78',
@@ -169,7 +229,7 @@ describe('a caret in a value the owner made of an edit', () => {
       'the cat',
     ],
   ] as const)(
-    'stays at the start after its first character is deleted: %s',
+    'stays at the start after what came first is deleted: %s',
     async (_name, initial, left, transform, shown) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       try {
