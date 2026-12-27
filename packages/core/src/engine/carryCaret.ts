@@ -232,20 +232,47 @@ const matchesAtStart = (body: string, rest: string, openEmphasis: boolean): bool
 // starts with a digit and ends in a date or time, maybe after marks or an emoji.
 const MAX_LABEL = 24
 const MAX_MARKED_LABEL = 256
-const LABEL_MARK =
-  /(?:^(?=[^\p{L}\p{N}]*[\p{Ps}*_~`=<]).*[\p{Pe}*_~`=>]|^[^\p{L}\p{N}]*\p{Nd}.*\p{Nd}[:./-]\p{Nd}+|[:\uFF1A]| [\p{Pd}\p{Sm}\p{So}\p{EMod}\u200D]+) ?$/u
-// One word, then one such wrapped part or date: `TODO: [ABC-1](...)`, `Due 2026-12-27 … 10:00`.
-const WORD_AND_MARK =
-  /^[^\p{L}\p{N}]{0,8}[\p{L}\p{N}][^\s\p{Ps}]* ?[^\p{L}\p{N}]{0,8}(?:[\p{Ps}*_~`=<](?:(?![\p{Pe}*_~`=>] ).)*[\p{Pe}*_~`=>]|\p{Nd}.{0,32}\p{Nd}[:./-]\p{Nd}+) ?$/u
-const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
-// Whether the marks between a label and a task's text close a wrapper that the label opened.
-const closesLabel = (marks: string, before: string): boolean => {
-  for (const mark of marks) {
-    if (!before.includes(mark)) {
+const LABEL_END = /(?:[:\uFF1A]| [\p{Pd}\p{Sm}\p{So}\p{EMod}\u200D]+) ?$/u
+const WRAPPED_LABEL = /^(?=[^\p{L}\p{N}]*[\p{Ps}*_~`=<]).*[\p{Pe}*_~`=>] ?$/u
+const DATED_LABEL = /^[^\p{L}\p{N}]*\p{Nd}.*\p{Nd}[:./-]\p{Nd}+ ?$/u
+// Or it has one word before a single such part, or before a date or time up to another, a few words
+// on: `TODO: [ABC-1](...)`, `Due 2026-12-27 (Sunday) 10:00`.
+const FIRST_WORD = /^[^\p{L}\p{N}]*[\p{L}\p{N}][^\s\p{Ps}*~`=<]*[^\p{L}\p{N}\p{Ps}*_~`=<]*/u
+const MAX_DATES = 40
+const DATE = /^\p{Nd}+(?:[./-]\p{Nd}+[./-]|:)\p{Nd}{2}/u
+// Whether the mark or bracket that `part` starts with is closed at its end and not before, but for
+// the address after the text of a link.
+const isOnePart = (part: string): boolean => {
+  const mark = /^(?:([*_~=`])\1*|<)/u.exec(part)?.[0]
+  if (mark !== undefined) {
+    const close = mark === '<' ? '>' : mark
+    return part.indexOf(close, mark.length) === part.length - close.length
+  }
+  let depth = 0
+  for (let index = 0; index < part.length; index += 1) {
+    depth += Number(/\p{Ps}/u.test(part[index])) - Number(/\p{Pe}/u.test(part[index]))
+    if (depth === 0 && index < part.length - 1 && part[index + 1] !== '(') {
       return false
     }
   }
-  return true
+  return depth === 0 && /^\p{Ps}/u.test(part)
+}
+const isLongLabel = (label: string, fullLabel: string): boolean => {
+  const part = label.replace(FIRST_WORD, '').trimEnd()
+  return (
+    LABEL_END.test(label) ||
+    WRAPPED_LABEL.test(fullLabel) ||
+    DATED_LABEL.test(fullLabel) ||
+    isOnePart(part) ||
+    (part.length < MAX_DATES && DATE.test(part) && DATE.test(part.slice(part.lastIndexOf(' ') + 1)))
+  )
+}
+const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
+// Whether each run of the marks between a label and a task's text closes one that the label opened: as
+// long, not yet closed, and not inside a word (`MY_LABEL`).
+const closesLabel = (marks: string, before: string): boolean => {
+  const opened = before.replaceAll(/(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu, '')
+  return (marks.match(/(.)\1*/gu) ?? []).every((run) => opened.split(run).length % 2 === 0)
 }
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
 // part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
@@ -266,7 +293,7 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     const rest = labeled.slice(offset + label.length)
     const afterSep = labeled.slice(offset + LABEL_SEP.lastIndex)
     if (
-      (label.length > MAX_LABEL && !LABEL_MARK.test(fullLabel) && !WORD_AND_MARK.test(label)) ||
+      (label.length > MAX_LABEL && !isLongLabel(label, fullLabel)) ||
       // A colon between numbers (`15:30`, `2026-12-27T15:30`, `15:**30**`) is a time or ratio.
       (match[0].startsWith(':') && HOUR.test(label) && /^ ?\p{Nd}/u.test(afterSep))
     ) {
