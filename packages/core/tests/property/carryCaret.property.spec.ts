@@ -71,9 +71,9 @@ const fold = (value: string) => value.toLowerCase().toUpperCase()
 const lettersOf = (value: string) => fold(value).match(/[\p{L}\p{N}]/gu) ?? []
 const squash = (value: string) =>
   fold(value)
+    .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
-    .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
 const untick = (value: string) => value.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)/u, '$1[ ]')
 const openingOf = (value: string) =>
   /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(untick(squash(value)))?.[0]
@@ -504,9 +504,11 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Waiting on design review | buy milk'],
     ['- [ ] buy milk', '- [ ] 2026-12-27 (Sunday) 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review → buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review -> buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review > buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review ⏳ buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review 👍🏽 buy milk'],
+    ['- [ ] buy milk', '- [ ] Waiting on design review 🇺🇸 buy milk'],
     ['- [ ] buy milk', '- [ ] ==Waiting on design review== buy milk'],
     ['- [ ] ship it', '- [ ] <https://example.com/browse/ABC-1> ship it'],
     // The same after one word, marks or an emoji.
@@ -518,6 +520,7 @@ describe('carryCaret', () => {
     ['- [ ] ship it', '- [ ] #[ABC-1](https://example.com/browse/ABC-1) ship it'],
     ['- [ ] ship it', '- [ ] TODO: **Waiting on design review** ship it'],
     ['- [ ] ship it', '- [ ] TODO: **Waiting on (design) review** ship it'],
+    ['- [ ] ship it', '- [ ] TODO: **Fix `auth` flow** ship it'],
     ['- [ ] ship it', '- [ ] TODO: (🔥 waiting on (design) review) ship it'],
     ['- [ ] ship it', '- [ ] TODO: [ABC-1 (web)](https://example.com/wiki/A_(b)) ship it'],
     ['- [ ] ship it', '- [ ] MY_LABEL: <https://example.com/browse/ABC-1> ship it'],
@@ -543,16 +546,24 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] 📅 Due 2026-12-27 (Wednesday) 10:00 buy milk'],
     // A bold label with its space inside, and bold text with a letter right after it.
     ['- [ ] buy milk', '- [ ] **TODO: **buy milk'],
+    ['- [ ] buy milk', '- [ ] `TODO: `buy milk'],
     ['- [ ] buy milk', '- [ ] **P1** *TODO: *buy milk'],
     ['- [ ] buy milk', '- [ ] ~~**TODO:**~~buy milk'],
+    ['- [ ] 買牛奶', '- [ ] **買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: **買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] 待辦：**買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: ~~買牛奶~~吧'],
+    ['- [ ] 牛乳', '- [ ] TODO: **牛乳**を飲む'],
+    ['- [ ] 우유', '- [ ] TODO: **우유**를'],
     // A `_` that the text itself opened.
     ['- [ ] buy _milk', '- [ ] TODO: buy _milk_'],
+    ['- [ ] buy _milk', '- [ ] **TODO: **buy _milk_'],
     ['- [ ] _buy milk', '- [ ] TODO: _buy milk_ soon'],
+    ['- [ ] _TODO: a_', '- [ ] a'],
     // The lines below a cleared task are whole, however short.
     ['- [ ] buy milk\n- ', '- [ ] \n- '],
+    ['- [ ] buy milk\r- ', '- [ ] \r- '],
+    ['- [ ] buy milk\n\uFE0F - ', '- [ ] \n- '],
     ['- [x] buy milk\n- ', '- [ ] \n- '],
     ['- [ ] buy milk\n---', '- [ ] \n---'],
     ['- [ ] buy milk\r\n---\r\n', '- [ ] \n---\n'],
@@ -564,6 +575,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk and other things for the week\n- a', '- [ ] \n- a'],
     // Marks alone, as they are, that text is put after or cut from.
     ['- [ ] \n- ', '- [x] \n- buy milk'],
+    ['- [ ] * ', '- [x] * buy milk'],
     ['- [ ] # buy milk', '- [x] # '],
     ['- [ ] @', '- [x] @alice'],
     ['- [ ] !', '- [x] ! buy milk'],
@@ -643,6 +655,13 @@ describe('carryCaret', () => {
     expect(
       carryCaret(`- [ ] **${repeated}**`, place(''), `- [x] ~~x${repeated}${repeated}~~`)
     ).toBeNull()
+    expect(
+      carryCaret(
+        '- [ ] **buy milk**',
+        place(''),
+        `- [x] ~~a${'*'.repeat(180)}${' x'.repeat(35)} unrelated~~`
+      )
+    ).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
   })
 
@@ -691,6 +710,14 @@ describe('carryCaret', () => {
     ['- [ ] foo', '- [ ] TODO: foo_ = 1'],
     ['- [ ] foo', '- [ ] TODO: foo_👍'],
     ['- [ ] foo', '- [ ] MY_LABEL: foo_'],
+    ['- [ ] _buy_ foo', '- [ ] TODO: _buy_ foo_'],
+    ['- [ ] _id bar', '- [ ] TODO: _id bar___'],
+    ['- [ ] _foo', '- [ ] TODO: _foo___'],
+    ['- [ ] _foo', '- [ ] TODO: _foo‿'],
+    ['- [ ] _TODO_ a_', '- [ ] a'],
+    ['- [ ] foo', '- [ ] _TODO: _foo_'],
+    ['- [ ] `_` foo', '- [ ] TODO: `_` foo_'],
+    ['- [ ] buy _milk', '- [ ] TODO: buy _milk_bar'],
     ['- [ ] go 🇺', '- [ ] TODO: go 🇺🇸'],
     ['- [ ] go 🇺🇸🇬', '- [ ] TODO: go 🇺🇸🇬🇧'],
     ['- [ ] 30', '- [ ] 9:15:30'],
@@ -711,16 +738,66 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Completely [unrelated], note that was [updated] milk'],
     ['- [ ] milk', '- [ ] Completely (unrelated (and mismatched) at the end] milk'],
     ['- [ ] milk', '- [ ] Completely _unrelated text with some_snake milk'],
+    ['- [ ] milk', '- [ ] Completely *a** unrelated **b** milk'],
+    ['- [ ] milk', '- [ ] Completely **a*** unrelated *** milk'],
+    ['- [ ] milk', '- [ ] Completely `a`` unrelated `` milk'],
+    ['- [ ] milk', '- [ ] Completely (unrelated)(yesterday) milk'],
+    ['- [ ] milk', '- [ ] 🔥 (unrelated) completely different sentence (yesterday) milk'],
+    ['- [ ] milk', '- [ ] (Note) went to the store and bought some *very* fresh (organic) milk'],
+    ['- [ ] milk', '- [ ] ~ completely unrelated sentence that mentions (something) milk'],
+    ['- [ ] milk', '- [ ] = completely unrelated sentence about *this* milk'],
+    ['- [ ] milk', '- [ ] 5 completely unrelated notes on some version 2.0 milk'],
+    ['- [ ] milk', '- [ ] #5 completely unrelated notes on some version 2.0 milk'],
+    ['- [ ] buy milk', '- [ ] 1. Completely unrelated task mentioning version 2.0 buy milk'],
+    ['- [ ] buy milk', '- [ ] $50 completely unrelated sentence mentioning v2.0 buy milk'],
+    ['- [ ] milk', '- [ ] 2026-12-27 completely unrelated long sentence about version 2.0 milk'],
+    ['- [ ] milk', '- [ ] Check 5 notes about 10:00 milk'],
+    ['- [ ] milk', '- [ ] 1. Unrelated meeting at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Completely unrelated note about bread + milk'],
+    ['- [ ] 10', '- [ ] Completely unrelated equation where x + y = 10'],
+    ['- [ ] foo', '- [ ] Completely unrelated check where bar == foo'],
+    ['- [ ] 50', '- [ ] Completely unrelated budget estimate ~ 50 dollars'],
+    ['- [ ] foo', '- [ ] Completely unrelated comparison where bar < foo'],
+    ['- [ ] foo', '- [ ] Completely unrelated formula where 2 × foo'],
+    ['- [ ] foo', '- [ ] Completely unrelated value at 20 ° foo'],
     ['- [ ] milk', '- [ ] Supercalifragilisticexpiali xy milk'],
     ['- [ ] milk', '- [ ] Due 2026-12-27 around 10:00oops milk'],
     ['- [ ] milk', '- [ ] Check 5 notes about version 2.0 milk support'],
     ['- [ ] milk', '- [ ] Check 2026-12-27 notes about version 2.0 milk'],
     ['- [ ] milk', '- [ ] Upgrade 1.2.3 directly to 1.2.4 milk'],
     ['- [ ] buy milk', '- [ ] **TODO** **buy milk'],
+    ['- [ ] buy milk', '- [ ] **TODO: ** **buy milk'],
+    ['- [ ] buy milk', '- [ ] *TODO* **buy milk'],
     ['- [ ] buy milk', '- [ ] *TODO: **buy milk'],
+    ['- [ ] buy milk', '- [ ] P_1: _buy milk'],
+    ['- [ ] buy milk', '- [ ] \\*TODO: *buy milk'],
+    ['- [ ] buy milk', '- [ ] 2*3: *buy milk'],
+    ['- [ ] buy milk', '- [ ] 2**3: **buy milk'],
+    ['- [ ] buy milk', '- [ ] TODO**: **buy milk'],
+    ['- [ ] buy milk', '- [ ] ***TODO: **buy milk'],
+    ['- [ ] buy milk', '- [ ] ***TODO: *buy milk'],
+    ['- [ ] buy milk', '- [ ] `TODO` `buy milk'],
+    ['- [ ] buy milk', '- [ ] `P1` ```buy milk'],
+    ['- [ ] buy milk', '- [ ] `*TODO*` `**buy milk**`'],
+    ['- [ ] buy milk', '- [ ] `a*`:`**buy milk**`'],
+    ['- [ ] buy milk', '- [ ] `**` **buy milk'],
+    ['- [ ] buy milk', '- [ ] `_` _buy milk'],
+    ['- [ ] buy milk', '- [ ] ````TODO`` ```buy milk'],
+    ['- [ ] buy milk', '- [ ] **a** ~b~ ~*buy milk'],
+    ['- [ ] **TODO** **a', '- [ ] a'],
+    ['- [ ] `x*`:`**a**`', '- [ ] a'],
     ['- [ ] foo bar', '- [ ] MY_LABEL:_foo bar'],
     ['- [ ] milk', '- [ ] Buy 5 completely unrelated notes on some version 2.0 milk'],
     ['- [ ] buy milk', '- [ ] TODO: **buy milk'],
+    ['- [ ] buy milk', '- [ ] TODO: ~buy milk~'],
+    ['- [ ] buy milk', '- [ ] TODO: ~buy milk~foo'],
+    ['- [ ] buy milk', '- [ ] TODO: *~buy milk*~'],
+    ['- [ ] buy milk', '- [ ] TODO: *buy milk**foo'],
+    ['- [ ] buy milk', '- [ ] TODO: **buy milk***'],
+    ['- [ ] buy milk', '- [ ] TODO: ****buy milk****x'],
+    ['- [ ] approve', '- [ ] TODO: **approve**d'],
+    ['- [ ] to', '- [ ] P1: **to**day'],
+    ['- [ ] 買牛奶', '- [ ] __買牛奶__吧'],
     ['- [ ] foo', '- [ ] TODO: _foo_bar'],
     ['- [ ] buy milk', '- [ ] TODO: `**buy milk**`'],
     ['- [ ] buy milk', '- [ ] TODO: ```**buy milk**```'],
@@ -736,6 +813,19 @@ describe('carryCaret', () => {
     ['- [ ] __]__ completely unrelated', '- [x] ]'],
     ['- [ ] *', '- [x] *** completely unrelated'],
     ['- [ ] *** foo', '- [x] *'],
+    ['- [ ] *', '- [x] *completely unrelated*'],
+    ['- [ ] **', '- [x] **completely unrelated**'],
+    ['- [ ] _', '- [x] _completely_different'],
+    ['- [ ] ~~', '- [x] ~~completely unrelated~~'],
+    ['- [ ] `', '- [x] `completely unrelated`'],
+    ['- [ ] ***', '- [x] ***completely unrelated'],
+    ['- [ ] **buy milk**', '- [x] **'],
+    ['- [ ] *buy milk*', '- [x] *'],
+    ['- [ ] _buy milk_', '- [x] _'],
+    ['- [ ] ```buy milk```', '- [x] ```'],
+    ['- [ ] ** foo', '- [x] **'],
+    ['- [ ] (', '- [x] (completely unrelated)'],
+    ['- [ ] !', '- [x] !completely unrelated'],
     ['- [ ] a ba', '- [ ] b'],
     ['- [ ] TODO: ba', '- [ ] b'],
     ['- [ ] TODO: 👍🏽', '- [ ] 👍'],
@@ -1108,8 +1198,16 @@ describe('carryCaret', () => {
     const unwrapBody = (body: string) => {
       let current = body
       for (let i = 0; i < 4; i += 1) {
-        const match = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}])/u.exec(current)
-        if (!match || match[2].replaceAll(match[1][0], '') === '') {
+        const match =
+          /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}\p{sc=Hani}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}])/u.exec(
+            current
+          )
+        if (
+          !match ||
+          match[2].replaceAll(match[1][0], '') === '' ||
+          (current[match[0].length] === match[1][0] && !match[2].startsWith(match[1][0])) ||
+          (match[1].startsWith('_') && /[\p{L}\p{N}]/u.test(current[match[0].length] ?? ''))
+        ) {
           break
         }
         const nextBody = match[2] + current.slice(match[0].length)
@@ -1125,18 +1223,21 @@ describe('carryCaret', () => {
       const nextBody = code[2] + current.slice(code[0].length)
       return withoutLead(nextBody) === '' ? current : nextBody
     }
-    // What follows each pair of checkboxes that both texts start with.
+    // What follows each pair of non-empty checkboxes that both texts start with, plus any final
+    // unticked boundary where a box is empty or has an incompatible prefix.
     const bodies: [string, string][] = []
+    let untickedBoxCut = false
     for (let [was, now] = [normAfter, normNext]; ; [was, now] = bodies[bodies.length - 1]) {
       const [wasBox, nowBox] = [TASK_RE.exec(was), TASK_RE.exec(now)]
-      if (
-        !wasBox ||
-        !nowBox ||
-        !(
-          wasBox[1].includes(nowBox[1]) ||
-          (wasBox[1] !== '' && wasBox[1].codePointAt(0) === nowBox[1].codePointAt(0))
-        )
-      ) {
+      if (!wasBox || !nowBox) {
+        break
+      }
+      const compatible =
+        wasBox[1].includes(nowBox[1]) ||
+        (wasBox[1] !== '' && wasBox[1].codePointAt(0) === nowBox[1].codePointAt(0))
+      if (!compatible || !wasBox[2] || !nowBox[2]) {
+        const [uWas, uNow] = [untick(was), untick(now)]
+        untickedBoxCut = uNow.startsWith(uWas) || uWas.includes(uNow)
         break
       }
       bodies.push([wasBox[2], nowBox[2]])
@@ -1148,12 +1249,18 @@ describe('carryCaret', () => {
       const [short, long] = left.length <= right.length ? [left, right] : [right, left]
       return withoutLead(short) !== '' || withoutLead(long) === '' || TASK_PREFIX.test(short)
     }
-    // One text as it is goes on where the other ends, not with more of the mark it ends in.
+    // One text as it is goes on where the other ends, without bare wrapper marks matching content.
     const goesOn = (short: string, long: string) =>
-      long.startsWith(short) && long[short.length] !== short.at(-1)
+      short.trim() !== '' &&
+      long.startsWith(short) &&
+      long[short.length] !== short.at(-1) &&
+      (withoutLead(short) !== '' ||
+        withoutLead(long) === '' ||
+        short.endsWith(' ') ||
+        (!/^[~*_`\p{Ps}]+$/u.test(short) && (long[short.length] === ' ' || /^[@#]$/u.test(short))))
     // What follows the checkbox is some of the last lines of the text before.
     const wholeLines = (was: string, now: string) =>
-      [...was.matchAll(/\n/gu)].some(
+      [...was.matchAll(/[\n\r]/gu)].some(
         ({ index }) => squash(was.slice(index + 1)).trim() === now.trim()
       )
     // Either a trailing task checkbox after a space, or non-empty text that is all but marks of what
@@ -1172,10 +1279,13 @@ describe('carryCaret', () => {
         while (index !== -1) {
           const tail = trimmedWas.slice(index + 1)
           if (
-            [tail, unwrapBody(tail), tail.replace(/^[~*_`]+/, '')].some(
-              (rest) =>
-                rest.startsWith(trimmedNow) && withoutLead(rest.slice(trimmedNow.length)) === ''
-            )
+            [tail, unwrapBody(tail), tail.replace(/^[~*_`]+/, '')].some((rest) => {
+              if (!rest.startsWith(trimmedNow)) {
+                return false
+              }
+              const suffix = rest.slice(trimmedNow.length)
+              return !/^\p{M}/u.test(suffix) && withoutLead(suffix) === ''
+            })
           ) {
             return true
           }
@@ -1210,6 +1320,7 @@ describe('carryCaret', () => {
         untickedAfter !== '' &&
         untickedNext !== '' &&
         untickedAfter.includes(untickedNext),
+      at === 0 && untickedBoxCut,
       at === 0 &&
         bodies.some(
           ([was, now]) =>
@@ -1247,30 +1358,48 @@ describe('carryCaret', () => {
           'a',
           'b',
           'ab',
+          '買',
+          '吧',
           '1',
           '2',
+          '2026-12-27',
+          '10:00',
+          '2.0',
           ' ',
           '*',
           '**',
           '_',
           '__',
           '~~',
+          '==',
           '`',
           '``',
           '```',
           ':',
           '!',
+          '@',
+          '#',
+          '+',
+          '=',
+          '<',
+          '>',
+          '(',
           ')',
+          '[',
+          ']',
           '—',
+          '→',
+          '⏳',
           '🇺',
           '🇸',
           '\n',
+          '\r',
           '\n- ',
           '\n- [ ] '
         ),
         {
           minLength: 1,
-          maxLength: 6,
+          maxLength: 8,
         }
       )
     )
@@ -1282,6 +1411,10 @@ describe('carryCaret', () => {
       assertSoundCarry('', after, next)
     }
   )
+
+  it('holds the soundness invariant on CR-delimited cleared tasks', () => {
+    assertSoundCarry('', '- [ ] buy milk\r- ', '- [ ] \r- ')
+  })
 
   test.prop([text, text, text, text])(
     'keeps any non-empty selection in place when the owner keeps the text and appends more',
