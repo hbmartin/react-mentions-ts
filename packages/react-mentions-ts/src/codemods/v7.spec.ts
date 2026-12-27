@@ -1265,49 +1265,82 @@ describe('names of a block', () => {
       expect(output).toContain('createMarkupSerializer("#__id__")')
     })
 
-    it('reads past a type in an enclosing ambient namespace shadowing an outer value', () => {
-      const { output } = lines(
-        "const T = '@__id__'",
+    const enclosing = (...declarations: string[]) =>
+      lines(
         "const FORMAT = '#__id__'",
-        'declare namespace App { type T = string; namespace Editor { export { T as "FORMAT" } } }',
+        ...declarations,
         'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
       )
-      expect(output).toContain('createMarkupSerializer("#__id__")')
+
+    it.each([
+      [
+        'a type in an enclosing ambient namespace shadowing an outer value',
+        "const T = '@__id__'",
+        'declare namespace App { type T = string; namespace Editor { export { T as "FORMAT" } } }',
+      ],
+      [
+        'an exported type in another part of an enclosing namespace',
+        "const T = '@__id__'",
+        'namespace App { export type T = string }\ndeclare namespace App { export namespace Editor { export { T as FORMAT } } }',
+      ],
+    ])('reads past %s', (_name, outer, part) => {
+      expect(enclosing(outer, part).output).toContain('createMarkupSerializer("#__id__")')
     })
 
-    it('resolves same-namespace and enclosing-namespace exports past cross-part types', () => {
-      const sameNamespacePastEnclosingType = lines(
-        "const FORMAT = '#__id__'",
+    it.each([
+      [
+        'a nested namespace value past an enclosing type',
         'declare namespace App { type T = number; export namespace Editor { export { T as FORMAT } } }',
         'namespace App.Editor { export const T = "@__id__" }',
-        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
-      )
-      expect(sameNamespacePastEnclosingType.output).toBeUndefined()
-      expect(sameNamespacePastEnclosingType.report).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining('Review dynamic')
+      ],
+      [
+        'an enclosing namespace value past its exported type',
+        "const T = 'outer'\nnamespace App { export type T = string }\nnamespace App { export const T = '@__id__' }",
+        'declare namespace App { export namespace Editor { export { T as FORMAT } } }',
+      ],
+    ])('leaves %s for review', (_name, first, second) => {
+      const { output, report } = enclosing(first, second)
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
+
+    const aliasedTeam = (...extraParts: string[]) =>
+      lines(
+        'const team = { kind: "team", serializer: { id: "team", insert: () => "", parse: () => [] } }',
+        'type A = number',
+        'interface B {}',
+        'namespace N { export const A = "@__id__" }',
+        'declare namespace N { export { A as B } }',
+        ...extraParts,
+        'namespace N { team.kind = "#" }',
+        'const ui = <Box><Mention definition={team} trigger="@" /><Mention trigger="#" markup="#__id__" /></Box>'
       )
 
-      const enclosingExportedTypeOnly = lines(
-        "const T = '@__id__'",
-        "const FORMAT = '#__id__'",
-        'namespace App { export type T = string }',
-        'declare namespace App { export namespace Editor { export { T as FORMAT } } }',
-        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
-      )
-      expect(enclosingExportedTypeOnly.output).toContain('createMarkupSerializer("#__id__")')
+    it.each([
+      [
+        'an outer type matching another part alias',
+        ['declare namespace N { export { B as team } }'],
+      ],
+      [
+        'a local unexported type even when another part exports the type',
+        [
+          'declare namespace N { export type B = number }',
+          'declare namespace N { interface B {} export { B as team } }',
+        ],
+      ],
+    ])('does not let %s hide a write to an outer definition', (_name, extraParts) => {
+      const { output, report } = aliasedTeam(...extraParts)
+      expect(output).toBeUndefined()
+      expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Review dynamic'))
+    })
 
-      const enclosingMergedTypeAndValue = lines(
-        "const T = 'outer'",
-        "const FORMAT = '#__id__'",
-        'namespace App { export type T = string }',
-        'namespace App { export const T = "@__id__" }',
-        'declare namespace App { export namespace Editor { export { T as FORMAT } } }',
-        'namespace App.Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+    it('merges a namespace exported type with another part alias when re-exported', () => {
+      const { output, report } = aliasedTeam(
+        'declare namespace N { export type B = number }',
+        'declare namespace N { export { B as team } }'
       )
-      expect(enclosingMergedTypeAndValue.output).toBeUndefined()
-      expect(enclosingMergedTypeAndValue.report).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining('Review dynamic')
-      )
+      expect(report).not.toHaveBeenCalled()
+      expect(output).toContain('createMarkupSerializer("#__id__")')
     })
 
     it.each([
