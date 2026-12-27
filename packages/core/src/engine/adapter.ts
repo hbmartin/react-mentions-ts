@@ -148,11 +148,12 @@ const HEADING_OR_QUOTE = /^( ?)(?:(#)#*|(>)[> ]*) /u
 const bareMarks = (lead: string): string =>
   bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
 const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
-// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**`, `_` or `` ` ``.
-const WRAPPER = /^(~~|\*\*|__|[*_`])(\S|\S.*?\S)\1(?=$|[\s\p{P}])/u
+// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**` or `_`, or a code
+// span, which may have a space at either end that isn't shown.
+const WRAPPER = /^(?:(~~|\*\*|__|[*_])(\S|\S.*?\S)\1|` ?(\S|\S.*?\S) ?`)(?=$|[\s\p{P}])/u
 // Task text without the wrappers it starts with. They nest a few deep, as in `~~***text***~~`.
 const unwrapTask = (text: string, depth = 4): string =>
-  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2'), depth - 1)
+  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2$3'), depth - 1)
 // Leading decimal-digit visual units (counts visual units, avoiding UTF-16 length skew on astral digits).
 const leadingDigits = (bare: string[]): string[] => {
   const end = bare.findIndex((unit) => !DIGIT.test(unit))
@@ -174,7 +175,7 @@ const pastBoxes = (before: string, after: string): [string, string, boolean] => 
   let [was, now] = [before, after]
   for (;;) {
     const nowBox = TASK_BOX.exec(now)
-    const wasBox = nowBox?.[2] === ' ' && TASK_BOX.exec(was)
+    const wasBox = nowBox?.[2] === ' ' ? TASK_BOX.exec(was) : null
     if (!nowBox || !wasBox) {
       return [was, now, true]
     }
@@ -186,6 +187,24 @@ const pastBoxes = (before: string, after: string): [string, string, boolean] => 
     was = wasTask
     now = nowTask
   }
+}
+// What a label ends in, and the wrappers that may come between it and the text of its task.
+const LABEL_END = /[ :\uFF1A\p{Pe}](?:~~|\*\*|__|[*_`])*$/u
+// Whether a label was put in between a checkbox and the whole of its text: `- [ ] Urgent: buy milk`.
+// Text that is now part of a word, or that has only marks before it, as from a mask, has no label.
+const hasLabel = (was: string, now: string): boolean => {
+  let at = now.indexOf(was, leadOf(now).length + 1)
+  while (at !== -1) {
+    const end = at + was.length
+    if (
+      LABEL_END.test(now.slice(Math.max(0, at - 9), at)) &&
+      !/^[\p{L}\p{M}\p{N}]/u.test(now.slice(end, end + 2))
+    ) {
+      return contentOf(unitsOf(was)).length > 1
+    }
+    at = now.indexOf(was, at + 1)
+  }
+  return false
 }
 const isCompatibleLead = (wasLead: string, nowLead: string, sameFirst: boolean): boolean =>
   wasLead.includes(nowLead) ||
@@ -235,30 +254,35 @@ const isGroupedMatch = (
   )
 }
 
+// Whether one text is the other with more put after it, or cut at either end.
+const isCut = (was: string, now: string): boolean => now.startsWith(was) || was.includes(now)
+// Whether a start caret is kept where both texts are tasks, by what follows their checkboxes, or
+// undefined where they are not.
+const keepTask = (before: string, after: string): boolean | undefined => {
+  const [was, now, fits] = pastBoxes(before, after)
+  if (!fits) {
+    return isCut(was, now)
+  }
+  return was === before
+    ? undefined
+    : keepStart(was, now, true) || keepStart(unwrapTask(was), unwrapTask(now), true)
+}
+
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
 // again, or text that has one letter in common by chance, is none of these. For the texts of two
 // tasks, `inTask`, the checkbox before them is what the caret stays at, so the owner may also have
-// put a label in between: `- [ ] TODO: buy milk`.
+// put a label in between.
 function keepStart(before: string, after: string, inTask = false): boolean {
   if (before === '' || after === '') {
     return false
   }
-  if (
-    after.startsWith(before) ||
-    before.includes(after) ||
-    (inTask && after.includes(before) && contentOf(unitsOf(before)).length > 1)
-  ) {
+  if (isCut(before, after) || (inTask && hasLabel(before, after))) {
     return true
   }
-  if (!inTask) {
-    const [was, now, fits] = pastBoxes(before, after)
-    if (!fits) {
-      return now.startsWith(was) || was.includes(now)
-    }
-    if (was !== before) {
-      return keepStart(was, now, true) || keepStart(unwrapTask(was), unwrapTask(now), true)
-    }
+  const kept = inTask ? undefined : keepTask(before, after)
+  if (kept !== undefined) {
+    return kept
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
   const [left, right] = [
@@ -288,7 +312,7 @@ function keepStart(before: string, after: string, inTask = false): boolean {
     return false
   }
   const start = shared(left, right)
-  const kept = shared(wasBare, nowBare)
+  const same = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
   return (
     holdsWord(left.slice(0, start)) ||
@@ -297,7 +321,7 @@ function keepStart(before: string, after: string, inTask = false): boolean {
     // backslash escapes were put in or taken out: `5 €` as `5,00 €`, `A-1` as `A-01`, `x*` as `x\*`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
       (isWithin(leftTight, rightTight) || isWithin(rightTight, leftTight))) ||
-    isGroupedMatch(left, right, wasBare, nowBare, leftTight, rightTight, kept)
+    isGroupedMatch(left, right, wasBare, nowBare, leftTight, rightTight, same)
   )
 }
 

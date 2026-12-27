@@ -466,6 +466,11 @@ describe('carryCaret', () => {
     ['- [ ] **buy milk**', '- [x] ~~**buy milk**~~'],
     ['- [ ] **buy milk**', '- [ ] TODO: **buy milk**'],
     ['- [ ] buy milk', '- [x] ~~TODO: buy milk~~'],
+    ['- [ ] buy milk', '- [ ] TODO: ~~buy milk~~, soon'],
+    ['- [ ] approve', '- [ ] Disapprove or approve'],
+    ['- [ ] 買牛奶', '- [ ] 待辦：買牛奶'],
+    ['- [ ] ` C++ `!', '- [x] C++!'],
+    ['- [ ] C++!', '- [x] ` C++ `!'],
     ['- [ ] - [ ] - [ ] **buy milk**, now', '- [ ] - [ ] **buy milk**, now'],
   ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
@@ -526,6 +531,10 @@ describe('carryCaret', () => {
     ['[.] [ ] foo', '[!] bar'],
     ['- [ ] a', '- [ ] b'],
     ['- [ ] a', '- [ ] TODO: a'],
+    ['- [ ] Approve', '- [ ] Disapprove'],
+    ['- [ ] approve', '- [ ] Not approved'],
+    ['- [ ] (buy milk)', '- [ ] ((buy milk))'],
+    ['- [ ] (buy milk)', '- [ ] ( (buy milk) )'],
     ['- [ ] **a**', '- [ ] __b__'],
     ['- [ ] - [ ] buy milk', '- [ ] - [ ] completely unrelated'],
     ['- [x] a', '- [x] b'],
