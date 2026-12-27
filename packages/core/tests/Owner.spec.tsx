@@ -197,6 +197,13 @@ describe('a caret in a value the owner made of an edit', () => {
       '- [ ] TODO: buy milk',
     ],
     [
+      'a task that gets a label and italic formatting',
+      'a- [ ] buy milk',
+      '- [ ] buy milk',
+      (value: string) => value.replace(/(?<=\] )(.+)/, 'TODO: _$1_'),
+      '- [ ] TODO: _buy milk_',
+    ],
+    [
       'a long checklist whose last task changes its end',
       `a${'- [ ]\n'.repeat(5000)}buy milk?`,
       `${'- [ ]\n'.repeat(5000)}buy milk?`,

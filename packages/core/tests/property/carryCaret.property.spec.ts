@@ -1,6 +1,7 @@
 import { fc, test } from '@fast-check/vitest'
 import { describe, expect, it } from 'vitest'
-import { carryCaret, reconcile } from '../../src/engine/adapter'
+import { reconcile } from '../../src/engine/adapter'
+import { carryCaret } from '../../src/engine/carryCaret'
 import { parse, project, type Control } from '../../src/engine/document'
 import { selection } from '../../src/engine/edits'
 import { TRICKY_FRAGMENTS } from './arbitraries/text'
@@ -73,7 +74,9 @@ const squash = (value: string) =>
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
-const openingOf = (value: string) => /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(squash(value))?.[0]
+const untick = (value: string) => value.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)/u, '$1[ ]')
+const openingOf = (value: string) =>
+  /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(untick(squash(value)))?.[0]
 const leadText = (value: string) =>
   /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u.exec(value)?.[0] ?? ''
 const withoutLead = (value: string) => value.slice(leadText(value).length)
@@ -471,6 +474,15 @@ describe('carryCaret', () => {
     ['- [ ] 買牛奶', '- [ ] 待辦：買牛奶'],
     ['- [ ] ` C++ `!', '- [x] C++!'],
     ['- [ ] C++!', '- [x] ` C++ `!'],
+    ['- [ ] buy milk', '- [ ] TODO: _buy milk_'],
+    ['- [ ] buy milk', '- [ ] **TODO:**buy milk'],
+    ['- [ ] JS++!', '- [ ] TODO: ` JS++ `!'],
+    ['- [ ] **buy** milk', '- [ ] TODO: ~~**buy**~~ milk'],
+    ['- [ ] ` C `+', '- [x] C+'],
+    ['- [ ] **x**=', '- [x] x='],
+    ['- [ ] `` C++ ``!', '- [x] C++!'],
+    ['- [ ] **`buy milk`**', '- [x] buy milk'],
+    ['- [ ]\n- [ ] ', '- [ ]\n- [x] '],
     ['- [ ] - [ ] - [ ] **buy milk**, now', '- [ ] - [ ] **buy milk**, now'],
   ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
@@ -506,6 +518,13 @@ describe('carryCaret', () => {
     expect(carryCaret(`${boxes}buy milk`, place(''), `${boxes}completely unrelated`)).toBeNull()
   })
 
+  it('compares long repetitive task bodies without quadratic blowup', () => {
+    const repeated = 'ab'.repeat(16_000)
+    const startedAt = performance.now()
+    expect(carryCaret(`- [ ] ${repeated}`, place(''), `- [x] x${repeated}${repeated}`)).toBeNull()
+    expect(performance.now() - startedAt).toBeLessThan(500)
+  })
+
   // Marks of a mask, another list mark, replaced task text, non-unit tails, and mutated digits.
   it.each([
     ['#12', '##12#'],
@@ -533,9 +552,27 @@ describe('carryCaret', () => {
     ['- [ ] a', '- [ ] TODO: a'],
     ['- [ ] Approve', '- [ ] Disapprove'],
     ['- [ ] approve', '- [ ] Not approved'],
+    ['- [ ] to', '- [ ] completely unrelated thing to do'],
+    ['- [ ] milk', '- [ ] completely unrelated task about milk'],
+    ['- [ ] 30', '- [ ] 15:30'],
+    ['- [ ] 00', '- [ ] 12:00'],
+    ['- [ ] hi 👨', '- [ ] TODO: hi 👨‍🍳'],
+    ['- [ ] hi 👍', '- [ ] TODO: hi 👍🏽'],
+    ['- [ ] foo', '- [ ] TODO: foo_bar'],
     ['- [ ] (buy milk)', '- [ ] ((buy milk))'],
     ['- [ ] (buy milk)', '- [ ] ( (buy milk) )'],
     ['- [ ] **a**', '- [ ] __b__'],
+    ['- [ ] ***', '- [x] *completely unrelated'],
+    ['- [ ] ___', '- [x] _completely_different'],
+    ['- [ ] ```', '- [x] `completely unrelated'],
+    ['- [ ] ~~~~~', '- [x] ~completely unrelated'],
+    ['- [ ] - [ ] buy milk', '- [x] __]__'],
+    ['- [ ] buy milk!', '- [x] *!*'],
+    ['- [ ] buy milk!', '- [ ] !'],
+    ['- [ ] a**', '- [ ] **'],
+    ['- [ ] buy milk', '- [x] *y*'],
+    ['- [ ] buy milk', '- [x] `**buy milk**`'],
+    ['- [ ] buy milk!', '- [x] `**buy milk**`!'],
     ['- [ ] - [ ] buy milk', '- [ ] - [ ] completely unrelated'],
     ['- [x] a', '- [x] b'],
     ['- [ ] buy milk', '- [ ] completely unrelated'],
@@ -837,60 +874,114 @@ describe('carryCaret', () => {
   const ONE_CHAR_START =
     /^[\p{L}\p{N}\p{So}][\p{M}\u{1F3FB}-\u{1F3FF}]*(?:$|[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\s])/u
 
+  const assertSoundCarry = (before: string, after: string, next: string) => {
+    const at = carryCaret(before + after, place(before), next)
+    const normAfter = squash(after)
+    const normNext = squash(next)
+    if (at === null) {
+      expect(after.length).toBeGreaterThan(0)
+      // A letter whose cases differ in length, as İ and i̇ do, can't be placed by its length.
+      const end = next.slice(Math.max(0, next.length - after.length))
+      expect(end.length === after.length && fold(end) === fold(after)).toBe(false)
+      if (before.length > 0) {
+        expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
+      } else {
+        expect(fold(next).startsWith(fold(after))).toBe(false)
+        expect(fold(after).includes(fold(next))).toBe(false)
+        if (normAfter !== '' && normNext !== '') {
+          expect(normNext.startsWith(normAfter)).toBe(false)
+          expect(normAfter.includes(normNext)).toBe(false)
+          // The text up to its second word is never lost at the start.
+          const opening = openingOf(after)
+          expect(opening !== undefined && opening === openingOf(next)).toBe(false)
+        }
+      }
+      return
+    }
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(at).toBeLessThanOrEqual(next.length)
+    const [untickedAfter, untickedNext] = [untick(normAfter), untick(normNext)]
+    const TASK_RE = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\] (.*)$/u
+    const unwrapBody = (body: string) => {
+      let current = body
+      for (let i = 0; i < 4; i += 1) {
+        const nextBody = current.replace(
+          /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}])/u,
+          '$2'
+        )
+        if (nextBody === current) {
+          break
+        }
+        current = nextBody
+      }
+      return current.replace(/^(``|`) ?(\S|\S.*?\S) ?\1(?=$|[\s\p{P}\p{S}])/u, '$2')
+    }
+    const [afterBox, nextBox] = [TASK_RE.exec(normAfter), TASK_RE.exec(normNext)]
+    const sameTaskPrefix =
+      afterBox !== null &&
+      nextBox !== null &&
+      (afterBox[1].includes(nextBox[1]) ||
+        (afterBox[1] !== '' && afterBox[1].codePointAt(0) === nextBox[1].codePointAt(0)))
+    const [taskWas, taskNow] = sameTaskPrefix
+      ? [unwrapBody(afterBox[2]), unwrapBody(nextBox[2])]
+      : ['', '']
+    const bodyAfter = withoutLead(untickedAfter)
+    const bodyNext = withoutLead(untickedNext)
+    const sameLeadStart =
+      sameTaskPrefix ||
+      leadText(untickedAfter).includes(leadText(untickedNext)) ||
+      (firstCode(untickedAfter) !== undefined &&
+        firstCode(untickedAfter) === firstCode(untickedNext))
+    const oneCharWordStart =
+      firstCode(bodyAfter) !== undefined &&
+      firstCode(bodyAfter) === firstCode(bodyNext) &&
+      ONE_CHAR_START.test(bodyAfter) &&
+      ONE_CHAR_START.test(bodyNext)
+    expect([
+      after.length > 0 && fold(next.slice(at)) === fold(after),
+      before.length > 0 && fold(next.slice(0, at)) === fold(before),
+      after.length === 0 && at === next.length,
+      at === 0 && fold(next).startsWith(fold(after)),
+      at === 0 && fold(after).includes(fold(next)),
+      at === 0 && normAfter !== '' && normNext !== '' && normNext.startsWith(normAfter),
+      at === 0 && normAfter !== '' && normNext !== '' && normAfter.includes(normNext),
+      at === 0 &&
+        sameTaskPrefix &&
+        (nextBox[2].startsWith(afterBox[2]) ||
+          afterBox[2].startsWith(nextBox[2]) ||
+          taskNow.startsWith(taskWas) ||
+          taskWas.startsWith(taskNow)),
+      // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
+      // chars or a whole 1-character word/digit at the start.
+      at === 0 &&
+        bodyAfter !== '' &&
+        bodyNext !== '' &&
+        sameLeadStart &&
+        (sharedContentCount(untickedAfter, untickedNext) >= 2 || oneCharWordStart),
+    ]).toContain(true)
+  }
+
   test.prop([text, text, text])(
     'is in the new text beside what it was beside, or nowhere',
     (before, after, next) => {
-      const at = carryCaret(before + after, place(before), next)
-      const normAfter = squash(after)
-      const normNext = squash(next)
-      if (at === null) {
-        expect(after.length).toBeGreaterThan(0)
-        // A letter whose cases differ in length, as İ and i̇ do, can't be placed by its length.
-        const end = next.slice(Math.max(0, next.length - after.length))
-        expect(end.length === after.length && fold(end) === fold(after)).toBe(false)
-        if (before.length > 0) {
-          expect(fold(next.slice(0, before.length))).not.toBe(fold(before))
-        } else {
-          expect(fold(next).startsWith(fold(after))).toBe(false)
-          expect(fold(after).includes(fold(next))).toBe(false)
-          if (normAfter !== '' && normNext !== '') {
-            expect(normNext.startsWith(normAfter)).toBe(false)
-            expect(normAfter.includes(normNext)).toBe(false)
-            // The text up to its second word is never lost at the start.
-            const opening = openingOf(after)
-            expect(opening !== undefined && opening === openingOf(next)).toBe(false)
-          }
-        }
-        return
-      }
-      expect(at).toBeGreaterThanOrEqual(0)
-      expect(at).toBeLessThanOrEqual(next.length)
-      const bodyAfter = withoutLead(normAfter)
-      const bodyNext = withoutLead(normNext)
-      const sameLeadStart =
-        leadText(normAfter).includes(leadText(normNext)) ||
-        (firstCode(normAfter) !== undefined && firstCode(normAfter) === firstCode(normNext))
-      const oneCharWordStart =
-        firstCode(bodyAfter) !== undefined &&
-        firstCode(bodyAfter) === firstCode(bodyNext) &&
-        ONE_CHAR_START.test(bodyAfter) &&
-        ONE_CHAR_START.test(bodyNext)
-      expect([
-        after.length > 0 && fold(next.slice(at)) === fold(after),
-        before.length > 0 && fold(next.slice(0, at)) === fold(before),
-        after.length === 0 && at === next.length,
-        at === 0 && fold(next).startsWith(fold(after)),
-        at === 0 && fold(after).includes(fold(next)),
-        at === 0 && normAfter !== '' && normNext !== '' && normNext.startsWith(normAfter),
-        at === 0 && normAfter !== '' && normNext !== '' && normAfter.includes(normNext),
-        // Changed further on: non-empty content, compatible lead, and either >= 2 shared content
-        // chars or a whole 1-character word/digit at the start.
-        at === 0 &&
-          bodyAfter !== '' &&
-          bodyNext !== '' &&
-          sameLeadStart &&
-          (sharedContentCount(normAfter, normNext) >= 2 || oneCharWordStart),
-      ]).toContain(true)
+      assertSoundCarry(before, after, next)
+    }
+  )
+
+  const taskLine = fc
+    .tuple(
+      fc.constantFrom('- [ ] ', '- [x] ', '- [-] ', '[ ] ', '[x] ', ''),
+      fc.array(fc.constantFrom('a', 'b', 'ab', ' ', '*', '**', '_', '__', '~~', '`', ':', '!'), {
+        minLength: 1,
+        maxLength: 6,
+      })
+    )
+    .map(([box, parts]) => box + parts.join(''))
+
+  test.prop([taskLine, taskLine])(
+    'holds the soundness invariant across random checklist edits',
+    (after, next) => {
+      assertSoundCarry('', after, next)
     }
   )
 
