@@ -457,27 +457,28 @@ module.exports = function migrate(file, api, options = {}) {
         }
         return added
       }
-      const namespaceTypes = sharedTypes(declaration)
+      // The names a part exports with a declaration. An export list sees these before those of
+      // outer scopes, but passes over a name that is itself only listed, `export { x as name }`.
+      const declaredNames = new Set(sharedTypes(declaration))
       // Export-list specifiers not satisfied by a local value binding or shadowed by a private
-      // local type. Same-namespace values win over outer scopes and propagate to a fixed point.
+      // local type. Values under declared names propagate to a fixed point.
       const deferred = []
       for (const part of allModuleBlocks()) {
         if (namespaceOf(part) !== namespace) continue
         const bindings = regionBindings(part)
         const implicit = ambient(part) && !hasExportList(part.node)
         for (const [name, ids] of bindings) {
-          record(
-            name,
-            ids.filter((id) => {
-              let statement = id
-              while (statement.parent.node !== part.node) statement = statement.parent
-              const { type, isExport } = statement.node
-              return (
-                type === 'ExportNamedDeclaration' ||
-                (type === 'TSImportEqualsDeclaration' ? isExport : implicit)
-              )
-            })
-          )
+          const exportedIds = ids.filter((id) => {
+            let statement = id
+            while (statement.parent.node !== part.node) statement = statement.parent
+            const { type, isExport } = statement.node
+            return (
+              type === 'ExportNamedDeclaration' ||
+              (type === 'TSImportEqualsDeclaration' ? isExport : implicit)
+            )
+          })
+          record(name, exportedIds)
+          if (exportedIds.length > 0) declaredNames.add(name)
         }
         const localTypes = regionTypes(part)
         const localExportedTypes = exportedTypes(part)
@@ -502,11 +503,10 @@ module.exports = function migrate(file, api, options = {}) {
               record(exportedName, localIds)
               return
             }
-            const localExportedType = localExportedTypes.has(localName)
-            if (!localExportedType && localTypes?.has(localName)) {
+            if (!localExportedTypes.has(localName) && localTypes?.has(localName)) {
               return
             }
-            deferred.push({ part, specPath, localName, exportedName, localExportedType })
+            deferred.push({ part, specPath, localName, exportedName })
           })
         })
       }
@@ -515,18 +515,15 @@ module.exports = function migrate(file, api, options = {}) {
         while (changed) {
           changed = false
           for (const { localName, exportedName } of deferred) {
-            const found = names.get(localName)
+            const found = declaredNames.has(localName) && names.get(localName)
             if (found && record(exportedName, found)) changed = true
           }
         }
       }
       propagate()
       let resolvedOuter = false
-      for (const { part, specPath, localName, exportedName, localExportedType } of deferred) {
-        if (localExportedType || names.has(localName) || namespaceTypes?.has(localName)) {
-          continue
-        }
-        if (isTypeShadowed(part, localName)) {
+      for (const { part, specPath, localName, exportedName } of deferred) {
+        if (declaredNames.has(localName) || isTypeShadowed(part, localName)) {
           continue
         }
         const outer = lookup(part.parent.parentPath, localName)

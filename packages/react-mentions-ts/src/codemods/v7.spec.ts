@@ -1155,6 +1155,10 @@ describe('names of a block', () => {
         'type A = number\ndeclare namespace Editor { export type B = string; export { B as "FORMAT" } }\ndeclare namespace Editor { export { A as "B" } }\nnamespace Editor { export const A = "@__id__" }',
       ],
       [
+        'an outer value, past a type of its name that is only in an export list',
+        'const A = "@__id__"\ndeclare namespace Editor { type T = string; export { T as A } }\ndeclare namespace Editor { export { A as FORMAT } }',
+      ],
+      [
         'a non-instantiated exported namespace merged with a value from another part',
         'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { export namespace T { export type X = number } export { T as FORMAT } }',
       ],
@@ -1228,6 +1232,18 @@ describe('names of a block', () => {
       [
         'a private type listed in the same export list beside a value another part exports',
         'namespace Editor { export const T = "@__id__" }\ndeclare namespace Editor { type T = string; export { T, T as FORMAT } }',
+      ],
+      [
+        'a name that only the same export list makes, to an outer type',
+        'type A = number\ndeclare namespace Editor { function B(): string; export { B as A, A as FORMAT } }',
+      ],
+      [
+        'a name that only the export list of another part makes, to an outer type',
+        'type A = number\ndeclare namespace Editor { function B(): string; export { B as A } }\ndeclare namespace Editor { export { A as FORMAT } }',
+      ],
+      [
+        'a name that an export list gives an outer value, to an outer type',
+        'type A = number\nconst B = "@__id__"\ndeclare namespace Editor { export { A as FORMAT, B as A } }',
       ],
       [
         'an exported type beside a value another part keeps to itself',
