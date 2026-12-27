@@ -132,16 +132,17 @@ const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
 const SPACELESS =
   /[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}]/u
 // A code span or an escaped mark, which are as they are, or else a run of marks with the characters
-// before and after it (before it, also a space that a label ends in).
+// before and after it (before it, also a space that a label ends in). The backticks of a code span
+// are at most 16, as each length that is never closed takes a search of all the text after it.
 const MARK_RUN =
-  /\\[\p{P}\p{S}]|(`+)(?!`).*?[^`]\1(?!`)|(?=[`*_~=])(?<=([\p{L}\p{N}]\p{M}*|\S|[:\uFF1A\p{Pe}] |))(`+|\*+|_+|~+|=+)(?=([\p{L}\p{N}]|\S|))/gu
+  /\\[\p{P}\p{S}]|(`{1,16})(?!`).*?[^`]\1(?!`)|(?=[`*_~=])(?<=([\p{L}\p{N}]\p{M}*|\S|[:\uFF1A\p{Pe}] |))(`+|\*+|_+|~+|=+)(?=([\p{L}\p{N}]|\S|))/gu
 interface Opener {
   readonly mark: string
   readonly at: number
   size: number
 }
 // The last of the `open` marks that a run of `size` closes, without those after it, which close
-// nothing: one as long, or else (unless `exact`) a shorter one, or part of a `***`. Only so far
+// nothing: one as long, or else (unless `exact`) a shorter one, or a part of one longer than `part`. Only so far
 // back, as each mark of a long text may close none of the many before it.
 const MAX_OPEN = 64
 const openerFor = (
@@ -149,13 +150,13 @@ const openerFor = (
   mark: string,
   size: number,
   exact: boolean,
-  part = false
+  part = Infinity
 ): Opener | undefined => {
   const last = open.slice(-MAX_OPEN)
   let index = last.findLastIndex((each) => each.mark === mark && each.size === size)
   if (index === -1 && !exact) {
     index = last.findLastIndex(
-      (each) => each.mark === mark && (each.size < size || (part && each.size > 2))
+      (each) => each.mark === mark && (each.size < size || each.size > part)
     )
   }
   if (index !== -1) {
@@ -163,12 +164,62 @@ const openerFor = (
   }
   return last[index]
 }
+// Whether a run of marks may close or open others, by the characters before and after it, and whether
+// it is inside text of a script without spaces, where it goes only with a run as long. A label may
+// end in a space inside its marks (`**TODO: ** `). Other marks between spaces (`2 * 3`), or inside a
+// word (`MY_LABEL`, `2*3`), open and close nothing.
+const flanksOf = (
+  mark: string,
+  before: string,
+  next: string
+): { closes: boolean; opens: boolean; isLoose: boolean } => {
+  const prev = next !== '' && before.endsWith(' ') ? '' : before
+  const isTouched = prev !== '' && WORD_CHAR.test(next)
+  const isLoose = isTouched && mark !== '_' && SPACELESS.test(prev + next)
+  return {
+    closes: mark !== '`' && prev !== '' && (isLoose ? !/\p{Ps}/u.test(prev) : !isTouched),
+    opens: next !== '' && (isLoose || !WORD_CHAR.test(prev)),
+    isLoose,
+  }
+}
+// Closes what a run of `size` marks can, and gives how many of them are left. Stops where the marks
+// that the text starts with are closed but for `rest` of them, by `used` marks.
+const closeMarks = (
+  open: Opener[],
+  mark: string,
+  size: number,
+  exact: boolean,
+  rest: number,
+  part: number
+): { left: number; used: number } => {
+  let left = size
+  while (left > 0) {
+    const opener = openerFor(open, mark, left, exact, part)
+    if (!opener) {
+      break
+    }
+    const used = Math.min(left, opener.size)
+    left -= used
+    opener.size -= used
+    if (opener.at === 0 && opener.size <= rest) {
+      return { left, used }
+    }
+    if (opener.size === 0) {
+      open.pop()
+    }
+  }
+  return { left, used: 0 }
+}
 // The inline Markdown marks that `text` opens and doesn't close. With `rest`, only up to where the
 // marks it starts with are closed but for `rest` of them, at `end`, by `used` marks. Where a mark
-// inside took what closes them, as in `_rename _id_`, the last such marks do.
-const scanMarks = (text: string, rest = -1): { open: Opener[]; end: number; used: number } => {
+// inside took what closes them, as in `_rename _id_`, the last such marks do, unless some are closed.
+const scanMarks = (
+  text: string,
+  rest = -1,
+  part = 2
+): { open: Opener[]; end: number; used: number } => {
   const open: Opener[] = []
-  let [lastEnd, lastSize] = [0, 0]
+  let [firstSize, lastEnd, lastSize] = [0, 0, 0]
   for (const { 0: token, 2: before = '', 3: run, 4: next = '', index } of text.matchAll(MARK_RUN)) {
     if (!run) {
       if (rest !== -1 && index === 0 && token.startsWith('`')) {
@@ -181,38 +232,26 @@ const scanMarks = (text: string, rest = -1): { open: Opener[]; end: number; used
     if ((mark === '~' || mark === '=') && size % 2 !== 0) {
       continue
     }
-    // A label may end in a space inside its marks (`**TODO: ** `). Other marks between spaces
-    // (`2 * 3`), or inside a word (`MY_LABEL`, `2*3`), open and close nothing.
-    const prev = next !== '' && before.endsWith(' ') ? '' : before
-    const isTouched = prev !== '' && WORD_CHAR.test(next)
-    const isLoose = isTouched && mark !== '_' && SPACELESS.test(prev + next)
-    if (mark !== '`' && prev !== '' && (isLoose ? !/\p{Ps}/u.test(prev) : !isTouched)) {
+    const { closes, opens, isLoose } = flanksOf(mark, before, next)
+    if (closes) {
       if (text.startsWith(mark)) {
         ;[lastEnd, lastSize] = [index + size, size]
       }
-      for (
-        let opener = openerFor(open, mark, size, isLoose, true);
-        opener && size > 0;
-        opener = openerFor(open, mark, size, isLoose, true)
-      ) {
-        const used = Math.min(size, opener.size)
-        size -= used
-        opener.size -= used
-        if (opener.at === 0 && opener.size <= rest) {
-          // Marks left over close nothing: `**buy milk***`.
-          return { open, end: size === 0 ? index + run.length : 0, used }
-        }
-        if (opener.size === 0) {
-          open.pop()
-        }
+      const { left, used } = closeMarks(open, mark, size, isLoose, rest, part)
+      if (used > 0) {
+        // Marks left over close nothing: `**buy milk***`.
+        return { open, end: left === 0 ? index + size : 0, used }
       }
+      size = left
     }
-    if (size > 0 && next !== '' && (isLoose || !WORD_CHAR.test(prev))) {
+    if (size > 0 && opens) {
       open.push({ mark, size, at: index })
+      firstSize = index === 0 ? size : firstSize
     }
   }
-  const left = open[0]?.at === 0 ? open[0].size - lastSize : -1
-  return left >= 0 && left <= rest && lastSize > 0
+  const left = firstSize - lastSize
+  const isWhole = open[0]?.at === 0 && open[0].size === firstSize
+  return isWhole && lastSize > 0 && left >= 0 && left <= rest
     ? { open, end: lastEnd, used: lastSize }
     : { open, end: 0, used: 0 }
 }
@@ -355,7 +394,8 @@ const PART_SEP = /^[^\p{L}\p{N}\p{Ps}\p{Pe}*_~`=<]+/u
 // at once in a Markdown link (`[ABC-1](...)`, `[ABC-1][1]`).
 const partEnd = (text: string): number => {
   if (!/^[\p{Ps}<]/u.test(text)) {
-    return scanMarks(text, 0).end
+    // A `**` may also be two marks with an end each: `**Waiting* for legal*`.
+    return scanMarks(text, 0).end || scanMarks(text, 0, 1).end
   }
   // The code of a closing bracket is one or two after its opening one's.
   const close = String.fromCodePoint(
@@ -370,7 +410,7 @@ const partEnd = (text: string): number => {
   } while (depth > 0 && end < text.length)
   if (depth > 0) {
     // The last one closes it, though it looks like a smiley: `(waiting :)`.
-    return depth === 1 && text.endsWith(close) && plain.endsWith(' ') ? text.length : 0
+    return depth === 1 && close === ')' && / [:;]-?\)$/u.test(text) ? text.length : 0
   }
   const isLink = text.startsWith('[') && /^[[(]/u.test(text.slice(end))
   return isLink ? end + partEnd(text.slice(end)) : end

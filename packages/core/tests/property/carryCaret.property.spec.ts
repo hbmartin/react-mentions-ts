@@ -525,16 +525,10 @@ describe('carryCaret', () => {
     // Several such parts, with no words between them.
     [
       '- [ ] ship it',
-      '- [ ] [ABC-1](https://example.com/browse/ABC-1) [ABC-2](https://example.com/browse/ABC-2) ship it',
+      '- [ ] [ABC-1](https://example.com/1) [ABC-2](https://example.com/2) ship it',
     ],
-    [
-      '- [ ] ship it',
-      '- [ ] [Design](https://example.com/a) | [Spec](https://example.com/b) ship it',
-    ],
-    [
-      '- [ ] ship it',
-      '- [ ] [ABC-1](https://example.com/browse/ABC-1) (waiting on design) ship it',
-    ],
+    ['- [ ] ship it', '- [ ] [Design](https://example.com/a) | [Spec](u) ship it'],
+    ['- [ ] ship it', '- [ ] [ABC-1](https://example.com/1) (waiting on design) ship it'],
     ['- [ ] ship it', '- [ ] 🔥 **P1** [ABC-1](https://example.com/browse/ABC-1) ship it'],
     // A mark inside a wrapped label that closes nothing, or that opens a wrapper of its own.
     ['- [ ] buy milk', '- [ ] **Rename _id column in users** buy milk'],
@@ -542,6 +536,8 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] **Handle *args in the wrapper** buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on the `design review** buy milk'],
     ['- [ ] buy milk', '- [ ] ***Waiting on** design review* buy milk'],
+    ['- [ ] ship it', '- [ ] **Waiting* *for legal* before release* ship it'],
+    ['- [ ] ship it', '- [ ] **Prices* are without tax yet** ship it'],
     ['- [ ] buy milk', '- [ ] *Waiting on "**final**" design* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on (**final**) design* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on [**ABC-1**](u) review* buy milk'],
@@ -606,7 +602,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Due 27 Dec. 2026 at 10:00–11:30 buy milk'],
     ['- [ ] buy milk', '- [ ] 27 Dec 10:00 – 28 Dec 11:30 buy milk'],
     ['- [ ] buy milk', '- [ ] 📅 Due 27 Dec at 10:00–11:30 buy milk'],
-    ['- [ ] buy milk', '- [ ] 2026-12-27 (Sunday) 10:00 – 2026-12-28 (Monday) 11:30 buy milk'],
+    ['- [ ] buy milk', '- [ ] 2026-12-27 (Sun) 10:00 – 2026-12-28 (Mon) 11:30 buy milk'],
     ['- [ ] 買牛奶', '- [ ] 締切 2026年12月27日（日曜日） 10:00 買牛奶'],
     // A bold label with its space inside, and bold text with a letter right after it.
     ['- [ ] buy milk', '- [ ] **TODO: **buy milk'],
@@ -630,6 +626,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] ***TODO:* now: **buy milk'],
     // Emphasis around text that has its own, up to the same end or further on.
     ['- [ ] buy *milk*', '- [ ] **buy *milk***'],
+    ['- [ ] buy milk* (organic)', '- [ ] **buy milk* (organic)**'],
     ['- [ ] buy **milk**', '- [ ] *buy **milk***'],
     ['- [ ] buy **milk** now', '- [ ] *buy **milk** now*'],
     ['- [ ] buy _milk_', '- [ ] __buy _milk___'],
@@ -645,6 +642,7 @@ describe('carryCaret', () => {
     ['- [ ] buy _milk', '- [ ] TODO: buy _milk_'],
     ['- [ ] buy _milk', '- [ ] **TODO: **buy _milk_'],
     ['- [ ] _buy __milk', '- [ ] TODO: _buy __milk___'],
+    ['- [ ] buy *milk*', '- [ ] ***Note _now: buy *milk*_'],
     ['- [ ] _buy milk', '- [ ] TODO: _buy milk_ soon'],
     ['- [ ] _TODO: a_', '- [ ] a'],
     // The lines below a cleared task are whole, however short.
@@ -759,6 +757,9 @@ describe('carryCaret', () => {
     // Marks that open and never close, and as many that close none of them.
     const unpaired = `*${'*a '.repeat(8_000)}${'a_ '.repeat(8_000)}`
     expect(carryCaret(`- [ ] ${unpaired}`, place(''), `- [x] ~~${unpaired}`)).toBeNull()
+    // Backticks in runs of a new length each, so that none is closed.
+    const ticks = Array.from({ length: 1_400 }, (_, index) => `${'`'.repeat(index + 1)}a `).join('')
+    expect(carryCaret(`- [ ] ${ticks}`, place(''), `- [x] ~~${ticks}`)).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
   })
 
@@ -859,6 +860,10 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Check 5 major notes at 10:00 milk'],
     ['- [ ] milk', '- [ ] [ABC-1](u) went to the store for [ABC-2](v) milk'],
     ['- [ ] milk', '- [ ] Completely *a* unrelated note and **b** milk'],
+    ['- [ ] milk', '- [ ] Completely **a* unrelated *b* milk'],
+    ['- [ ] milk', '- [ ] Completely ***a** unrelated *b* note *c* milk'],
+    ['- [ ] ship it', '- [ ] [Documenting a literal closing bracket \\] ship it'],
+    ['- [ ] ship it', '- [ ] (Documenting a literal closing bracket \\) ship it'],
     ['- [ ] milk', '- [ ] Completely unrelated note about bread + milk'],
     ['- [ ] 10', '- [ ] Completely unrelated equation where x + y = 10'],
     ['- [ ] foo', '- [ ] Completely unrelated check where bar == foo'],
@@ -1313,11 +1318,12 @@ describe('carryCaret', () => {
           return [...lead].flatMap((mark, extra) => {
             const marks = mark.repeat(extra + 1)
             const inner = form.slice(marks.length)
-            return [...inner].flatMap((_, index) =>
+            // By UTF-16 offset, as a mark may follow an emoji.
+            return Array.from({ length: inner.length }, (_, index) =>
               index > 0 && inner.startsWith(marks, index)
                 ? [inner.slice(0, index) + inner.slice(index + marks.length)]
                 : []
-            )
+            ).flat()
           })
         })
         layer = [...new Set(layer)].filter((form) => withoutLead(form) !== '' && !forms.has(form))
