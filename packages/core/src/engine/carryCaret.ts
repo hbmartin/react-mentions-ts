@@ -235,43 +235,52 @@ const MAX_MARKED_LABEL = 256
 const LABEL_END = /(?:[:\uFF1A]| [\p{Pd}\p{Sm}\p{So}\p{EMod}\u200D]+) ?$/u
 const WRAPPED_LABEL = /^(?=[^\p{L}\p{N}]*[\p{Ps}*_~`=<]).*[\p{Pe}*_~`=>] ?$/u
 const DATED_LABEL = /^[^\p{L}\p{N}]*\p{Nd}.*\p{Nd}[:./-]\p{Nd}+ ?$/u
-// Or it has one word before a single such part, or before a date or time up to another, a few words
-// on: `TODO: [ABC-1](...)`, `Due 2026-12-27 (Sunday) 10:00`.
-const FIRST_WORD = /^[^\p{L}\p{N}]*[\p{L}\p{N}][^\s\p{Ps}*~`=<]*[^\p{L}\p{N}\p{Ps}*_~`=<]*/u
-const MAX_DATES = 40
-const DATE = /^\p{Nd}+(?:[./-]\p{Nd}+[./-]|:)\p{Nd}{2}/u
-// Whether the mark or bracket that `part` starts with is closed at its end and not before, but for
-// the address after the text of a link.
+// Or it has one word before a single such part, or before a number and soon a whole date or time:
+// `TODO: [ABC-1](...)`, `Due 27 December 2026, 10:00`.
+const FIRST_WORD = /^[^\p{L}\p{N}]*[\p{L}\p{N}][^\s\p{Ps}*_~`=<]*[^\p{L}\p{N}\p{Ps}*_~`=<]*/u
+const MAX_DATE = 40
+const DATE_END =
+  /\p{Nd}(?:[:/]\p{Nd}{2}|[./-]\p{Nd}+[./-]\p{Nd}{2,4}|\p{Nd}{3}[./-]\p{Nd}+[./-]\p{Nd})$/u
+// Marks that open and close nothing: escaped ones, and a `_` inside a word (`MY_LABEL`).
+const LITERAL_MARKS = /\\[\p{P}\p{S}]|(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu
+// Whether the mark or bracket that `part` starts with is closed at its end and not before. The end of
+// a run of marks may close it (`**a *b***`), and another part may follow at once, as in a link.
 const isOnePart = (part: string): boolean => {
-  const mark = /^(?:([*_~=`])\1*|<)/u.exec(part)?.[0]
-  if (mark !== undefined) {
-    const close = mark === '<' ? '>' : mark
-    return part.indexOf(close, mark.length) === part.length - close.length
+  if (/^[*_~=`]/u.test(part)) {
+    const [opener = '', ...runs] = part.match(/([*_~=`])\1*/gu) ?? []
+    const closer = runs.pop() ?? ''
+    return closer.startsWith(opener) && part.endsWith(closer) && !runs.includes(opener)
   }
+  if (!/^[\p{Ps}<]/u.test(part)) {
+    return false
+  }
+  // The code of a closing bracket is one or two after its opening one's.
+  const close = String.fromCodePoint(
+    Number(part.codePointAt(0)) + (/^[[{<\uFF3B\uFF5B]/u.test(part) ? 2 : 1)
+  )
   let depth = 0
-  for (let index = 0; index < part.length; index += 1) {
-    depth += Number(/\p{Ps}/u.test(part[index])) - Number(/\p{Pe}/u.test(part[index]))
-    if (depth === 0 && index < part.length - 1 && part[index + 1] !== '(') {
-      return false
-    }
-  }
-  return depth === 0 && /^\p{Ps}/u.test(part)
+  let end = 0
+  do {
+    depth += Number(part[end] === part[0]) - Number(part[end] === close)
+    end += 1
+  } while (depth > 0 && end < part.length)
+  return depth === 0 && (end === part.length || isOnePart(part.slice(end)))
 }
 const isLongLabel = (label: string, fullLabel: string): boolean => {
-  const part = label.replace(FIRST_WORD, '').trimEnd()
+  const part = label.replaceAll(LITERAL_MARKS, '').replace(FIRST_WORD, '').trimEnd()
   return (
     LABEL_END.test(label) ||
     WRAPPED_LABEL.test(fullLabel) ||
     DATED_LABEL.test(fullLabel) ||
     isOnePart(part) ||
-    (part.length < MAX_DATES && DATE.test(part) && DATE.test(part.slice(part.lastIndexOf(' ') + 1)))
+    (part.length < MAX_DATE && /^\p{Nd}/u.test(part) && DATE_END.test(part))
   )
 }
 const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
 // Whether each run of the marks between a label and a task's text closes one that the label opened: as
-// long, not yet closed, and not inside a word (`MY_LABEL`).
+// long, and not yet closed.
 const closesLabel = (marks: string, before: string): boolean => {
-  const opened = before.replaceAll(/(?<=[\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu, '')
+  const opened = before.replaceAll(LITERAL_MARKS, '')
   return (marks.match(/(.)\1*/gu) ?? []).every((run) => opened.split(run).length % 2 === 0)
 }
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
