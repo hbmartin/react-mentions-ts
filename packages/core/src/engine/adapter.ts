@@ -148,39 +148,44 @@ const HEADING_OR_QUOTE = /^( ?)(?:(#)#*|(>)[> ]*) /u
 const bareMarks = (lead: string): string =>
   bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
 const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
-// Removes one balanced inline Markdown wrapper (`~~`, `**`, `_`, `` ` ``) around task text.
-const unwrapTask = (text: string): string =>
-  text.replace(/^(~~|\*\*|_|`)(.+?)\1(?=$|[\s\p{P}])/u, '$2')
+// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**`, `_` or `` ` ``.
+const WRAPPER = /^(~~|\*\*|__|[*_`])(\S|\S.*?\S)\1(?=$|[\s\p{P}])/u
+// Task text without the wrappers it starts with. They nest a few deep, as in `~~***text***~~`.
+const unwrapTask = (text: string, depth = 4): string =>
+  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2'), depth - 1)
 // Leading decimal-digit visual units (counts visual units, avoiding UTF-16 length skew on astral digits).
 const leadingDigits = (bare: string[]): string[] => {
   const end = bare.findIndex((unit) => !DIGIT.test(unit))
   return end === -1 ? bare : bare.slice(0, end)
 }
-const GROUP_SEP = /^[ \-./,"]$/u
+const GROUP_SEP = /^[ \-./,٫．，"\u066C]$/u
 const UNIT_NUM = /^[\p{Nd} \-./,٫．，:"\u066C]+/u
 // Whether what follows the leading number looks like at most a single unit (`USD`, `m²`, `m2`).
 const hasUnitTail = (units: string[]): boolean => {
   const tail = units.join('').replace(UNIT_NUM, '').trim()
   return !tail.includes(' ') && !/\p{Nd}{2}/u.test(tail)
 }
-// Whether `before` and `after` are both task items with compatible prefixes, checked on their bodies.
-const sameTask = (before: string, after: string): boolean | undefined => {
-  const nowMatch = TASK_BOX.exec(after)
-  const wasMatch = nowMatch?.[2] === ' ' ? TASK_BOX.exec(before) : null
-  if (!nowMatch || !wasMatch) {
-    return undefined
+const isCompatiblePrefix = (was: string, now: string): boolean =>
+  was.includes(now) ||
+  (was !== '' && was.codePointAt(0) === now.codePointAt(0) && bareMarks(was) === bareMarks(now))
+// Two texts past the checkboxes that both start with, and whether those go together. A loop, as
+// each empty line of a long checklist is one more checkbox once white space is collapsed.
+const pastBoxes = (before: string, after: string): [string, string, boolean] => {
+  let [was, now] = [before, after]
+  for (;;) {
+    const nowBox = TASK_BOX.exec(now)
+    const wasBox = nowBox?.[2] === ' ' && TASK_BOX.exec(was)
+    if (!nowBox || !wasBox) {
+      return [was, now, true]
+    }
+    const wasTask = was.slice(wasBox[0].length)
+    const nowTask = now.slice(nowBox[0].length)
+    if (!wasTask || !nowTask || !isCompatiblePrefix(wasBox[1], nowBox[1])) {
+      return [was, now, false]
+    }
+    was = wasTask
+    now = nowTask
   }
-  const [wasPrefix, nowPrefix] = [wasMatch[1], nowMatch[1]]
-  return (
-    (wasPrefix.includes(nowPrefix) ||
-      (wasPrefix !== '' &&
-        wasPrefix.codePointAt(0) === nowPrefix.codePointAt(0) &&
-        bareMarks(wasPrefix) === bareMarks(nowPrefix))) &&
-    keepStart(
-      unwrapTask(before.slice(wasMatch[0].length)),
-      unwrapTask(after.slice(nowMatch[0].length))
-    )
-  )
 }
 const isCompatibleLead = (wasLead: string, nowLead: string, sameFirst: boolean): boolean =>
   wasLead.includes(nowLead) ||
@@ -232,17 +237,28 @@ const isGroupedMatch = (
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
-// again, or text that has one letter in common by chance, is none of these.
-function keepStart(before: string, after: string): boolean {
+// again, or text that has one letter in common by chance, is none of these. For the texts of two
+// tasks, `inTask`, the checkbox before them is what the caret stays at, so the owner may also have
+// put a label in between: `- [ ] TODO: buy milk`.
+function keepStart(before: string, after: string, inTask = false): boolean {
   if (before === '' || after === '') {
     return false
   }
-  if (after.startsWith(before) || before.includes(after)) {
+  if (
+    after.startsWith(before) ||
+    before.includes(after) ||
+    (inTask && after.includes(before) && contentOf(unitsOf(before)).length > 1)
+  ) {
     return true
   }
-  const taskMatch = sameTask(before, after)
-  if (taskMatch !== undefined) {
-    return taskMatch
+  if (!inTask) {
+    const [was, now, fits] = pastBoxes(before, after)
+    if (!fits) {
+      return now.startsWith(was) || was.includes(now)
+    }
+    if (was !== before) {
+      return keepStart(was, now, true) || keepStart(unwrapTask(was), unwrapTask(now), true)
+    }
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
   const [left, right] = [

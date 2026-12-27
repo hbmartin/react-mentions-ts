@@ -190,6 +190,20 @@ describe('a caret in a value the owner made of an edit', () => {
       '- [x] ~~buy milk~~',
     ],
     [
+      'a task that gets a label',
+      'a- [ ] buy milk',
+      '- [ ] buy milk',
+      (value: string) => value.replace('] ', '] TODO: '),
+      '- [ ] TODO: buy milk',
+    ],
+    [
+      'a long checklist whose last task changes its end',
+      `a${'- [ ]\n'.repeat(5000)}buy milk?`,
+      `${'- [ ]\n'.repeat(5000)}buy milk?`,
+      (value: string) => value.replace('?', '!'),
+      `${'- [ ]\n'.repeat(5000)}buy milk!`,
+    ],
+    [
       'a box marked as canceled',
       'a- [ ] task one',
       '- [ ] task one',

@@ -350,13 +350,17 @@ describe('carryCaret', () => {
     fc.constantFrom(...' x-/~>*!?'),
     fc.constantFrom(...' x-/~>*!?'),
     fc.stringMatching(/^[a-z]{1,6}(?: [a-z]{1,6}){0,2}$/),
-    fc.constantFrom('', '~~', '**', '_', '`'),
+    fc.constantFrom('', 'TODO: ', '(urgent) ', '✅ ', '**Now** '),
+    fc.constantFrom('', '~~', '**', '__', '*', '_', '`', '***', '~~**', '~~***'),
     fc.constantFrom('', '!', ' (done)'),
   ])(
-    'stays at the start of a task whose box, look or end changes',
-    (lead, was, now, task, look, end) => {
+    'stays at the start of a task whose box, label, look or end changes',
+    (lead, was, now, task, label, look, end) => {
+      // One letter behind a label can be there by chance.
+      fc.pre(label === '' || task.length > 1)
+      const close = [...look].toReversed().join('')
       const before = `${lead}[${was}] ${task}`
-      const after = `${lead}[${now}] ${look}${task}${look}${end}`
+      const after = `${lead}[${now}] ${label}${look}${task}${close}${end}`
       expect(carryCaret(before, place(''), after)).toBe(0)
       expect(carryCaret(after, place(''), before)).toBe(0)
     }
@@ -459,6 +463,10 @@ describe('carryCaret', () => {
     ['  - [ ] buy milk', '- [ ] ~~buy milk~~'],
     ['  - [x] buy milk', '- [-] ~~buy milk~~'],
     ['##5', '##$5'],
+    ['- [ ] **buy milk**', '- [x] ~~**buy milk**~~'],
+    ['- [ ] **buy milk**', '- [ ] TODO: **buy milk**'],
+    ['- [ ] buy milk', '- [x] ~~TODO: buy milk~~'],
+    ['- [ ] - [ ] - [ ] **buy milk**, now', '- [ ] - [ ] **buy milk**, now'],
   ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
   })
@@ -470,6 +478,10 @@ describe('carryCaret', () => {
     ['x*', 'x\\*'],
     ['1234 USD', '1,234.00 EUR'],
     ['1234.00', '1,234 USD'],
+    ['1234.25', '1,234'],
+    ['١٢٣٤٫٢٥', '١٬٢٣٤'],
+    ['١٢٣٤٫٢٥', '١٬٢٣٤٫٢'],
+    ['１２３４．２５', '１，２３４'],
     ['1234', '1,234 m²'],
     ['1234', '1,234 m2'],
     ['𝟙𝟚𝟛', '𝟙,𝟚𝟛 USD'],
@@ -482,6 +494,12 @@ describe('carryCaret', () => {
       expect(carryCaret(was, place(''), now)).toBe(0)
     }
   )
+
+  it('compares a checklist of any length', () => {
+    const boxes = '- [ ]\n'.repeat(20_000)
+    expect(carryCaret(`${boxes}buy milk?`, place(''), `${boxes}buy milk!`)).toBe(0)
+    expect(carryCaret(`${boxes}buy milk`, place(''), `${boxes}completely unrelated`)).toBeNull()
+  })
 
   // Marks of a mask, another list mark, replaced task text, non-unit tails, and mutated digits.
   it.each([
@@ -507,6 +525,9 @@ describe('carryCaret', () => {
     ['([*] foo', '([!] bar'],
     ['[.] [ ] foo', '[!] bar'],
     ['- [ ] a', '- [ ] b'],
+    ['- [ ] a', '- [ ] TODO: a'],
+    ['- [ ] **a**', '- [ ] __b__'],
+    ['- [ ] - [ ] buy milk', '- [ ] - [ ] completely unrelated'],
     ['- [x] a', '- [x] b'],
     ['- [ ] buy milk', '- [ ] completely unrelated'],
     ['- [ ] buy milk', '- [-] completely unrelated'],
