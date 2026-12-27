@@ -511,6 +511,14 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Waiting on design review 🇺🇸 buy milk'],
     ['- [ ] buy milk', '- [ ] ==Waiting on design review== buy milk'],
     ['- [ ] ship it', '- [ ] <https://example.com/browse/ABC-1> ship it'],
+    // A long label inside a bracket or tag that ends after the text.
+    ['- [ ] buy milk', '- [ ] (Due 27 December 2026, 10:00 buy milk)'],
+    ['- [ ] buy milk', '- [ ] <Due 27 December 2026, 10:00 buy milk>'],
+    ['- [ ] buy milk', '- [ ] (Due 2026-12-27 – 2026-12-28 buy milk)'],
+    ['- [ ] ship it', '- [ ] (TODO [ABC-1](https://example.com/browse/ABC-1) ship it)'],
+    ['- [ ] ship it', '- [ ] (TODO **waiting on design review** ship it) now'],
+    ['- [ ] ship it', '- [ ] <b>[ABC-1](https://example.com/browse/ABC-1) ship it</b>'],
+    ['- [ ] ship it', '- [ ] <p><b>🔥 TODO **waiting on design review** ship it</b></p>'],
     // Every arrow, bullet, check mark and emoji that sets a label off.
     ['- [ ] buy milk', '- [ ] Waiting on design review => buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review ~> buy milk'],
@@ -547,6 +555,12 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] *Waiting on [ABC-1](u) * 2 review* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on step 1: * 2 grid review* buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on design review: ** buy milk'],
+    ['- [ ] buy milk', '- [ ] **TODO: ** (waiting on design review) buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on design review: ** **P1** buy milk'],
+    ['- [ ] ship it', '- [ ] **TODO: ** [ABC-1](https://example.com/browse/ABC-1) ship it'],
+    ['- [ ] ship it', '- [ ] **[ABC-1](https://example.com/browse/ABC-1) ** ship it'],
+    ['- [ ] buy milk', '- [ ] **(waiting on design review) ** buy milk'],
+    ['- [ ] buy milk', '- [ ] _(waiting on design review) _ buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on 買"**最終**"設計 review** buy milk'],
     ['- [ ] buy (1) * 2', '- [ ] TODO: *buy (1) * 2*'],
@@ -557,6 +571,11 @@ describe('carryCaret', () => {
     ['- [ ] ship it', '- [ ] TODO: `C:\\Users\\build\\output\\release\\` ship it'],
     ['- [ ] ship it', `- [ ] ${'`'.repeat(17)}Waiting on design review${'`'.repeat(17)} ship it`],
     // A bracket that is code or part of a smiley.
+    [
+      '- [ ] ship it',
+      `- [ ] (Fix ${'`'.repeat(17)})${'`'.repeat(17)} in the parser grammar) ship it`,
+    ],
+    ['- [ ] ship it', '- [ ] (Fix a stray ` in the parser grammar) ship it'],
     ['- [ ] ship it', '- [ ] [Fix `]` in the parser grammar] ship it'],
     ['- [ ] ship it', '- [ ] (Fix `(` in the parser grammar) ship it'],
     ['- [ ] ship it', '- [ ] (Waiting on design review :)) ship it'],
@@ -621,6 +640,22 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] 📅 Due 27 Dec at 10:00–11:30 buy milk'],
     ['- [ ] buy milk', '- [ ] 2026-12-27 (Sun) 10:00 – 2026-12-28 (Mon) 11:30 buy milk'],
     ['- [ ] 買牛奶', '- [ ] 締切 2026年12月27日（日曜日） 10:00 買牛奶'],
+    // A word, or a dotted month, before the time, and months that are also words.
+    ['- [ ] buy milk', '- [ ] Due 27 December from 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Due 27 December Sunday 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] 27. Dezember gegen 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Due 27 décembre vers 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 27 Dec. at 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Rendez-vous 27 déc. à 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 27 May from 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 27 March Sunday 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder May 5 at 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Lembrete 27 set 2026, 10:00 buy milk'],
+    // A date after a label in brackets or marks.
+    ['- [ ] buy milk', '- [ ] (urgent) 27 December 2026, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] (urgent) 2026-12-27, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] [P1] 2026-12-27 – 2026-12-28 buy milk'],
+    ['- [ ] buy milk', '- [ ] **P1** 27 December 2026, 10:00 buy milk'],
     // A bold label with its space inside, and bold text with a letter right after it.
     ['- [ ] buy milk', '- [ ] **TODO: **buy milk'],
     ['- [ ] buy milk', '- [ ] `TODO: `buy milk'],
@@ -630,13 +665,26 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] **Waiting on the `design: **buy milk'],
     ['- [ ] buy milk', '- [ ] **P1** *TODO: *buy milk'],
     ['- [ ] buy milk', '- [ ] ~~**TODO:**~~buy milk'],
+    // A backtick that never closes hides no mark after it.
+    ['- [ ] buy milk', '- [ ] Press the ` key **P1: **buy milk'],
+    ['- [ ] buy milk', '- [ ] It`s **P1:**buy milk'],
+    ['- [ ] fix ` _key', '- [ ] TODO: fix ` _key_'],
+    ['- [ ] fix ` _key', '- [ ] TODO: *fix ` _key_* now'],
     ['- [ ] 買牛奶', '- [ ] **買牛奶**吧'],
+    ['- [ ] “買牛奶”', '- [ ] **“買牛奶”**吧'],
+    ['- [ ] “買牛奶”', '- [ ] *“買牛奶”*を'],
     ['- [ ] 買牛奶', '- [ ] TODO: **買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] 待辦：**買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: ~~買牛奶~~吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: ==買牛奶==吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: ***買牛奶***吧'],
     ['- [ ] 買牛奶', '- [ ] TODO: `買牛奶`吧'],
+    // The same where the text has marks of its own at its start.
+    ['- [ ] ==hot== milk', '- [ ] TODO: **==hot== milk**吧'],
+    ['- [ ] ==hot== milk', '- [ ] TODO: ~~==hot== milk~~吧'],
+    ['- [ ] ==hot== milk', '- [ ] ==TODO: ====hot== milk'],
+    ['- [ ] *buy* milk', '- [ ] **TODO:***buy* milk'],
+    ['- [ ] `npm i` first', '- [ ] `TODO: ``npm i` first'],
     ['- [ ] 牛乳', '- [ ] TODO: **牛乳**を飲む'],
     ['- [ ] 우유', '- [ ] TODO: **우유**를'],
     ['- [ ] コーヒー', '- [ ] TODO: **コーヒー**ー'],
@@ -659,6 +707,19 @@ describe('carryCaret', () => {
     ['- [ ] buy **milk** now', '- [x] ***buy** milk* now'],
     ['- [ ] 買_牛奶', '- [ ] _買_牛奶_'],
     ['- [ ] 買_牛奶', '- [ ] TODO: _買_牛奶_'],
+    // A wrapper of the same marks as the text has at its start or end, or has one of on its own.
+    ['- [ ] ~~old~~ milk', '- [x] ~~~~old~~ milk~~'],
+    ['- [ ] ~~old~~ milk', '- [ ] TODO: ~~~~old~~ milk~~'],
+    ['- [ ] buy ~~old~~', '- [x] ~~buy ~~old~~~~'],
+    ['- [ ] buy ==old==', '- [ ] ==buy ==old===='],
+    ['- [ ] ~~buy milk~~', '- [x] ~~~~buy milk~~~~'],
+    ['- [ ] *buy* milk', '- [ ] **buy* milk*'],
+    ['- [ ] _buy_ milk', '- [ ] __buy_ milk_'],
+    ['- [ ] *buy* milk', '- [ ] TODO: **buy* milk*'],
+    ['- [ ] rename _id', '- [ ] _rename _id_'],
+    ['- [ ] rename _id', '- [ ] TODO: _rename _id_'],
+    ['- [ ] buy *milk', '- [ ] *buy *milk*'],
+    ['- [ ] buy *milk\n- [ ] next', '- [ ] *buy *milk*\n- [ ] next'],
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
@@ -796,7 +857,35 @@ describe('carryCaret', () => {
     expect(
       carryCaret('- [ ] buy milk', place(''), `- [ ] a${':*b'.repeat(80)}${ticks16}`)
     ).toBeNull()
+    // Quotation marks before many marks, and backticks after many, each looked up once.
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [ ] *買${'"*買*"買'.repeat(8_000)}`)
+    ).toBeNull()
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [ ] a\`${':*b'.repeat(80)}${' ``x'.repeat(8_000)}`)
+    ).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
+  })
+
+  // Every month a date label may be written with, in the languages that `MONTH` names.
+  it.each([
+    'January February March April May June July August September October November December',
+    'Jan Feb Mar Apr May Jun Jul Aug Sep Sept Oct Nov Dec',
+    'Januar Jänner Februar Feber März April Mai Juni Juli August September Oktober Dezember',
+    'Mrz Okt Dez janvier février mars avril mai juin juillet août septembre octobre décembre',
+    'janv févr avr juil déc enero febrero marzo abril mayo junio julio agosto septiembre',
+    'setiembre octubre noviembre diciembre ene abr ago dic gennaio febbraio aprile maggio giugno',
+    'luglio settembre ottobre novembre dicembre gen mag giu lug set ott janeiro fevereiro março',
+    'maio junho julho setembro outubro novembro dezembro fev out januari februari maart mei',
+    'augustus mrt marts maj desember des augusti',
+  ])('reads each of these months in a date label: %s', (months) => {
+    for (const month of months.split(' ')) {
+      const label = `Reminder 27 ${month} (on time) 10:00`
+      expect([month, carryCaret('- [ ] buy milk', place(''), `- [ ] ${label} buy milk`)]).toEqual([
+        month,
+        0,
+      ])
+    }
   })
 
   // Marks of a mask, another list mark, replaced task text, non-unit tails, and mutated digits.
@@ -915,6 +1004,17 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Read 2 novel chapters 10:00 milk'],
     ['- [ ] milk', '- [ ] Issue 12 error 5000 at 10:00 milk'],
     ['- [ ] milk', '- [ ] Read May 5 notes at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Checking 5 may items 10:00 milk'],
+    ['- [ ] milk', '- [ ] Thermostat set 20 at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Contractor out 10 to 12:30 milk'],
+    ['- [ ] milk', '- [ ] Somebody may 10 or 12:30 milk'],
+    // A year at the end, with words between that make it no date.
+    ['- [ ] milk', '- [ ] Check 3.5 million users in 2026 milk'],
+    ['- [ ] milk', '- [ ] Offer 24/7 support coverage in 2026 milk'],
+    ['- [ ] milk', '- [ ] Review 10:30 sync about roadmap 2027 milk'],
+    ['- [ ] milk', '- [ ] Completed 12 projects 2025 milk'],
+    ['- [ ] milk', '- [ ] (Completely unrelated note from yesterday milk)'],
+    ['- [ ] milk', '- [ ] <b>Completely unrelated (foo) milk</b>'],
     ['- [ ] milk', '- [ ] [ABC-1](u) went to the store for [ABC-2](v) milk'],
     ['- [ ] milk', '- [ ] Completely *a* unrelated note and **b** milk'],
     ['- [ ] milk', '- [ ] Completely **a* unrelated *b* milk'],
