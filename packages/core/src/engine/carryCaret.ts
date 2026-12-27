@@ -26,6 +26,7 @@ const unticked = (text: string) => text.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
 const leadOf = (text: string): string => LEAD.exec(text)?.[0] ?? ''
+const hasContent = (text: string): boolean => leadOf(text).length < text.length
 const MARK = /^\p{M}$/u
 const EMOJI = /^\p{So}/u
 const DIGIT = /^\p{Nd}$/u
@@ -130,12 +131,17 @@ const WRAPPER = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}\p{S}])/u
 const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u
 const stripWrapper = (text: string, pattern: RegExp): string => {
   const match = pattern.exec(text)
-  if (!match) {
+  if (
+    !match ||
+    (match[1].startsWith('`')
+      ? (match[2].match(/`+/g) ?? []).some((run) => run.length === match[1].length)
+      : match[2].replaceAll(match[1][0], '') === '')
+  ) {
     return text
   }
   const bare = match[2] + text.slice(match[0].length)
   // Do not leave only marks of a text, as of `***` -> `*` or `__]__` -> `]`.
-  return leadOf(bare).length === bare.length ? text : bare
+  return hasContent(bare) ? bare : text
 }
 // Task text without the wrappers it starts with: up to four emphasis/strike layers, then an
 // innermost code span (Markdown syntax inside a code span is literal and not unwrapped).
@@ -186,57 +192,88 @@ const pastBoxes = (before: string, after: string): [string, string, boolean] => 
 }
 // What ends a short label prefix before a task's text (`TODO: `, `(urgent) `, `待辦：`, `**TODO:**`).
 const LABEL_SEP = /[ :\uFF1A\p{Pe}][~*_`]*/gu
-// Characters that continue a word or multi-code-point visual unit: letters, marks and digits, also
-// after a `_` (one that ends the word closes its emphasis), emoji ZWJ, skin-tone modifiers, and the
+// Characters that continue a word or multi-code-point visual unit: letters, marks, digits, `_`
+// (unless an open `_` emphasis may close after the word), emoji ZWJ, skin-tone modifiers, and the
 // second half of a flag.
 const WORD_TAIL = /^\p{Pc}*[\p{L}\p{M}\p{N}]/u
-const HALF_FLAG = /(?<!\p{RI})(?:\p{RI}{2})*\p{RI}$/u
-const matchesAtStart = (was: string, rest: string): boolean => {
-  if (!rest.startsWith(was)) {
+const OPEN_EMPHASIS = /(?:^|[\s\p{P}\p{S}])_/u
+// Whether `text` ends in an odd run of regional-indicator code points (an uncompleted flag).
+const hasHalfFlag = (text: string): boolean => {
+  let odd = false
+  for (let index = text.length; index >= 2; index -= 2) {
+    if (!isRegional(Number(text.codePointAt(index - 2)))) {
+      break
+    }
+    odd = !odd
+  }
+  return odd
+}
+const matchesAtStart = (body: string, rest: string, openEmphasis: boolean): boolean => {
+  if (!rest.startsWith(body)) {
     return false
   }
-  const tail = rest.slice(was.length)
+  const tail = rest.slice(body.length)
   const code = tail.codePointAt(0)
   return (
     code === undefined ||
     !(
       WORD_TAIL.test(tail) ||
+      (!openEmphasis && /^\p{Pc}/u.test(tail)) ||
       code === 0x20_0d ||
       isSkinTone(code) ||
-      (isRegional(code) && HALF_FLAG.test(was))
+      (isRegional(code) && hasHalfFlag(body))
     )
   )
 }
-// A label is short, unless it has a mark, a date or a time at its end, as the link of an issue has.
+// A label is short, unless it ends in a label delimiter (`:`, ` — `, ` | `), is wrapped/bracketed
+// end-to-end (`[ABC-1](...)`, `**Waiting…**`), or starts with a digit and ends in a date or time.
 const MAX_LABEL = 24
 const MAX_MARKED_LABEL = 256
-const LABEL_MARK = /(?:[:\uFF1A*_\p{Pe}\p{Pd}\p{S}]|\p{Nd}[:./-]\p{Nd}+) ?$/u
-const HOUR = /(?:^|[^\p{L}\p{N}])\p{Nd}+:$/u
-// Whether `now` is a label with the whole of `was` after it: `Urgent: buy milk`. Text that is part
-// of a word, follows the colon of a time (`15:30`), sits deep inside prose, or has only marks before
-// it (as from a mask) has no label.
-const isLabeled = (was: string, now: string): boolean => {
-  const offset = leadOf(now).length
-  const maxAt = Math.min(now.length - was.length, offset + MAX_MARKED_LABEL)
+const LABEL_MARK =
+  /(?:^[\p{Ps}*_~`].*[\p{Pe}*_~`]|^\p{Nd}.*\p{Nd}[:./-]\p{Nd}+|[:\uFF1A]| [\p{Pd}|]) ?$/u
+const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
+const closesLabel = (marks: string, before: string): boolean => {
+  for (const mark of marks) {
+    if (!before.includes(mark)) {
+      return false
+    }
+  }
+  return true
+}
+// Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
+// part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
+// prose, or has only marks before it (as from a mask) has no label. When `exact` is true, `body`
+// must consume the entire remainder after the label.
+const isLabeled = (body: string, labeled: string, exact = false): boolean => {
+  const offset = leadOf(labeled).length
+  const maxAt = Math.min(labeled.length - body.length, offset + MAX_MARKED_LABEL)
   if (maxAt <= offset) {
     return false
   }
-  const prefix = now.slice(offset, maxAt)
+  const prefix = labeled.slice(offset, maxAt)
   LABEL_SEP.lastIndex = 0
   for (let match = LABEL_SEP.exec(prefix); match !== null; match = LABEL_SEP.exec(prefix)) {
     const label = prefix.slice(0, match.index + 1)
-    const rest = now.slice(offset + label.length)
+    const fullLabel = labeled.slice(0, offset + label.length)
+    const rest = labeled.slice(offset + label.length)
+    const afterSep = labeled.slice(offset + LABEL_SEP.lastIndex)
     if (
-      (label.length > MAX_LABEL && !LABEL_MARK.test(label)) ||
-      // A bare colon between numbers (`15:30`) is of a time or ratio, not a label.
-      (match[0] === ':' && HOUR.test(label) && /^\p{Nd}/u.test(rest))
+      (label.length > MAX_LABEL && !LABEL_MARK.test(fullLabel)) ||
+      // A colon between numbers (`15:30`, `2026-12-27T15:30`, `15:**30**`) is a time or ratio.
+      (match[0].startsWith(':') && HOUR.test(label) && /^ ?\p{Nd}/u.test(afterSep))
     ) {
       continue
     }
+    const openEmphasis = OPEN_EMPHASIS.test(fullLabel)
+    const matches = (candidate: string): boolean =>
+      exact ? candidate.trimEnd() === body : matchesAtStart(body, candidate, openEmphasis)
     if (
-      matchesAtStart(was, rest) ||
-      matchesAtStart(was, unwrapTask(rest)) ||
-      (match[0].length > 1 && matchesAtStart(was, now.slice(offset + LABEL_SEP.lastIndex)))
+      matches(rest) ||
+      matches(unwrapTask(rest)) ||
+      (match[0].length > 1 &&
+        !match[0].startsWith(' ') &&
+        closesLabel(match[0].slice(1), fullLabel.slice(0, -1)) &&
+        matches(afterSep))
     ) {
       return true
     }
@@ -292,22 +329,29 @@ const isGroupedMatch = (
 }
 
 // Whether one text is the other with more put after it, or cut at either end. Inside a task body,
-// what is left of a cut from the left (such as removing a label) has more than one content unit, or
-// is all that followed a space or label, which prevents single-letter or punctuation-only false
-// matches (`a**` -> `**`).
+// a marks-only prefix cannot match text with content unless it is a task checkbox, and a cut from
+// the left (such as removing a label) must leave more than one content unit, a trailing task
+// checkbox, or a single content unit that is all that followed a label.
 const isCut = (was: string, now: string, inTask = false): boolean => {
   if (now.startsWith(was) || was.startsWith(now)) {
-    return true
+    if (!inTask) {
+      return true
+    }
+    const [short, long] = was.length <= now.length ? [was, now] : [now, was]
+    return hasContent(short) || !hasContent(long) || TASK_BOX.test(short)
   }
-  const within = was.includes(now)
-  if (!inTask || !within) {
-    return within
+  if (!inTask) {
+    return was.includes(now)
   }
-  const { length } = contentOf(unitsOf(now))
+  const trimmedNow = now.trimEnd()
+  if (!was.includes(trimmedNow)) {
+    return false
+  }
+  const { length } = contentOf(unitsOf(trimmedNow))
   return (
     length > 1 ||
-    was.trimEnd().endsWith(` ${now.trimEnd()}`) ||
-    (length === 1 && isLabeled(now, was))
+    (TASK_BOX.test(trimmedNow) && was.trimEnd().endsWith(` ${trimmedNow}`)) ||
+    (length === 1 && isLabeled(trimmedNow, was, true))
   )
 }
 // A task's text as it is, and without its wrappers where it has any.
@@ -335,22 +379,30 @@ const keepTask = (before: string, after: string): boolean | undefined => {
 function keepStart(before: string, after: string, inTask = false): boolean {
   if (
     isCut(before, after, inTask) ||
-    (inTask && isLabeled(before, after) && contentOf(unitsOf(before)).length > 1)
+    (inTask &&
+      before.length > 1 &&
+      isLabeled(before, after) &&
+      contentOf(unitsOf(before)).length > 1)
   ) {
     return true
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
+  const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
+  // The leading punctuation may be cut, or get spaces, one currency sign, a list checkbox, or more
+  // marks of a heading or quote. Any other is what a mask puts there.
+  if (
+    wasLead.length === before.length ||
+    nowLead.length === after.length ||
+    !isCompatibleLead(wasLead, nowLead, sameFirst) ||
+    (!sameFirst && before.codePointAt(wasLead.length) !== after.codePointAt(nowLead.length))
+  ) {
+    return false
+  }
   const [left, right] = [
     unitsOf(before.slice(wasLead.length)),
     unitsOf(after.slice(nowLead.length)),
   ]
   const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
-  const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
-  // The leading punctuation may be cut, or get spaces, one currency sign, a list checkbox, or more
-  // marks of a heading or quote. Any other is what a mask puts there.
-  if (left.length === 0 || right.length === 0 || !isCompatibleLead(wasLead, nowLead, sameFirst)) {
-    return false
-  }
   const [revLeft, revRight] = [left.toReversed(), right.toReversed()]
   const tail = shared(revLeft, revRight)
   const trimTail =
