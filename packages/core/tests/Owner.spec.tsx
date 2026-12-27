@@ -439,6 +439,28 @@ describe('a caret in a value the owner made of an edit', () => {
     }
   )
 
+  it.each([
+    ['replaced task text behind a checkbox', 'a- [ ] buy milk', '- [ ] buy milk', '- [ ] xyz'],
+    ['a mutated digit in a formatted amount', '51234', '1234', '1,239 USD'],
+  ])(
+    'drops a start caret when the owner changes more than marks or formatting: %s',
+    async (_name, initial, left, replaced) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        render(<Changing initial={initial} transform={() => replaced} />)
+        const input = caret(1)
+        const restore = vi.spyOn(input, 'setSelectionRange')
+        fireEvent.input(input, { target: { value: left, selectionStart: 0, selectionEnd: 0 } })
+        expect(input.value).toBe(replaced)
+        expect(restore).not.toHaveBeenCalled()
+        await new Promise<void>((resolve) => queueMicrotask(resolve))
+        expect(warn).toHaveBeenCalledOnce()
+      } finally {
+        warn.mockRestore()
+      }
+    }
+  )
+
   it('drops a range when carried start passes carried end', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
