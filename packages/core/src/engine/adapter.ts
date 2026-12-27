@@ -148,12 +148,13 @@ const HEADING_OR_QUOTE = /^( ?)(?:(#)#*|(>)[> ]*) /u
 const bareMarks = (lead: string): string =>
   bareLead(lead.replace(LIST_BOX, '$1').replace(HEADING_OR_QUOTE, '$1$2$3'))
 const TASK_BOX = /^([> ]*(?:[-*+] )?)\[[ X\p{P}\p{Sm}]\]( ?)/u
-// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**` or `_`, or a code
+// A balanced inline Markdown wrapper at the start of a text, such as `~~`, `**` or `_`, and a code
 // span, which may have a space at either end that isn't shown.
-const WRAPPER = /^(?:(~~|\*\*|__|[*_])(\S|\S.*?\S)\1|` ?(\S|\S.*?\S) ?`)(?=$|[\s\p{P}])/u
+const WRAPPER = /^(~~|\*\*|__|[*_])(\S|\S.*?\S)\1(?=$|[\s\p{P}])/u
+const CODE = /^` ?(\S|\S.*?\S) ?`(?=$|[\s\p{P}])/u
 // Task text without the wrappers it starts with. They nest a few deep, as in `~~***text***~~`.
 const unwrapTask = (text: string, depth = 4): string =>
-  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2$3'), depth - 1)
+  depth === 0 ? text : unwrapTask(text.replace(WRAPPER, '$2').replace(CODE, '$1'), depth - 1)
 // Leading decimal-digit visual units (counts visual units, avoiding UTF-16 length skew on astral digits).
 const leadingDigits = (bare: string[]): string[] => {
   const end = bare.findIndex((unit) => !DIGIT.test(unit))
@@ -189,7 +190,7 @@ const pastBoxes = (before: string, after: string): [string, string, boolean] => 
   }
 }
 // What a label ends in, and the wrappers that may come between it and the text of its task.
-const LABEL_END = /[ :\uFF1A\p{Pe}](?:~~|\*\*|__|[*_`])*$/u
+const LABEL_END = /[ :\uFF1A\p{Pe}][~*_`]*$/u
 // Whether a label was put in between a checkbox and the whole of its text: `- [ ] Urgent: buy milk`.
 // Text that is now part of a word, or that has only marks before it, as from a mask, has no label.
 const hasLabel = (was: string, now: string): boolean => {
