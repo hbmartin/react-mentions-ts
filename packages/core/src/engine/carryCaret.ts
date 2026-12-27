@@ -457,20 +457,24 @@ const MAX_DATE = 40
 // Month names and abbreviations across English, German, French, Spanish, Italian, Portuguese,
 // Dutch, and Nordic languages (input is already upper-cased by `letters`).
 const MONTH =
-  /^(?:(?:OF|DE) |)(?:J[AÄ]N(?:[NUV]\p{L}*|EIRO|)|ENE(?:RO|)|GEN(?:N\p{L}*|)|F[EÉ][BV](?:[BR]\p{L}*|ER\p{L}*|)|M[AÄ]R(?:CH|TS|[SZ]O?|[CÇ]O|)|MR[TZ]|MAART|MA[IJY]O?|MEI|MAG(?:G\p{L}*|)|A[BPV]R(?:I\p{L}*|)|JU(?:[LN](?:[EIY]|[IH]O|)|IN|IL(?:L\p{L}*|))|GIU(?:G\p{L}*|)|LUG(?:L\p{L}*|)|AUG(?:U\p{L}*|)|AGO(?:S\p{L}*|)|AO[UÛ]T?|(?:SEPT?|SETT?|NOV|D(?:[EÉ]C|EZ|ES|IC))(?:I?EM\p{L}*|)|O(?:[CKT]T|UT)(?:[OU]B\p{L}*|))(?=[.,]? )/u
-// Words that are months in some language, where they are no date: `5 may items 10:00`, `may 5 or
-// 10:00`, and those that no language puts before the day (`set 20 at 10:00`).
+  /^(?:(?:OF|DE) |)(?:J[AÄ]N(?:[NUV]\p{L}*|EIRO|)|ENE(?:RO|)|GEN(?:N\p{L}*|)|F[EÉ][BV](?:[BR]\p{L}*|ER\p{L}*|)|M[AÄ]R(?:CH|TS|[SZ]O?|[CÇ]O|)|MR[TZ]|MAART|MA[IJY]O?|MEI|MAG(?:G\p{L}*|)|A[BPV]R(?:I\p{L}*|)|JU(?:[LN](?:[EIY]|[IH]O|)|IN|IL(?:L\p{L}*|))|GIU(?:G\p{L}*|)|LUG(?:L\p{L}*|)|AUG(?:U\p{L}*|)|AGO(?:S\p{L}*|)|AO[UÛ]T?|(?:SEPT?|SETT?|NOV|D(?:[EÉ]C|EZ|ES|IC))(?:I?EM\p{L}*|)|O(?:[CKT]T|UT)(?:[OU]B\p{L}*|))(?=[.,]* )/u
+// Months that are also English words, where they are no date: `5 may items 10:00`, `may 5 or 10:00`,
+// not `5 May around 10:00`.
 const NO_MONTH =
-  /^(?:MA(?:Y|R|RCH)|DEC|SET|OUT|AGO|GEN|LUG|MAG|DES) (?:\p{Nd}+ OR |(?:\p{Nd}+ |)(?!FROM |UNTIL |BEFORE |AFTER |\p{L}+DAY )\p{L}{4})/u
+  /^(?:MAY|MARCH|SET|OUT) (?:\p{Nd}+ OR |(?:\p{Nd}+ |)(?!(?:FROM|UNTIL|TILL|SINCE|BEFORE|AFTER|AROUND|ABOUT|CIRCA|D?ALLE|DESDE|VERSO|\p{L}+DAY) )\p{L}{4})/u
+// Those that no language puts before the day: `set 20 at 10:00`.
 const DAY_FIRST = /^(?:SET|OUT|AGO|GEN|LUG|MAG|DES)[., ]/u
 const DATE_NUM =
   /^[~=<]?\p{Nd}+(?:[:./-]\p{Nd}|[年月년월]|, (?:19|20)\d\d(?!\p{Nd})| \p{L}+ (?:19|20)\d\d(?:$|[^\p{L}\p{N}]))/u
-const DAY_LEAD = /^[~=<]?(?:(\p{Nd}{1,2})(?:\p{L}{1,2}|\.|) |)/u
-const MONTH_DAY = /^[.,]? \p{Nd}{1,2}(?:\p{L}{1,2}|)(?=[.,]? )/u
+// The day before or after a month's name, or a range of them: `27-28 May`, `December 27 and 28`.
+const DAY_LEAD =
+  /^[~=<]?(?:(\p{Nd}{1,2})(?:\p{L}{1,2}|\.|)(?:(?: ?[\p{Pd}/&] ?| (?:AND|UND|ET?|Y|OG|EN|TO|BIS|A) )\p{Nd}{1,2}(?:\p{L}{1,2}|\.|)|) |)/u
+const MONTH_DAY =
+  /^[.,]? \p{Nd}{1,2}(?:\p{L}{1,2}|\.|)(?:(?: ?[\p{Pd}/&] ?| (?:AND|UND|ET?|Y|OG|EN|TO|BIS|A) )\p{Nd}{1,2}(?:\p{L}{1,2}|\.|)|)(?=[.,]? )/u
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
-// that ends the date.
-const TIME_TAIL = /^(?:[.,]? \p{L}+|)[.,]? [\p{Nd}\p{Ps}\p{Pd}]/u
-const YEAR_TAIL = /^[.,]?(?: \p{L}{1,3}|) (?:19|20)\d\d$/u
+// that ends the date, maybe after a weekday: `27 December (Sunday), 2026`.
+const TIME_TAIL = /^(?:[.,]? \p{L}+|)[.,]? [\p{Nd}\p{Ps}\p{Pd}@]/u
+const YEAR_TAIL = /^[.,]*(?: \p{L}{1,3}| \(\p{L}+\.?\),?|(?<=,) \p{L}+,|) (?:19|20)\d\d$/u
 const DATE_END =
   /\p{Nd}(?:[:/]\p{Nd}{2}(?: [AP]M)?|[./-]\p{Nd}+[./-]\p{Nd}{2,4}|\p{Nd}{3}[./-]\p{Nd}+[./-]\p{Nd})$/u
 // A date or time that is all digits (`27.12.`, `2026年`), or was cut from its month (`December 27,
