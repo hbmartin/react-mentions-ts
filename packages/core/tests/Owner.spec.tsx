@@ -176,6 +176,13 @@ describe('a caret in a value the owner made of an edit', () => {
       '- [x] task one',
     ],
     [
+      'a ticked one-letter box',
+      'a- [ ] a',
+      '- [ ] a',
+      (value: string) => value.replace('[ ]', '[x]'),
+      '- [x] a',
+    ],
+    [
       'a collapsed tab after a bullet',
       'a-\tcall  Sam...',
       '-\tcall  Sam...',
@@ -188,6 +195,20 @@ describe('a caret in a value the owner made of an edit', () => {
       '5 €',
       (value: string) => value.replace(/^(\d+) €$/, '$1,00 €'),
       '5,00 €',
+    ],
+    [
+      'an amount that gets decimals without a space',
+      '1,25 €',
+      '5 €',
+      (value: string) => value.replace(/^(\d+) €$/, '$1.00€'),
+      '5.00€',
+    ],
+    [
+      'an escaped angle bracket',
+      'xA<B',
+      'A<B',
+      (value: string) => value.replaceAll('<', '&lt;'),
+      'A&lt;B',
     ],
     [
       'minutes that get a zero',
@@ -645,6 +666,15 @@ describe('the development warning for a dropped caret', () => {
       'a b',
       () => 'abracadabra',
       'abracadabra',
+    ],
+    ['prefixed with a second currency sign and space', 'x$12', '$12', () => '$$ 12', '$$ 12'],
+    ['masked with a dash inside brackets', 'a((xy))', '((xy))', () => '((-xy))', '((-xy))'],
+    [
+      'replaced with an unrelated subsequence inside parentheses',
+      'a(b)',
+      '(b)',
+      () => '(b-anana)',
+      '(b-anana)',
     ],
   ] as const)(
     'warns when the caret is at the start and the owner keeps nothing that followed it: %s',

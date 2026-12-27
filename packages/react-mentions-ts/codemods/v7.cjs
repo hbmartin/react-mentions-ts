@@ -244,9 +244,11 @@ module.exports = function migrate(file, api, options = {}) {
     )
   const regionCache = new Map()
   const typeCache = new Map()
+  const exportedTypeCache = new Map()
   const paramCache = new Map()
   const exprNameCache = new Map()
   const sharedCache = new Map()
+  const sharedTypeCache = new Map()
   const cached = (cache, key, build) => {
     let map = cache.get(key)
     if (!map) {
@@ -384,26 +386,51 @@ module.exports = function migrate(file, api, options = {}) {
     }
     return names.length > 0 ? names.join('.') : undefined
   }
-  // Whether a block exports a type of this name with its declaration, `export type T = ...`.
-  const exportsType = (block, name) => {
-    const types = new Set()
-    for (const stmt of block.body) {
-      if (stmt.type === 'ExportNamedDeclaration') collectTypeStmt(types, stmt)
+  // Type-only names a namespace block exports with its declarations (or implicitly in an ambient
+  // block with no export list).
+  const exportedTypes = (part) => {
+    const block = part.node
+    let types = exportedTypeCache.get(block)
+    if (!types) {
+      if (ambient(part) && !hasExportList(block)) {
+        types = regionTypes(part) ?? new Set()
+      } else {
+        types = new Set()
+        for (const stmt of block.body) {
+          if (stmt.type === 'ExportNamedDeclaration') collectTypeStmt(types, stmt)
+        }
+      }
+      exportedTypeCache.set(block, types)
     }
-    return types.has(name)
+    return types
   }
   let moduleBlocks
   const allModuleBlocks = () => (moduleBlocks ??= root.find(j.TSModuleBlock).paths())
+  // Type-only names exported across all parts of a namespace.
+  const sharedTypes = (declaration) => {
+    const namespace = namespaceOf(declaration)
+    if (!namespace) return undefined
+    let types = sharedTypeCache.get(namespace)
+    if (!types) {
+      types = new Set()
+      for (const part of allModuleBlocks()) {
+        if (namespaceOf(part) !== namespace) continue
+        for (const name of exportedTypes(part)) types.add(name)
+      }
+      sharedTypeCache.set(namespace, types)
+    }
+    return types
+  }
   // Whether `name` resolves to a type-only declaration before any outer value binding.
   const isTypeShadowed = (from, name) => {
     for (let at = from; at; at = at.parentPath) {
       if (at !== from && regionBindings(at)?.has(name)) return false
       if (
         at.parentPath?.value?.type === 'TSModuleDeclaration' &&
-        at.parentPath !== from.parentPath &&
-        sharedNames(at.parentPath)?.has(name)
+        at.parentPath !== from.parentPath
       ) {
-        return false
+        if (sharedNames(at.parentPath)?.has(name)) return false
+        if (sharedTypes(at.parentPath)?.has(name)) return true
       }
       if (regionTypes(at)?.has(name)) return true
     }
@@ -415,10 +442,25 @@ module.exports = function migrate(file, api, options = {}) {
     if (!namespace) return undefined
     return cached(sharedCache, namespace, (names) => {
       const record = (name, ids) => {
-        if (ids.length > 0) names.set(name, [...(names.get(name) ?? []), ...ids])
+        if (ids.length === 0) return false
+        const existing = names.get(name)
+        if (!existing) {
+          names.set(name, [...ids])
+          return true
+        }
+        let added = false
+        for (const id of ids) {
+          if (!existing.includes(id)) {
+            existing.push(id)
+            added = true
+          }
+        }
+        return added
       }
-      // Listed names of types that this part exports, by the name they are exported under.
-      const merged = []
+      const namespaceTypes = sharedTypes(declaration)
+      // Export-list specifiers not satisfied by a local value binding or shadowed by a private
+      // local type. Same-namespace values win over outer scopes and propagate to a fixed point.
+      const deferred = []
       for (const part of allModuleBlocks()) {
         if (namespaceOf(part) !== namespace) continue
         const bindings = regionBindings(part)
@@ -437,6 +479,8 @@ module.exports = function migrate(file, api, options = {}) {
             })
           )
         }
+        const localTypes = regionTypes(part)
+        const localExportedTypes = exportedTypes(part)
         part.get('body').each((stmtPath) => {
           const stmt = stmtPath.value
           if (
@@ -452,31 +496,51 @@ module.exports = function migrate(file, api, options = {}) {
             // The name can be in quotes: `export { template as "FORMAT" }`.
             const exportedName = specifierName(spec.exported)
             if (!exportedName) return
-            const localIds = bindings.get(spec.local.name)
+            const localName = spec.local.name
+            const localIds = bindings.get(localName)
             if (localIds) {
               record(exportedName, localIds)
               return
             }
-            if (exportsType(part.node, spec.local.name)) {
-              merged.push([exportedName, spec.local.name])
+            const localExportedType = localExportedTypes.has(localName)
+            if (!localExportedType && localTypes?.has(localName)) {
               return
             }
-            if (isTypeShadowed(part, spec.local.name)) {
-              return
-            }
-            const outer = lookup(part.parent.parentPath, spec.local.name)
-            if (outer) {
-              record(
-                exportedName,
-                outer.declared ? [outer.declared] : (outer.shared ?? [specPath.get('exported')])
-              )
-            }
+            deferred.push({ part, specPath, localName, exportedName, localExportedType })
           })
         })
       }
-      // An exported type is one name with the value that another part exports under it, so a
-      // list that exports the type exports that value too.
-      for (const [exportedName, name] of merged) record(exportedName, names.get(name) ?? [])
+      const propagate = () => {
+        let changed = true
+        while (changed) {
+          changed = false
+          for (const { localName, exportedName } of deferred) {
+            const found = names.get(localName)
+            if (found && record(exportedName, found)) changed = true
+          }
+        }
+      }
+      propagate()
+      let resolvedOuter = false
+      for (const { part, specPath, localName, exportedName, localExportedType } of deferred) {
+        if (localExportedType || names.has(localName) || namespaceTypes?.has(localName)) {
+          continue
+        }
+        if (isTypeShadowed(part, localName)) {
+          continue
+        }
+        const outer = lookup(part.parent.parentPath, localName)
+        if (
+          outer &&
+          record(
+            exportedName,
+            outer.declared ? [outer.declared] : (outer.shared ?? [specPath.get('exported')])
+          )
+        ) {
+          resolvedOuter = true
+        }
+      }
+      if (resolvedOuter) propagate()
     })
   }
   // The declaration of a name that the code at this path sees, walking outward by lexical
