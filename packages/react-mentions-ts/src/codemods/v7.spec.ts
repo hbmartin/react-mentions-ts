@@ -1288,6 +1288,26 @@ describe('names of a block', () => {
     })
 
     it.each([
+      'declare namespace Editor { function B(): string; export { B as A, A as FORMAT } }',
+      'declare namespace Editor { export { A as FORMAT } }\ndeclare namespace Editor { type B = string; export { B as A } }',
+      'const B = "@__id__"\ndeclare namespace Editor { export { A as FORMAT, B as A } }',
+    ])('reads a name from the outer scope when only an export list makes it: %s', (parts) => {
+      const withOuter = (outer: string) =>
+        lines(
+          outer,
+          "const FORMAT = '#__id__'",
+          parts,
+          'namespace Editor { export const a = <Box><Mention trigger="#" markup={FORMAT} /></Box> }'
+        )
+      expect(withOuter('type A = number').output).toContain('createMarkupSerializer("#__id__")')
+      const value = withOuter("const A = '@__id__'")
+      expect(value.output).toBeUndefined()
+      expect(value.report).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('Review dynamic')
+      )
+    })
+
+    it.each([
       [
         'a nested namespace value past an enclosing type',
         'declare namespace App { type T = number; export namespace Editor { export { T as FORMAT } } }',

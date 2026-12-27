@@ -35,15 +35,16 @@ const ENTITIES: Record<string, string> = {
 }
 
 // A case-folded text as one that stays at the start is compared: with a run of white space as one
-// space, any quotation mark or escaped HTML character as the same one, a ticked leading checkbox
-// as an empty one, and without what only sets an emoji's look.
+// space, any quotation mark or escaped HTML character as the same one, and without what only sets
+// an emoji's look.
 const plain = (folded: string) =>
   folded
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? '"')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
-    .replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
+// A plain text with a ticked leading checkbox as an empty one.
+const unticked = (text: string) => text.replace(/^([\p{P}\p{Sm}\s]*)\[X\](?= |$)/u, '$1[ ]')
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
@@ -114,19 +115,30 @@ const holdsWord = (edge: string[]): boolean => {
   const first = edge.findIndex((unit) => isContent(unit))
   return first !== -1 && (contentOf(edge).length > 1 || edge.includes(' ', first))
 }
-// Whether `whole` has every unit of `part` in order with only characters from `fill` between them.
-const isWithin = (part: string[], whole: string[], fill: string): boolean => {
+// What an owner puts in beside zeros to pad a number, time or price, or to escape a character.
+const FILL = /^[.,٫．，:\\\p{Pd}]$/u
+// Whether `whole` has every unit of `part` in order, with only padding between them.
+const isWithin = (part: string[], whole: string[], zero: string): boolean => {
   let found = 0
   for (const unit of whole) {
     if (unit === part[found]) {
       found += 1
-    } else if (!fill.includes(unit)) {
+    } else if (unit !== zero && !FILL.test(unit)) {
       return false
     }
   }
   return found === part.length
 }
 const bareLead = (lead: string): string => lead.replaceAll(/[\p{Sc} ]/gu, '')
+// Leading punctuation with a heading or quote of any depth as the same, and without a checkbox.
+// Only a space after them tells these from a mask.
+const bareMarks = (lead: string): string =>
+  bareLead(lead.replace(/^(?:(#)#*|(>)[> ]*) /u, '$1$2').replace(/\[[ \p{P}\p{Sm}]\] /u, ''))
+// What is before a leading checkbox, whatever its mark says of the task, or undefined for none.
+const beforeBox = (text: string): string | undefined =>
+  /^([\p{P}\p{Sm}\s]*?)\[[ \p{P}\p{Sm}]\](?: |$)/u.exec(text)?.[1]
+// The digits that a list of letters and digits starts with.
+const numberOf = (bare: string[]): string => bare.join('').replace(/\P{Nd}.*/u, '')
 
 // Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
@@ -135,7 +147,13 @@ function keepStart(before: string, after: string): boolean {
   if (before === '' || after === '') {
     return false
   }
-  if (after.startsWith(before) || before.includes(after)) {
+  const box = beforeBox(before)
+  if (
+    after.startsWith(before) ||
+    before.includes(after) ||
+    // A checkbox is as good as a word: the task's text and state are what comes later.
+    (box !== undefined && box === beforeBox(after))
+  ) {
     return true
   }
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
@@ -145,14 +163,17 @@ function keepStart(before: string, after: string): boolean {
   ]
   const [wasBare, nowBare] = [contentOf(left), contentOf(right)]
   const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
-  // The leading punctuation may be cut, or get spaces or one currency sign. Any other is what a
-  // mask puts there.
+  // The leading punctuation may be cut, or get spaces, one currency sign, a checkbox, or more marks
+  // of a heading or quote. Any other is what a mask puts there.
   if (
     left.length === 0 ||
     right.length === 0 ||
     !(
       wasLead.includes(nowLead) ||
-      (sameFirst && bareLead(wasLead) === bareLead(nowLead) && !/\p{Sc}.*\p{Sc}/u.test(nowLead))
+      (sameFirst &&
+        (bareLead(wasLead) === bareLead(nowLead) ||
+          bareMarks(`${wasLead} `) === bareMarks(nowLead)) &&
+        !/\p{Sc}.*\p{Sc}/u.test(nowLead))
     )
   ) {
     return false
@@ -175,20 +196,22 @@ function keepStart(before: string, after: string): boolean {
   const start = shared(left, right)
   const kept = shared(wasBare, nowBare)
   const [leftTight, rightTight] = [left, right].map((units) => units.filter((unit) => unit !== ' '))
-  const zero = DIGIT.test(left[0]) ? zeroOf(left[0]) : ''
-  const fill = zero && `${zero}.,٫．，`
+  const number = numberOf(wasBare)
+  const digit = wasBare.find((unit) => DIGIT.test(unit)) ?? ''
+  const zero = digit === '' ? '' : zeroOf(digit)
   return (
     holdsWord(left.slice(0, start)) ||
     holdsWord(revLeft.slice(0, Math.min(tail, left.length - start, right.length - start))) ||
-    // A first word of one letter or digit is still whole, and only spaces or decimal/zero padding
-    // were put in or taken out: `5 €` as `5,00 €`/`5.00€`, `٥ €` as `٥٫٠٠ €`, `1:5` as `1:05`.
+    // A first word of one letter or digit is still whole, and only spaces or padding were put in
+    // or taken out: `5 €` as `5,00 €`, `٥ €` as `٥٫٠٠ €`, `A-1` as `A-01`, `9-5` as `9:00-5:00`.
     ([...left.slice(1, 2), ...right.slice(1, 2)].every((unit) => !isContent(unit)) &&
-      (isWithin(leftTight, rightTight, fill) || isWithin(rightTight, leftTight, fill))) ||
-    // The same content units grouped anew, or digits grouped anew and cut or zero-padded to length.
+      (isWithin(leftTight, rightTight, zero) || isWithin(rightTight, leftTight, zero))) ||
+    // The same content units grouped anew. When three or more are left, some at the end may be
+    // cut, and a number may be zero-padded to length or get a unit: `930` as `9:30 AM`.
     (kept >= 2 && wasBare.length === kept && nowBare.length === kept) ||
     (kept > 2 &&
-      [...wasBare, ...nowBare].every((unit) => DIGIT.test(unit)) &&
-      nowBare.slice(wasBare.length).every((unit) => unit === zero))
+      (nowBare.length === kept ||
+        (number.length > 2 && numberOf(nowBare).slice(number.length).replaceAll(zero, '') === '')))
   )
 }
 
@@ -207,9 +230,11 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
   }
   if (at === 0 && !atEnd) {
     const [foldedText, foldedNext] = [letters(text), letters(next)]
+    const [was, now] = [plain(foldedText), plain(foldedNext)]
     return foldedNext.startsWith(foldedText) ||
       foldedText.includes(foldedNext) ||
-      keepStart(plain(foldedText), plain(foldedNext))
+      keepStart(was, now) ||
+      keepStart(unticked(was), unticked(now))
       ? at
       : null
   }

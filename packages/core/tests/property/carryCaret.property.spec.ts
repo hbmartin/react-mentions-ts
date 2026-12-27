@@ -291,6 +291,63 @@ describe('carryCaret', () => {
   })
 
   test.prop([
+    fc.integer({ min: 100, max: 99_999_999 }),
+    fc.constantFrom(',', '.', ' ', '\u00a0', '\u2019'),
+    fc.constantFrom('', '.00', ',00'),
+    fc.constantFrom('', ' ', '\u00a0'),
+    fc.constantFrom('USD', 'kr', 'kg', 'AM', '%', '\u20AC'),
+    fc.constantFrom('', '$', '- ', '+'),
+  ])(
+    'stays at the start of a number that is grouped and gets a unit',
+    (amount, separator, decimals, space, unit, lead) => {
+      const grouped = String(amount).replaceAll(/\B(?=(?:\d{3})+$)/g, separator)
+      const next = lead + grouped + decimals + space + unit
+      expect(carryCaret(lead + String(amount), place(''), next)).toBe(0)
+    }
+  )
+
+  // Digit zeros of ASCII, Arabic, Persian, Devanagari, Bengali, Tibetan, Burmese, Adlam and
+  // double-struck, which follow other digits.
+  test.prop([
+    fc.constantFrom(0x30, 0x6_60, 0x6_f0, 0x9_66, 0x9_e6, 0xf_20, 0x10_40, 0x1_e9_50, 0x1_d7_d8),
+    fc.integer({ min: 1, max: 9 }),
+    fc.integer({ min: 1, max: 9 }),
+    fc.constantFrom('.', ',', '\u066B'),
+    fc.constantFrom('/', ':', '-'),
+  ])(
+    'stays at the start when zeros of any script are put in or taken out',
+    (zero, first, second, point, separator) => {
+      const [none, one, two] = [0, first, second].map((digit) => String.fromCodePoint(zero + digit))
+      for (const [short, long] of [
+        [`${one} \u20AC`, `${one}${point}${none}${none} \u20AC`],
+        [`${one}${separator}${two}`, `${one}${separator}${none}${two}`],
+        [`A-${two}`, `A-${none}${none}${two}`],
+        [`${one}${two}${one}${two}`, `${one}\u066C${two}${one}${two}${point}${none}${none}`],
+      ]) {
+        expect(carryCaret(short, place(''), long)).toBe(0)
+        expect(carryCaret(long, place(''), short)).toBe(0)
+      }
+    }
+  )
+
+  test.prop([
+    fc.constantFrom('', '- ', '* ', '+ ', '> - '),
+    fc.constantFrom(...' x-/~>*!?'),
+    fc.constantFrom(...' x-/~>*!?'),
+    fc.stringMatching(/^[a-z]{1,6}(?: [a-z]{1,6}){0,2}$/),
+    fc.constantFrom('', '~~', '**', '_', '`'),
+    fc.constantFrom('', '!', ' (done)'),
+  ])(
+    'stays at the start of a task whose box, look or end changes',
+    (lead, was, now, task, look, end) => {
+      const before = `${lead}[${was}] ${task}`
+      const after = `${lead}[${now}] ${look}${task}${look}${end}`
+      expect(carryCaret(before, place(''), after)).toBe(0)
+      expect(carryCaret(after, place(''), before)).toBe(0)
+    }
+  )
+
+  test.prop([
     fc.stringMatching(/^[1-9]\d{6,19}$/),
     fc.integer({ min: 2, max: 5 }),
     fc.integer({ min: 4, max: 16 }),
@@ -363,6 +420,52 @@ describe('carryCaret', () => {
 
   it('is nowhere when the other case of a letter has another length and neither side is left', () => {
     expect(carryCaret('aİ', place('a'), 'i\u0307')).toBeNull()
+  })
+
+  it.each([
+    ['#title here', '## title here'],
+    ['>quote here', '>> quote here'],
+    ['> quote here', '> > quote here!'],
+    ['- item one', '- [ ] item one'],
+    ['-item one', '- [x] item one'],
+    ['- [ ] item one', '- item one'],
+    ['##Title here', '## Title here'],
+    ['##Title here', '### Title here'],
+    ['>>quote here', '>> quote here'],
+    ['- [ ]item one', '- [ ] item one'],
+    ['- [x]item one', '- [x] item one'],
+    ['##5', '##$5'],
+  ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
+    expect(carryCaret(was, place(''), now)).toBe(0)
+  })
+
+  it.each([
+    ['9-17', '9:00 - 17:00'],
+    ['5 €', '5,– €'],
+    ['x=.5', 'x=0.5'],
+    ['x*', 'x\\*'],
+    ['1234 USD', '1,234.00 EUR'],
+    ['1234', '1,234 m²'],
+    ['1234', '1,234 m2'],
+    ['A 123 456 789', 'A12 345 678'],
+    ['a,b,c,d', 'a, b, c'],
+  ])(
+    'stays at the start when text is padded, or grouped with a cut or a unit: %j to %j',
+    (was, now) => {
+      expect(carryCaret(was, place(''), now)).toBe(0)
+    }
+  )
+
+  // Marks of a mask, another list mark, and digits that are neither there before nor padding.
+  it.each([
+    ['#12', '##12#'],
+    ['-ab', '-[-]ab]'],
+    ['- [ ] abc', '* [ ] xyz'],
+    ['123', '1-2-3-4 USD'],
+    ['A-1', 'A-91'],
+    ['9-5', '9:30-5'],
+  ])('is nowhere at the start when that is more than marks or padding: %j to %j', (was, now) => {
+    expect(carryCaret(was, place(''), now)).toBeNull()
   })
 
   it('is nowhere at the start when what followed it is replaced or wrapped', () => {
