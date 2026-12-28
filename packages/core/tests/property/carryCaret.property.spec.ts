@@ -522,6 +522,17 @@ describe('carryCaret', () => {
     ['- [ ] 買牛奶', '- [ ] <Due 27 December 2026, 10:00 買牛奶>吧'],
     ['- [ ] buy milk', '- [ ] <b>@alice (waiting on design review) buy milk</b>'],
     ['- [ ] buy milk', '- [ ] <b>"TODO" (waiting on design review) buy milk</b>'],
+    ['- [ ] buy milk', '- [ ] <br/>TODO **waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] <br />TODO **waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] <b >TODO **waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] <my_tag>TODO **waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] <o:p>TODO **waiting on design review** buy milk'],
+    ['- [ ] buy milk', '- [ ] <details open>TODO **waiting on design review** buy milk'],
+    [
+      '- [ ] buy milk',
+      '- [ ] <input checked disabled />TODO **waiting on design review** buy milk',
+    ],
+    ['- [ ] buy milk', '- [ ] <br/>Due 27 December 2026, 10:00 buy milk'],
     // Every arrow, bullet, check mark and emoji that sets a label off.
     ['- [ ] buy milk', '- [ ] Waiting on design review => buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review ~> buy milk'],
@@ -569,6 +580,14 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] *Waiting on it\'s 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on it\'s 買"**最終**"設計 review** buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on `"` 買"*最終*"設計 review* buy milk'],
+    // Quotation marks around a code span count, those that are apostrophes don't.
+    ['- [ ] buy milk', '- [ ] *Waiting on "the `x` thing" 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on "`x`" 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on 6\'2" 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on 5"x7" 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on "a"b 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on the 90’s 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on &quot;it&#39;s&quot; 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy (1) * 2', '- [ ] TODO: *buy (1) * 2*'],
     ['- [ ] a: * 2', '- [ ] TODO: *a: * 2*'],
     ['- [ ] a] * 2', '- [ ] TODO: *a] * 2*'],
@@ -669,6 +688,16 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Lembrete 27 out desde 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Påminnelse 27 des klokka 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 December @ 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder May 5th evening 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder May 5th between 10:00–11:30 buy milk'],
+    ['- [ ] buy milk', '- [ ] Deadline May 5th Thurs 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Deadline of December 27, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Deadline of May 5, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Mañana de diciembre 27, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 5 of May 2026 evening 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 5 of May 2026 review 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reminder 5 of March between 10:00–11:30 buy milk'],
+    ['- [ ] buy milk', '- [ ] Reunião 5 de set sexta 10:00 buy milk'],
     // A weekday between the day and month and the year.
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sunday), 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sun.) 2026 buy milk'],
@@ -755,6 +784,21 @@ describe('carryCaret', () => {
     ['- [ ] rename _id', '- [ ] TODO: _rename _id_'],
     ['- [ ] buy *milk', '- [ ] *buy *milk*'],
     ['- [ ] buy *milk\n- [ ] next', '- [ ] *buy *milk*\n- [ ] next'],
+    // The same where words were put in or changed, or a label.
+    ['- [ ] rename _id', '- [ ] _rename _id column_'],
+    ['- [ ] rename _id', '- [ ] _rename the _id_'],
+    ['- [ ] rename _id\n- [ ] next', '- [ ] _rename _id column_\n- [ ] next'],
+    ['- [ ] buy *milk', '- [ ] *buy *milk and eggs*'],
+    ['- [ ] buy *milk', '- [ ] TODO: *buy *milk and eggs*'],
+    ['- [ ] fix _id in users', '- [ ] _fix _id in accounts_'],
+    ['- [ ] _rename _id_', '- [ ] TODO: rename _id'],
+    ['- [ ] *buy *milk*', '- [ ] Urgent: buy *milk'],
+    ['- [ ] TODO: buy *milk', '- [ ] *buy *milk*'],
+    // The same where the text ends in such marks of its own.
+    ['- [ ] check a==', '- [x] ==check a===='],
+    ['- [ ] check a==', '- [x] ==check the a===='],
+    ['- [ ] check a==', '- [x] ==check a==== soon'],
+    ['- [ ] set flag==', '- [ ] TODO: ==set flag===='],
     // The same with more text after it.
     ['- [ ] rename _id', '- [ ] _rename _id_ soon'],
     ['- [ ] rename _id', '- [ ] _rename _id_!'],
@@ -774,6 +818,11 @@ describe('carryCaret', () => {
     ['- [ ] 買牛奶', '- [ ] **TODO:****買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] _TODO: _**買牛奶**吧'],
     ['- [ ] 買牛奶', '- [ ] *TODO:***買牛奶**吧'],
+    // A stray mark of the label's own, which none of those marks close.
+    ['- [ ] 買牛奶', '- [ ] *.ts: **買牛奶**吧'],
+    ['- [ ] 買牛奶', '- [ ] *TODO: **買牛奶**吧'],
+    ['- [ ] *buy* milk', '- [ ] *.ts **P1:***buy* milk'],
+    ['- [ ] _buy_ milk', '- [ ] _id **P1:**_buy_ milk soon'],
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
@@ -920,6 +969,10 @@ describe('carryCaret', () => {
     ).toBeNull()
     expect(
       carryCaret('- [ ] buy milk', place(''), `- [ ] ${' *a:**b'.repeat(36)}${' `x'.repeat(8_000)}`)
+    ).toBeNull()
+    // Many marks before a long text with no quotation mark in it.
+    expect(
+      carryCaret('- [ ] b milk', place(''), `- [ ] 買${' *b'.repeat(8_000)} ${'x'.repeat(200_000)}`)
     ).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
   })
@@ -1069,6 +1122,7 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Piece of may 10 or 12:30 milk'],
     ['- [ ] milk', '- [ ] Thermostat set 20 at 10:00 milk'],
     ['- [ ] milk', '- [ ] Total size of set 20 at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Checking of may 5 items 10:00 milk'],
     ['- [ ] milk', '- [ ] Contractor out 10 to 12:30 milk'],
     ['- [ ] milk', '- [ ] Somebody may 10 or 12:30 milk'],
     // A year at the end, with words between that make it no date.
@@ -1096,6 +1150,10 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] **Completely* unrelated prose **P1** milk'],
     ['- [ ] milk', '- [ ] *Completely unrelated (foo) * milk'],
     ['- [ ] milk', '- [ ] _Completely unrelated (foo) _ milk'],
+    ['- [ ] milk', '- [ ] *Completely unrelated* prose (foo) milk'],
+    ['- [ ] milk', '- [ ] *Completely unrelated* prose (foo) 10:00 milk'],
+    ['- [ ] milk', '- [ ] (completely unrelated prose) and (more unrelated prose) milk'],
+    ['- [ ] milk', '- [ ] `npm install` then *restart the server* milk'],
     ['- [ ] buy milk', '- [ ] ~Waiting on design review: ~ buy milk'],
     ['- [ ] buy milk', '- [ ] *_Waiting on design review: *_ buy milk'],
     ['- [ ] milk', '- [ ] Note `Completely unrelated **foo:**milk`'],
@@ -1110,6 +1168,7 @@ describe('carryCaret', () => {
     ['- [ ] a', '- [x] *a *b* completely unrelated'],
     ['- [ ] a', '- [x] *a *completely unrelated*'],
     ['- [ ] a', '- [x] _a _completely unrelated_'],
+    ['- [ ] a==', '- [x] ==completely unrelated===='],
     ['- [ ] a *b', '- [x] *a *bc* completely unrelated'],
     ['- [ ] buy milk', '- [ ] ~~buy milk~~~'],
     ['- [ ] buy milk', '- [ ] ==buy milk==='],
