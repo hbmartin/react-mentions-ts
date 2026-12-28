@@ -597,6 +597,14 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] *Waiting on \\"the spec\\" 買\\"*最終*\\"設計 review* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on 5\\" 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on 買\\\\"*最終*\\\\"設計 review* buy milk'],
+    // An inch sign opens no quote, escaped or not.
+    ['- [ ] 15"モニターを買う', '- [ ] **15"**モニターを買う'],
+    ['- [ ] 15"モニターを買う', '- [ ] **15\\"**モニターを買う'],
+    ['- [ ] 15"モニターを買う\n- [ ] 27"', '- [ ] *15\\"*モニターを買う\n- [ ] 27\\"'],
+    ['- [ ] buy milk', '- [ ] *Waiting on 5" 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on 5\\" 買\\"*最終*\\"設計 review* buy milk'],
+    // One after a digit still closes a quote.
+    ['- [ ] buy milk', '- [ ] *Waiting on "版5" 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy (1) * 2', '- [ ] TODO: *buy (1) * 2*'],
     ['- [ ] a: * 2', '- [ ] TODO: *a: * 2*'],
     ['- [ ] a] * 2', '- [ ] TODO: *a] * 2*'],

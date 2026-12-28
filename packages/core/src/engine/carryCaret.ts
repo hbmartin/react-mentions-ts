@@ -281,7 +281,8 @@ const closeMarks = (
   }
   return { left, used: 0 }
 }
-// What `quoted` is at `to`, where it is `quoted` at `from`.
+// What `quoted` is at `to`, where it is `quoted` at `from`. A mark right after a digit closes a quote or
+// is an inch sign, as in `15"` or `15\"`, but opens none.
 const quotedAt = (text: string, from: number, to: number, quoted: Quoted): Quoted => {
   let plain = quoted[0]
   let escaped = quoted[1]
@@ -289,8 +290,12 @@ const quotedAt = (text: string, from: number, to: number, quoted: Quoted): Quote
   for (let at = from; at < to; at += 1) {
     const char = text[at]
     if (char === '"') {
-      plain = plain !== !isEscape
-      escaped = escaped !== isEscape
+      const isInch = /\p{Nd}/u.test(text[at - (isEscape ? 2 : 1)] ?? '')
+      if (isEscape) {
+        escaped = !escaped && !isInch
+      } else {
+        plain = !plain && !isInch
+      }
     }
     isEscape = char === '\\' && !isEscape
   }
