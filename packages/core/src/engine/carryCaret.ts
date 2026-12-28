@@ -744,18 +744,17 @@ const dayEnds = (text: string): number[] => {
 // Nor is `may 5 or 10:00`.
 const isProseWord = (word: string, hasNum: boolean): boolean =>
   word.length > 3 ? !isTimeWord(word) : hasNum && word === 'OR'
-// With no number before it for it to count, a short word is none: `5 set às 10:00`.
+// With no number before it for it to count, a short word is none, unless it is `or`: `5 set às
+// 10:00`, not `5 may or 10:00`.
 const isCounted = (after: string, hasNum = true): boolean => {
   const word = COUNTED.exec(after)?.[1]
-  return word !== undefined && !isTimeWord(word) && (hasNum || word.length > 3)
+  return word !== undefined && (hasNum ? !isTimeWord(word) : isProseWord(word, true))
 }
-// Whether the word after the month, or after the day that follows it, makes it no date.
-const hasProseWord = (text: string): boolean => {
-  const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
-  return isProseWord(word, number !== '')
-}
+// The word after a day or a range of days: `5-6 knight`, `5, knight`.
+const DAY_WORD = /^[.,]? (\p{L}+)/u
 const isNoMonth = (text: string, hasDay: boolean): boolean => {
-  if (hasProseWord(text)) {
+  const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
+  if (isProseWord(word, number !== '')) {
     return true
   }
   const head = MONTH_AMBIGUOUS.exec(text)?.[0]
@@ -772,12 +771,13 @@ const isNoMonth = (text: string, hasDay: boolean): boolean => {
   if (ends.length === 0) {
     return isCounted(tail, false)
   }
-  // A comma right after the month sets it off from no word after the day: `may, 5 knight`, not
-  // `May, 5 10:00`.
-  return (
-    (!hasDay && tail.startsWith(',') && hasProseWord(`${head} ${after}`)) ||
-    ends.some((end) => isCounted(after.slice(end)))
-  )
+  // A comma right after the month sets it off from no word after the day or days but one for a
+  // time: `may, 5-6 knight`, not `May, 5 10:00`.
+  const isSetOff = !hasDay && tail.startsWith(',')
+  return ends.some((end) => {
+    const rest = after.slice(end)
+    return isCounted(rest) || (isSetOff && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
+  })
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
 // that ends the date, maybe after a weekday: `27 December (Sunday), 2026`.
