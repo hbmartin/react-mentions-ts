@@ -709,6 +709,7 @@ const TIME_WORDS = new Set([
   'ALLE',
   'DALLE',
   'DESDE',
+  'ÀS',
   'ANTES',
   'APÓS',
   'VERS',
@@ -746,11 +747,9 @@ const dayEnds = (text: string): number[] => {
 // Nor is `may 5 or 10:00`.
 const isProseWord = (word: string, hasNum: boolean): boolean =>
   word.length > 3 ? !isTimeWord(word) : hasNum && word === 'OR'
-// With no number before it for it to count, a short word is none, unless it is `or`: `5 set às
-// 10:00`, not `5 may or 10:00`.
-const isCounted = (after: string, hasNum = true): boolean => {
+const isCounted = (after: string): boolean => {
   const word = COUNTED.exec(after)?.[1]
-  return word !== undefined && (hasNum ? !isTimeWord(word) : isProseWord(word, true))
+  return word !== undefined && !isTimeWord(word)
 }
 // The word after a day or a range of days: `5-6 knight`, `5, knight`.
 const DAY_WORD = /^[.,]? (\p{L}+)/u
@@ -769,17 +768,17 @@ const isNoMonth = (text: string, hasDay: boolean): boolean => {
   if (bigWord !== undefined && isProseWord(bigWord, true)) {
     return true
   }
-  const ends = dayEnds(after)
-  if (ends.length === 0) {
-    return isCounted(tail, false)
+  const [end] = dayEnds(after)
+  if (end === undefined) {
+    return isCounted(tail)
   }
-  // A comma right after the month sets it off from no word after the day or days but one for a
-  // time: `may, 5-6 knight`, not `May, 5 10:00`.
-  const isSetOff = !hasDay && tail.startsWith(',')
-  return ends.some((end) => {
-    const rest = after.slice(end)
-    return isCounted(rest) || (isSetOff && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
-  })
+  const rest = after.slice(end)
+  // A comma or period right after the month allows only a time or time word after the day(s):
+  // `May, 5 10:00` and `May, 5-6 around 10:00`, not `may, 5-6 knight` or `may. 5 knight`.
+  return (
+    isCounted(rest) ||
+    (!hasDay && !tail.startsWith(' ') && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
+  )
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
 // that ends the date, maybe after a weekday: `27 December (Sunday), 2026`.
@@ -880,11 +879,11 @@ function isParts(text: string): boolean {
 const isDateOrRange = (text: string): boolean =>
   isDate(text) || text.split(/ \p{Pd} /u).every((each) => isDate(each))
 // `bare` is the label without what it has before it that wraps nothing.
-const isLongLabel = (label: string, bare: string): boolean => {
+const isLongLabel = (label: string, bare?: string): boolean => {
   if (LABEL_END.test(label) && !hasHalfFlag(label.trimEnd())) {
     return true
   }
-  const trimmed = bare.trimEnd()
+  const trimmed = (bare ?? label.slice(labelStart(label))).trimEnd()
   if (trimmed === '' || trimmed.length > 2 * MAX_MARKED_LABEL) {
     return false
   }
@@ -912,10 +911,7 @@ function hasOtherTask(inner: string, otherTask: string): boolean {
     end -= 1
   }
   const bare = inner.slice(0, end)
-  return (
-    /[ :\uFF1A\p{Pe}]$/u.test(bare) &&
-    (bare.length <= MAX_LABEL || isLongLabel(bare, bare.slice(labelStart(bare))))
-  )
+  return /[ :\uFF1A\p{Pe}]$/u.test(bare) && (bare.length <= MAX_LABEL || isLongLabel(bare))
 }
 const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
 // Prefix lengths of `marks` that close one or more marks opened in `before`.
@@ -937,9 +933,9 @@ const labelCloseSteps = (marks: string, before: string, lastTick: LastTick): num
   return steps
 }
 const INLINE_WRAPPER = /^(?:\*{1,3}|~~|==|`+)$/u
-// How many of the marks after a label may be tried as those that wrap the text, from the last one on,
-// besides the first two, which end the label where it has stray marks before it: each try reads to
-// the text end.
+// How many of the first label-closing splits to try before falling back to the last two: up to four
+// nested label wrappers survive any number of stray openers before them, while the last two still
+// cover deeper wrapper stacks. Each try reads to the text end.
 const MAX_SPLITS = 4
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
 // part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
@@ -1012,7 +1008,7 @@ const isLabeled = (bodyLines: string, labeledLines: string, exact = false): bool
     const wrapSplits =
       splits.length <= MAX_SPLITS + 2
         ? splits
-        : [...splits.slice(0, 2), ...splits.slice(-MAX_SPLITS)]
+        : [...splits.slice(0, MAX_SPLITS), ...splits.slice(-2)]
     const matches = (candidate: string, openPrefix: string): boolean =>
       matchesAtStart(
         body,
