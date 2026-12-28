@@ -956,6 +956,10 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] *a *b *==~~_**P1:**_~~==****buy milk***'],
     ['- [ ] buy milk', '- [ ] _a _b _==*~~**P1:**~~*==____buy milk___'],
     ['- [ ] buy milk', '- [ ] _a _b _c _d _e _f _==*~~**P1:**~~*==_______buy milk______'],
+    ...['~~', '=='].map((mark) => [
+      '- [ ] buy milk',
+      `- [ ] ${mark.repeat(9)}P1:${mark.repeat(10)}buy milk${mark}`,
+    ]),
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
