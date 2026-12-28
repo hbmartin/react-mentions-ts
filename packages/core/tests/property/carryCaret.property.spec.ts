@@ -797,6 +797,11 @@ describe('carryCaret', () => {
     // A link after a dash is no next task, and the marks of a next task are not this one's.
     ['- [ ] rename _id - [draft](u)', '- [ ] _rename _id - [draft](u) column_'],
     ['- [ ] rename _id\n- [ ] next_', '- [ ] _rename _id column_\n- [ ] _new_'],
+    // An apostrophe that a letter is put after or taken from.
+    ["- [ ] d'", "- [x] d'or"],
+    ["- [ ] d'or", "- [x] d'"],
+    ["- [ ] d'", "- [x] *d'or*"],
+    ["- [ ] TODO: go d'or", "- [ ] go d'"],
     // The same where the text ends in such marks of its own.
     ['- [ ] check a==', '- [x] ==check a===='],
     ['- [ ] check a==', '- [x] ==check the a===='],

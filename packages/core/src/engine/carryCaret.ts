@@ -34,6 +34,9 @@ const plainLines = (folded: string) =>
     .replaceAll(/\s+/gu, (run) => (/[\n\r]/u.test(run) ? '\n' : ' '))
     .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) => ENTITIES[entity] ?? "'")
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, plainQuote)
+// What follows an apostrophe tells it from a quotation mark, and may be what changed (`d'` as `d'or`),
+// so two texts are compared with both as the same.
+const asQuotes = (text: string) => text.replaceAll("'", '"')
 // Such a text on one line, with every character at the same place.
 const onOneLine = (lines: string) => lines.replaceAll('\n', ' ')
 // A plain text with a ticked leading task checkbox as an empty one.
@@ -887,7 +890,8 @@ const isGroupedMatch = (
 // it is a task checkbox, and a cut from the left (such as removing a label) must leave more than one
 // content unit, a trailing task checkbox, or a single content unit with only marks after it that is
 // all that followed a label.
-const isCut = (was: string, now: string, inTask = false): boolean => {
+const isCut = (before: string, after: string, inTask = false): boolean => {
+  const [was, now] = [asQuotes(before), asQuotes(after)]
   if (now.startsWith(was) || was.startsWith(now)) {
     if (!inTask) {
       return true
@@ -906,7 +910,7 @@ const isCut = (was: string, now: string, inTask = false): boolean => {
   return (
     length > 1 ||
     (TASK_BOX.test(trimmedNow) && was.trimEnd().endsWith(` ${trimmedNow}`)) ||
-    (length === 1 && isLabeled(trimmedNow, was, true))
+    (length === 1 && isLabeled(after.trimEnd(), before, true))
   )
 }
 // A task's text as it is, and without its wrappers where it has any.
@@ -919,7 +923,7 @@ const BARE_OPENER = /^(?!\* $)(?:(?:[~*_`\p{Ps}\p{Pe}<"\\]|==)+.|!+\S)$/u
 // letting a bare wrapper, quote, or bracket (`*`, `**`, `_`, `` ` ``, `(`, `<`, `"`) match unrelated text.
 const goesOn = (short: string, long: string): boolean =>
   short.trim() !== '' &&
-  long.startsWith(short) &&
+  asQuotes(long).startsWith(asQuotes(short)) &&
   long[short.length] !== short.at(-1) &&
   (hasContent(short) ||
     !hasContent(long) ||
@@ -950,21 +954,19 @@ const keepTask = (before: string, after: string, lines: string): boolean | undef
   return formsOf(was, now).some((form) => forms.some((other) => keepStart(form, other, true)))
 }
 
-// Whether a caret at the start of `before` still belongs at the start of `after`: the owner put
+// Whether a caret at the start of `was` still belongs at the start of `now`: the owner put
 // more after it, cut it at either end, or changed it only further on. A mask that wraps the text
 // again, or text that has one letter in common by chance, is none of these. For the texts of two
 // tasks, `inTask`, the checkbox before them is what the caret stays at, so the owner may also have
 // put a label in between.
-function keepStart(before: string, after: string, inTask = false): boolean {
+function keepStart(was: string, now: string, inTask = false): boolean {
   if (
-    isCut(before, after, inTask) ||
-    (inTask &&
-      before.length > 1 &&
-      isLabeled(before, after) &&
-      contentOf(unitsOf(before)).length > 1)
+    isCut(was, now, inTask) ||
+    (inTask && was.length > 1 && isLabeled(was, now) && contentOf(unitsOf(was)).length > 1)
   ) {
     return true
   }
+  const [before, after] = [asQuotes(was), asQuotes(now)]
   const [wasLead, nowLead] = [leadOf(before), leadOf(after)]
   const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
   // The leading punctuation may be cut, or get spaces, one currency sign, a list checkbox, or more
