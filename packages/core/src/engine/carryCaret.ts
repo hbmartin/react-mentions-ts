@@ -332,7 +332,7 @@ const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u
 // Marks of one kind that may wrap a task with a stray mark of that kind.
 const STRAY_OPEN = /^(([*_]|~~|==)\2*)(?=[^\s*_~=])/u
 // Where the first task of a text ends: with the text, or before the next checkbox.
-const TASK_END = / ?$|(?<![> ])[> ]+[-*+] \[/u
+const TASK_END = / ?$|(?<![> ])[> ]+[-*+] \[[ X\p{P}\p{Sm}]\](?: |$)/u
 // Where the run of `mark` that goes up to `end` starts.
 const runStart = (text: string, mark: string, end: number): number => {
   let start = end
@@ -374,7 +374,7 @@ const strayWrapper = (text: string, other: string): { end: number; used: number 
     own >= 0 &&
     !/[\s\\]/u.test(text[start - 1]) &&
     (own === 0
-      ? scanMarks(other).open.some((each) => each.mark === mark)
+      ? scanMarks(other.slice(0, otherEnd)).open.some((each) => each.mark === mark)
       : own === otherEnd - runStart(other, mark, otherEnd))
   return { end: isClosed ? end : 0, used }
 }
@@ -499,20 +499,43 @@ const MAX_MARKED_LABEL = 256
 const LABEL_END =
   /(?:[:\uFF1A]| (?:[~=]*[\p{Pd}|\u00A6>\u2190-\u21FF\u2500-\u27BF\u27F0-\u27FF\u2900-\u297F\u2B00-\u2BFF]+|[\p{ExtPict}\p{RI}][\p{ExtPict}\p{RI}\p{EMod}\u200D]*)) ?$/u
 // What a label may have before it that wraps nothing: escaped marks, a bullet, any other symbol, and
-// tags with no space after them (`<b>TODO`, `<br />TODO`, `<details open>TODO`), which are no label in
-// angle brackets (`<Due 27 December 2026>`).
+// tags with no space after them.
 const LABEL_LEAD = /^(?:\\[\p{P}\p{S}]|[*_~=<](?= )|[^\p{L}\p{N}\p{Ps}*_~`=<])+/u
-const TAG =
-  /^<[A-Z][\w:.-]*(?: [^<>=]*=[^<>]*|(?: (?:AUTOPLAY|CHECKED|CONTROLS|DISABLED|HIDDEN|LOOP|MULTIPLE|MUTED|OPEN|READONLY|REQUIRED|REVERSED|SELECTED))*) ?\/?>(?=[*\\"@#]|[^\s\p{Po}\p{Pe}\p{Pd}])/u
+const TAG = /^<[A-Z][\w:.-]*((?:[ /][^<>]*)?)>(?=[*\\"@#]|[^\s\p{Po}\p{Pe}\p{Pd}])/u
+// Attributes that a tag may have with no value. Any other word makes it a label in angle brackets, as
+// the date in `<Due 27 December 2026>`.
+const TAG_FLAGS = new Set([
+  'AUTOPLAY',
+  'CHECKED',
+  'CONTROLS',
+  'DISABLED',
+  'HIDDEN',
+  'LOOP',
+  'MULTIPLE',
+  'MUTED',
+  'OPEN',
+  'READONLY',
+  'REQUIRED',
+  'REVERSED',
+  'SELECTED',
+])
+// How long the tag is that `text` starts with, if any.
+const tagLength = (text: string): number => {
+  const [tag = '', attributes = ''] = TAG.exec(text) ?? []
+  return attributes.includes('=') ||
+    attributes.split(/[ /]/u).every((word) => word === '' || TAG_FLAGS.has(word))
+    ? tag.length
+    : 0
+}
 const labelStart = (text: string): number => {
   let start = 0
   for (;;) {
     const rest = text.slice(start)
-    const lead = LABEL_LEAD.exec(rest) ?? TAG.exec(rest)
-    if (!lead) {
+    const length = LABEL_LEAD.exec(rest)?.[0].length ?? tagLength(rest)
+    if (length === 0) {
       return start
     }
-    start += lead[0].length
+    start += length
   }
 }
 // One word before such parts or a date: `TODO: [ABC-1](...)`, `Due 27 December 2026, 10:00`.
@@ -524,14 +547,39 @@ const MAX_DATE = 40
 const MONTH =
   /^(?:J[AÄ]N(?:[NUV]\p{L}*|EIRO|)|ENE(?:RO|)|GEN(?:N\p{L}*|)|F[EÉ][BV](?:[BR]\p{L}*|ER\p{L}*|)|M[AÄ]R(?:CH|TS|[SZ]O?|[CÇ]O|)|MR[TZ]|MAART|MA[IJY]O?|MEI|MAG(?:G\p{L}*|)|A[BPV]R(?:I\p{L}*|)|JU(?:[LN](?:[EIY]|[IH]O|)|IN|IL(?:L\p{L}*|))|GIU(?:G\p{L}*|)|LUG(?:L\p{L}*|)|AUG(?:U\p{L}*|)|AGO(?:S\p{L}*|)|AO[UÛ]T?|(?:SEPT?|SETT?|NOV|D(?:[EÉ]C|EZ|ES|IC))(?:I?EM\p{L}*|)|O(?:[CKT]T|UT)(?:[OU]B\p{L}*|))(?=[.,]* )/u
 // Months that are also English words. With another word after them and no year between, unless it is
-// short or one of `TIME_WORD`, they are no date: `5 may items 10:00`, not `5 May around 10:00`.
+// short or a word for a time, they are no date: `5 may items 10:00`, not `5 May around 10:00`.
 const MONTH_WORD = /^(?:MAY|MARCH|SET|OUT) (?!(?:19|20)\d\d )(\p{Nd}+(?:\p{L}{1,2}|) |)(\p{L}+)/u
-const TIME_WORD =
-  /^(?:FROM|UNTIL|TILL|SINCE|BEFORE|AFTER|AROUND|ABOUT|BETWEEN|STARTING|ENDING|CIRCA|D?ALLE|DESDE|VERSO|MORNING|EVENING|(?:AFTER)?NOON|(?:MID|TO)?NIGHT|WEEK(?:END)?|TUES|THURS?|\p{L}+DAY)$/u
+const TIME_WORDS = new Set([
+  'FROM',
+  'UNTIL',
+  'TILL',
+  'SINCE',
+  'BEFORE',
+  'AFTER',
+  'AROUND',
+  'ABOUT',
+  'BETWEEN',
+  'STARTING',
+  'ENDING',
+  'CIRCA',
+  'ALLE',
+  'DALLE',
+  'DESDE',
+  'VERSO',
+  'MORNING',
+  'EVENING',
+  'WEEK',
+  'WEEKEND',
+  'TUES',
+  'THUR',
+  'THURS',
+])
+const isTimeWord = (word: string): boolean =>
+  TIME_WORDS.has(word) || /(?:DAY|NOON|NIGHT)$/u.test(word)
 const isNoMonth = (text: string): boolean => {
   const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
   // Nor is `may 5 or 10:00`.
-  return word.length > 3 ? !TIME_WORD.test(word) : number !== '' && word === 'OR'
+  return word.length > 3 ? !isTimeWord(word) : number !== '' && word === 'OR'
 }
 // Those that no language puts before the day: `set 20 at 10:00`.
 const DAY_FIRST = /^(?:SET|OUT|AGO|GEN|LUG|MAG|DES)[., ]/u
