@@ -14,13 +14,16 @@ const ENTITIES: Record<string, string> = {
 // Scripts written without spaces, where a mark between two letters is no part of a word.
 const SPACELESS =
   /[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}]/u
+const firstChar = (text: string): string => /^./su.exec(text)?.[0] ?? ''
+const lastChar = (text: string): string => /.$/su.exec(text.slice(-2))?.[0] ?? ''
 // A quotation mark as `"`, or as `'` where it is an apostrophe, which opens and closes no quote:
 // `it's`, `the 90’s`, but not the marks of `6'2"` or `"a"b`.
-const plainQuote = (_quote: string, at: number, text: string): string => {
-  const around = text.slice(Math.max(0, at - 1), at + 3)
-  return /^(?:[\p{L}\p{M}]['\u2018\u2019]\p{L}|\p{Nd}['\u2018\u2019]S(?![\p{L}\p{N}]))/u.test(
-    around
-  ) && !SPACELESS.test(around.slice(0, 3))
+const plainQuote = (quote: string, at: number, text: string): string => {
+  const prev = lastChar(text.slice(Math.max(0, at - 2), at))
+  const after = text.slice(at + 1, at + 4)
+  return /^(?:[\p{L}\p{M}]['\u2018\u2019]\p{L}|\p{Nd}['\u2018\u2019]S(?![\p{L}\p{N}\p{M}]))/u.test(
+    prev + quote + after
+  ) && !SPACELESS.test(prev + firstChar(after))
     ? "'"
     : '"'
 }
@@ -37,6 +40,12 @@ const plainLines = (folded: string) =>
 // What follows an apostrophe tells it from a quotation mark, and may be what changed (`d'` as `d'or`),
 // so two texts are compared with both as the same.
 const asQuotes = (text: string) => text.replaceAll("'", '"')
+const asQuote = (char: string | undefined) => (char === "'" ? '"' : char)
+const startsQuoted = (text: string, prefix: string): boolean =>
+  text.startsWith(prefix) ||
+  (text.length >= prefix.length &&
+    asQuote(text[0]) === asQuote(prefix[0]) &&
+    asQuotes(text.slice(0, prefix.length)) === asQuotes(prefix))
 // Such a text on one line, with every character at the same place.
 const onOneLine = (lines: string) => lines.replaceAll('\n', ' ')
 // A plain text with a ticked leading task checkbox as an empty one.
@@ -224,7 +233,8 @@ const closeMarks = (
   size: number,
   exact: boolean,
   rest: number,
-  part: number
+  part: number,
+  steps?: number[]
 ): { left: number; used: number } => {
   let left = size
   while (left > 0) {
@@ -235,6 +245,7 @@ const closeMarks = (
     const used = Math.min(left, opener.size)
     left -= used
     opener.size -= used
+    steps?.push(used)
     if (opener.at === 0 && opener.size <= rest) {
       return { left, used }
     }
@@ -244,13 +255,16 @@ const closeMarks = (
   }
   return { left, used: 0 }
 }
-const firstChar = (text: string): string => /^./su.exec(text)?.[0] ?? ''
-const lastChar = (text: string): string => /.$/su.exec(text.slice(-2))?.[0] ?? ''
-// Whether an odd number of quotation marks is between two places of a text.
+// Whether an odd number of unescaped quotation marks is between two places of a text.
 const isOddQuoted = (text: string, from: number, to: number): boolean => {
   let isOdd = false
+  let escaped = false
   for (let at = from; at < to; at += 1) {
-    isOdd = isOdd !== (text[at] === '"')
+    const char = text[at]
+    if (char === '"' && !escaped) {
+      isOdd = !isOdd
+    }
+    escaped = char === '\\' && !escaped
   }
   return isOdd
 }
@@ -334,8 +348,29 @@ const scanMarks = (
 const CODE = /^(`+)(?!`) ?(\S|\S.*?\S) ?(?<!`)\1(?!`)/u
 // Marks of one kind that may wrap a task with a stray mark of that kind.
 const STRAY_OPEN = /^(([*_]|~~|==)\2*)(?=[^\s*_~=])/u
-// Where the first task of a text ends: with the text, or before the next checkbox.
-const TASK_END = / ?$|(?<![> ])[> ]+[-*+] \[[ X\p{P}\p{Sm}]\](?: |$)/u
+// Where the first task of a text ends: with the text, or before the next checkbox (bulleted or
+// bare, with optional blockquote prefixes after the space that replaced a line break).
+const NEXT_BOX = /\[[ X\p{P}\p{Sm}]\](?: |$)/gu
+const taskEnd = (text: string): number => {
+  NEXT_BOX.lastIndex = 0
+  for (let match = NEXT_BOX.exec(text); match !== null; match = NEXT_BOX.exec(text)) {
+    let at = match.index
+    if (at >= 2 && /[-*+] /u.test(text.slice(at - 2, at))) {
+      at -= 2
+    }
+    let end = -1
+    while (at > 0 && (text[at - 1] === ' ' || text[at - 1] === '>')) {
+      at -= 1
+      if (text[at] === ' ') {
+        end = at
+      }
+    }
+    if (end !== -1) {
+      return end
+    }
+  }
+  return text.endsWith(' ') ? text.length - 1 : text.length
+}
 // Where the run of `mark` that goes up to `end` starts.
 const runStart = (text: string, mark: string, end: number): number => {
   let start = end
@@ -344,10 +379,34 @@ const runStart = (text: string, mark: string, end: number): number => {
   }
   return start
 }
+// Cached task-end and open-mark info for the comparison text in `strayWrapper`, so repeated calls
+// inside `unwrapTask` and `isLabeled` scan it at most once.
+interface StrayOther {
+  readonly text: string
+  readonly end: () => number
+  readonly hasOpen: (mark: string, size: number) => boolean
+}
+const strayOtherOf = (other: string): StrayOther => {
+  let end: number | undefined
+  let open: Opener[] | undefined
+  const endOf = () => (end ??= taskEnd(other))
+  return {
+    text: other,
+    end: endOf,
+    hasOpen: (mark, size) => {
+      open ??= scanMarks(other.slice(0, endOf())).open
+      return open.some((each) => each.mark === mark && (isPaired(mark) || each.size === size))
+    },
+  }
+}
 // The wrapper of a task that has a stray mark of the same kind, by what `other` tells of its text:
 // it is closed right after what the two have in common (`*buy *milk* soon`), or at the end of the
 // task (`_rename _id column_`) where `other` has a stray mark or marks at its own end.
-const strayWrapper = (text: string, other: string): { end: number; used: number } => {
+const strayWrapper = (
+  text: string,
+  other: StrayOther,
+  textEnd?: () => number
+): { end: number; used: number } => {
   const marks = STRAY_OPEN.exec(text)?.[1] ?? ''
   const used = marks.length
   if (used === 0) {
@@ -355,7 +414,7 @@ const strayWrapper = (text: string, other: string): { end: number; used: number 
   }
   const [mark] = marks
   let at = used
-  while (at < text.length && text[at] === other[at - used]) {
+  while (at < text.length && asQuote(text[at]) === asQuote(other.text[at - used])) {
     at += 1
   }
   // The task may end in such marks of its own: `==check a====`.
@@ -370,36 +429,49 @@ const strayWrapper = (text: string, other: string): { end: number; used: number 
   ) {
     return { end: at + used, used }
   }
-  const [end, otherEnd] = [text.search(TASK_END), other.search(TASK_END)]
+  const end = textEnd ? textEnd() : taskEnd(text)
   const start = runStart(text, mark, end)
   const own = end - start - used
+  if (own < 0 || /[\s\\]/u.test(text[start - 1])) {
+    return { end: 0, used }
+  }
   const isClosed =
-    own >= 0 &&
-    !/[\s\\]/u.test(text[start - 1]) &&
-    (own === 0
-      ? scanMarks(other.slice(0, otherEnd)).open.some((each) => each.mark === mark)
-      : own === otherEnd - runStart(other, mark, otherEnd))
+    own === 0
+      ? other.hasOpen(mark, used)
+      : own === other.end() - runStart(other.text, mark, other.end())
   return { end: isClosed ? end : 0, used }
 }
 // Where the marks that `text` starts with are closed, and how many of them go together. A mark that
 // may be the text's own is only read as a wrapper of what `other` starts with.
 const wrapperOf = (
   text: string,
-  other: string,
-  lastTick?: LastTick
+  other: StrayOther,
+  lastTick?: LastTick,
+  textEnd?: () => number
 ): { end: number; used: number } => {
   const part = scanMarks(text, Infinity, 2, lastTick)
   // A `**` may also be two marks with an end each: `**buy* milk*`.
-  const found = part.end === 0 ? scanMarks(text, 0, 1, lastTick) : part
-  return found.end === 0 ? strayWrapper(text, other) : found
+  const found =
+    part.end === 0 && /^(?:\*\*|__)/u.test(text) ? scanMarks(text, 0, 1, lastTick) : part
+  return found.end === 0 ? strayWrapper(text, other, textEnd) : found
 }
 // Task text without the wrappers it starts with: up to four emphasis/strike layers, then an
 // innermost code span (Markdown syntax inside a code span is literal and not unwrapped). Marks that
 // are all there is, as in `***` or `__]__`, are no wrapper.
-const unwrapTask = (text: string, other: string, lastTick?: LastTick): string => {
+const unwrapTask = (
+  text: string,
+  other: StrayOther,
+  lastTick?: LastTick,
+  textEnd?: () => number
+): string => {
   let current = text
   for (let depth = 0; depth < 4 && /^[*_~=]/u.test(current); depth += 1) {
-    const { end, used } = wrapperOf(current, other, depth === 0 ? lastTick : undefined)
+    const { end, used } = wrapperOf(
+      current,
+      other,
+      depth === 0 ? lastTick : undefined,
+      depth === 0 ? textEnd : undefined
+    )
     const bare = current.slice(used, Math.max(used, end - used)) + current.slice(end)
     if (end === 0 || !hasContent(bare)) {
       break
@@ -478,7 +550,7 @@ const matchesAtStart = (
   prefix: string,
   lastTick: LastTick
 ): boolean => {
-  if (!rest.startsWith(body)) {
+  if (!startsQuoted(rest, body)) {
     return false
   }
   const tail = rest.slice(body.length)
@@ -504,7 +576,7 @@ const LABEL_END =
 // What a label may have before it that wraps nothing: escaped marks, a bullet, any other symbol, and
 // tags with no space after them.
 const LABEL_LEAD = /^(?:\\[\p{P}\p{S}]|[*_~=<](?= )|[^\p{L}\p{N}\p{Ps}*_~`=<])+/u
-const TAG = /^<[A-Z][\w:.-]*((?:[ /][^<>]*)?)>(?=[*\\"@#]|[^\s\p{Po}\p{Pe}\p{Pd}])/u
+const TAG = /^<[A-Z][\w:.-]*(?:\/|( [^<>]*)|)>(?=[*\\"@#]|[^\s\p{Po}\p{Pe}\p{Pd}])/u
 // Attributes that a tag may have with no value. Any other word makes it a label in angle brackets, as
 // the date in `<Due 27 December 2026>`.
 const TAG_FLAGS = new Set([
@@ -525,8 +597,8 @@ const TAG_FLAGS = new Set([
 // How long the tag is that `text` starts with, if any.
 const tagLength = (text: string): number => {
   const [tag = '', attributes = ''] = TAG.exec(text) ?? []
-  return attributes.includes('=') ||
-    attributes.split(/[ /]/u).every((word) => word === '' || TAG_FLAGS.has(word))
+  const body = attributes.replace(/ ?\/$/u, '')
+  return body.includes('=') || body.split(' ').every((word) => word === '' || TAG_FLAGS.has(word))
     ? tag.length
     : 0
 }
@@ -551,7 +623,8 @@ const MONTH =
   /^(?:J[AÄ]N(?:[NUV]\p{L}*|EIRO|)|ENE(?:RO|)|GEN(?:N\p{L}*|)|F[EÉ][BV](?:[BR]\p{L}*|ER\p{L}*|)|M[AÄ]R(?:CH|TS|[SZ]O?|[CÇ]O|)|MR[TZ]|MAART|MA[IJY]O?|MEI|MAG(?:G\p{L}*|)|A[BPV]R(?:I\p{L}*|)|JU(?:[LN](?:[EIY]|[IH]O|)|IN|IL(?:L\p{L}*|))|GIU(?:G\p{L}*|)|LUG(?:L\p{L}*|)|AUG(?:U\p{L}*|)|AGO(?:S\p{L}*|)|AO[UÛ]T?|(?:SEPT?|SETT?|NOV|D(?:[EÉ]C|EZ|ES|IC))(?:I?EM\p{L}*|)|O(?:[CKT]T|UT)(?:[OU]B\p{L}*|))(?=[.,]* )/u
 // Months that are also English words. With another word after them and no year between, unless it is
 // short or a word for a time, they are no date: `5 may items 10:00`, not `5 May around 10:00`.
-const MONTH_WORD = /^(?:MAY|MARCH|SET|OUT) (?!(?:19|20)\d\d )(\p{Nd}+(?:\p{L}{1,2}|) |)(\p{L}+)/u
+const MONTH_WORD = /^(?:MAY|MARCH|SET|OUT)[.,]* (?!(?:19|20)\d\d[.,]? )/u
+const WORD_HEAD = /^\p{L}+/u
 const TIME_WORDS = new Set([
   'FROM',
   'UNTIL',
@@ -578,12 +651,7 @@ const TIME_WORDS = new Set([
   'THURS',
 ])
 const isTimeWord = (word: string): boolean =>
-  TIME_WORDS.has(word) || /(?:DAY|NOON|NIGHT)$/u.test(word)
-const isNoMonth = (text: string): boolean => {
-  const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
-  // Nor is `may 5 or 10:00`.
-  return word.length > 3 ? !isTimeWord(word) : number !== '' && word === 'OR'
-}
+  TIME_WORDS.has(word) || /(?:DAY|NOON|(?<!K)NIGHT)$/u.test(word)
 // Those that no language puts before the day: `set 20 at 10:00`.
 const DAY_FIRST = /^(?:SET|OUT|AGO|GEN|LUG|MAG|DES)[., ]/u
 // What may be before the month: `27 de mayo`, `Deadline of December 27`.
@@ -602,6 +670,18 @@ const dayEnds = (text: string): number[] => {
   const last = join === 0 ? 0 : (DAY.exec(text.slice(day + join))?.[0].length ?? 0)
   const ends = last === 0 ? [day] : [day + join + last, day]
   return day === 0 ? [] : ends.filter((end) => DAY_END.test(text.slice(end)))
+}
+const isNoMonth = (text: string): boolean => {
+  const head = MONTH_WORD.exec(text)?.[0]
+  if (head === undefined) {
+    return false
+  }
+  const afterMonth = text.slice(head.length)
+  const [day = 0] = dayEnds(afterMonth)
+  const after = day === 0 ? afterMonth : afterMonth.slice(day).replace(DAY_END, '')
+  const word = WORD_HEAD.exec(after)?.[0] ?? ''
+  // Nor is `may 5 or 10:00`.
+  return word.length > 3 ? !isTimeWord(word) : day !== 0 && word === 'OR'
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
 // that ends the date, maybe after a weekday: `27 December (Sunday), 2026`.
@@ -723,18 +803,23 @@ const isLongLabel = (label: string, bare: string): boolean => {
   return tail === '' || isDateOrRange(tail)
 }
 const HOUR = /(?:^|[^\p{L}\p{N}]|\p{Nd}T)\p{Nd}+:$/u
-// How many of the marks between a label and a task's text close what the label opened.
-const labelClosers = (marks: string, before: string, lastTick: LastTick): number => {
+// Prefix lengths of `marks` that close one or more marks opened in `before`.
+const labelCloseSteps = (marks: string, before: string, lastTick: LastTick): number[] => {
   const { open } = scanMarks(before, -1, 2, lastTick)
+  const steps: number[] = []
   let closed = 0
   for (const run of marks.match(/(.)\1*/gu) ?? []) {
-    const { left } = closeMarks(open, run[0], run.length, run.startsWith('`'), -1, Infinity)
-    closed += run.length - left
+    const used: number[] = []
+    const { left } = closeMarks(open, run[0], run.length, run.startsWith('`'), -1, Infinity, used)
+    for (const count of used) {
+      closed += count
+      steps.push(closed)
+    }
     if (left > 0) {
       break
     }
   }
-  return closed
+  return steps
 }
 const INLINE_WRAPPER = /^(?:\*{1,3}|~~|==|`+)$/u
 const HEAD_MARKS = /^[*_~=` ]+/u
@@ -748,6 +833,8 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
   if (maxAt <= offset) {
     return false
   }
+  const bodyInfo = strayOtherOf(body)
+  let labeledEnd: number | undefined
   const bodyNoMarks = body.replace(HEAD_MARKS, '')
   const bodyMarks = MARKS.exec(body)?.[0] ?? ''
   const start = labelStart(labeled)
@@ -776,12 +863,14 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     const others = between.endsWith(bodyMarks)
       ? between.slice(0, between.length - bodyMarks.length)
       : between
-    const closersIn = (marks: string): number =>
-      marks === '' ? 0 : labelClosers(marks, fullLabel.slice(0, -1), lastTick)
-    const betweenClosed = closersIn(between)
+    const stepsIn = (marks: string): number[] =>
+      marks === '' ? [] : labelCloseSteps(marks, fullLabel.slice(0, -1), lastTick)
+    const betweenSteps = stepsIn(between)
+    const betweenClosed = betweenSteps.at(-1) ?? 0
     const marks = betweenClosed === between.length ? between : others
     const afterSep = rest.slice(marks.length)
-    const closed = marks === between ? betweenClosed : closersIn(marks)
+    const steps = marks === between ? betweenSteps : stepsIn(marks)
+    const closed = steps.at(-1) ?? 0
     const closes = marks !== '' && closed === marks.length
     const hardClose = closes && (marks.startsWith('`') || match[0] !== ' ')
     const headLen = HEAD_MARKS.exec(rest)?.[0].length ?? 0
@@ -789,7 +878,7 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     const firstMark = restHead.search(/ ?`|[*_~=]/u)
     const leadChunk =
       firstMark === -1 ? restHead.slice(0, bodyNoMarks.length) : restHead.slice(0, firstMark)
-    const hasBodyLead = MARK_START.test(rest) && bodyNoMarks.startsWith(leadChunk)
+    const hasBodyLead = MARK_START.test(rest) && startsQuoted(bodyNoMarks, leadChunk)
     const mayUnwrap = !hardClose && hasBodyLead
     const matches = (candidate: string, openPrefix: string): boolean =>
       matchesAtStart(
@@ -804,7 +893,12 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     const isWrapped = (skipped: number): boolean => {
       const wrapped = rest.slice(skipped)
       const shift = fullLabel.length + skipped
-      const bare = unwrapTask(wrapped, body, (size) => lastTick(size) - shift)
+      const bare = unwrapTask(
+        wrapped,
+        bodyInfo,
+        (size) => lastTick(size) - shift,
+        () => ((labeledEnd ??= taskEnd(labeled)) >= shift ? labeledEnd - shift : taskEnd(wrapped))
+      )
       return bare !== wrapped && matches(bare, fullLabel + rest.slice(0, skipped))
     }
     // Whether the marks after those `skipped` ones wrap text of a script without spaces that goes on
@@ -823,14 +917,16 @@ const isLabeled = (body: string, labeled: string, exact = false): boolean => {
     if (
       matches(rest, fullLabel) ||
       (mayUnwrap && isWrapped(0)) ||
-      // The first marks may end the label, and the others wrap the text: `**TODO:****buy milk**`.
-      (closed > 0 && !closes && hasBodyLead && isWrapped(closed)) ||
+      // The first marks may end the label, and the others wrap the text: `**TODO:****buy milk**`,
+      // `*.ts **P1:****buy milk**`, `_id **P1:**_buy milk_`.
+      (hasBodyLead && steps.some((step) => step < marks.length && isWrapped(step))) ||
       (closes
         ? matches(afterSep, `${fullLabel}${marks} `) ||
           // The text's own marks may seem to close a stray one: `*.ts **P1:***buy* milk`.
-          (closersIn(others) === others.length &&
+          (others !== marks &&
+            (stepsIn(others).at(-1) ?? 0) === others.length &&
             matches(rest.slice(others.length), `${fullLabel}${others} `))
-        : isInline(0) || isInline(closed))
+        : isInline(0) || steps.some((step) => step < marks.length && isInline(step)))
     ) {
       return true
     }
@@ -915,7 +1011,7 @@ const isCut = (before: string, after: string, inTask = false): boolean => {
 }
 // A task's text as it is, and without its wrappers where it has any.
 const formsOf = (text: string, other: string): string[] => [
-  ...new Set([text, unwrapTask(text, other)]),
+  ...new Set([text, unwrapTask(text, strayOtherOf(other))]),
 ]
 // A mark that opens or closes a wrapper, quote, escape, or bracket, with text right after it. A `* ` is a bullet.
 const BARE_OPENER = /^(?!\* $)(?:(?:[~*_`\p{Ps}\p{Pe}<"\\]|==)+.|!+\S)$/u
@@ -945,7 +1041,7 @@ const keepTask = (before: string, after: string, lines: string): boolean | undef
     goesOn(was, now) ||
     goesOn(now, was) ||
     // The lines below a cleared task are whole, however short: a rule, an empty bullet, a digit.
-    (end.endsWith(left) && lines[end.length - left.length - 1] === '\n')
+    (asQuotes(end).endsWith(asQuotes(left)) && lines[end.length - left.length - 1] === '\n')
   ) {
     return true
   }
