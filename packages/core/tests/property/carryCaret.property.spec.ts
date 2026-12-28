@@ -519,6 +519,9 @@ describe('carryCaret', () => {
     ['- [ ] ship it', '- [ ] (TODO **waiting on design review** ship it) now'],
     ['- [ ] ship it', '- [ ] <b>[ABC-1](https://example.com/browse/ABC-1) ship it</b>'],
     ['- [ ] ship it', '- [ ] <p><b>🔥 TODO **waiting on design review** ship it</b></p>'],
+    ['- [ ] 買牛奶', '- [ ] <Due 27 December 2026, 10:00 買牛奶>吧'],
+    ['- [ ] buy milk', '- [ ] <b>@alice (waiting on design review) buy milk</b>'],
+    ['- [ ] buy milk', '- [ ] <b>"TODO" (waiting on design review) buy milk</b>'],
     // Every arrow, bullet, check mark and emoji that sets a label off.
     ['- [ ] buy milk', '- [ ] Waiting on design review => buy milk'],
     ['- [ ] buy milk', '- [ ] Waiting on design review ~> buy milk'],
@@ -563,6 +566,9 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] _(waiting on design review) _ buy milk'],
     ['- [ ] buy milk', '- [ ] *Waiting on 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy milk', '- [ ] **Waiting on 買"**最終**"設計 review** buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on it\'s 買"*最終*"設計 review* buy milk'],
+    ['- [ ] buy milk', '- [ ] **Waiting on it\'s 買"**最終**"設計 review** buy milk'],
+    ['- [ ] buy milk', '- [ ] *Waiting on `"` 買"*最終*"設計 review* buy milk'],
     ['- [ ] buy (1) * 2', '- [ ] TODO: *buy (1) * 2*'],
     ['- [ ] a: * 2', '- [ ] TODO: *a: * 2*'],
     ['- [ ] a] * 2', '- [ ] TODO: *a] * 2*'],
@@ -633,6 +639,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Fällig 27. Dezember 2026, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Payer 1er août 2026 à 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Due 27 de diciembre de 2026, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Promemoria 27 di dicembre 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Due 27 December (Sunday) 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] 27 December, Sunday, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Due 27 Dec. 2026 at 10:00–11:30 buy milk'],
@@ -680,6 +687,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Reminder 27 Dec 26 10:00 buy milk'],
     // A date after a label in brackets or marks.
     ['- [ ] buy milk', '- [ ] (urgent) 27 December 2026, 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] (urgent) Due 27 December 2026, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] (urgent) 2026-12-27, 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] [P1] 2026-12-27 – 2026-12-28 buy milk'],
     ['- [ ] buy milk', '- [ ] **P1** 27 December 2026, 10:00 buy milk'],
@@ -753,6 +761,9 @@ describe('carryCaret', () => {
     ['- [ ] buy *milk', '- [ ] *buy *milk* soon'],
     ['- [ ] buy *milk', '- [ ] *buy *milk*吧'],
     ['- [ ] buy *milk', '- [ ] TODO: *buy *milk* soon'],
+    ['- [ ] buy *milk* or *tea', '- [ ] TODO: *buy *milk* or *tea* soon'],
+    ['- [ ] buy *𠀀', '- [ ] *buy *𠀀*1'],
+    ['- [ ] buy *𠀀', '- [ ] TODO: *buy *𠀀* soon'],
     ['- [ ] buy *milk\n- [ ] next', '- [ ] *buy *milk* soon\n- [ ] next'],
     ['- [ ] *buy *milk* soon', '- [ ] buy *milk'],
     // Marks of which the first end the label, and the others wrap the text.
@@ -760,6 +771,9 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] _TODO: _**buy milk** _soon_'],
     ['- [ ] buy milk', '- [ ] _TODO: __buy milk_ _soon_'],
     ['- [ ] buy milk', '- [ ] **TODO: ** **P1:****buy milk**'],
+    ['- [ ] 買牛奶', '- [ ] **TODO:****買牛奶**吧'],
+    ['- [ ] 買牛奶', '- [ ] _TODO: _**買牛奶**吧'],
+    ['- [ ] 買牛奶', '- [ ] *TODO:***買牛奶**吧'],
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
@@ -904,6 +918,9 @@ describe('carryCaret', () => {
     expect(
       carryCaret('- [ ] buy milk', place(''), `- [ ] a\`${':*b'.repeat(80)}${' ``x'.repeat(8_000)}`)
     ).toBeNull()
+    expect(
+      carryCaret('- [ ] buy milk', place(''), `- [ ] ${' *a:**b'.repeat(36)}${' `x'.repeat(8_000)}`)
+    ).toBeNull()
     expect(performance.now() - startedAt).toBeLessThan(500)
   })
 
@@ -985,6 +1002,8 @@ describe('carryCaret', () => {
     ['- [ ] _foo', '- [ ] TODO: _foo‿'],
     ['- [ ] _TODO_ a_', '- [ ] a'],
     ['- [ ] `_` foo', '- [ ] TODO: `_` foo_'],
+    ['- [ ] a `_a`', '- [ ] TODO: ***a `_a`***_'],
+    ['- [ ] a `_x`', '- [ ] TODO: ~~**a `_x`**~~_'],
     ['- [ ] buy _milk', '- [ ] TODO: buy _milk_bar'],
     ['- [ ] go 🇺', '- [ ] TODO: go 🇺🇸'],
     ['- [ ] go 🇺🇸🇬', '- [ ] TODO: go 🇺🇸🇬🇧'],
@@ -1044,8 +1063,12 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] Read 2 novel chapters 10:00 milk'],
     ['- [ ] milk', '- [ ] Issue 12 error 5000 at 10:00 milk'],
     ['- [ ] milk', '- [ ] Read May 5 notes at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Read May 5th notes 10:00 milk'],
     ['- [ ] milk', '- [ ] Checking 5 may items 10:00 milk'],
+    ['- [ ] milk', '- [ ] Check 5 of may items 10:00 milk'],
+    ['- [ ] milk', '- [ ] Piece of may 10 or 12:30 milk'],
     ['- [ ] milk', '- [ ] Thermostat set 20 at 10:00 milk'],
+    ['- [ ] milk', '- [ ] Total size of set 20 at 10:00 milk'],
     ['- [ ] milk', '- [ ] Contractor out 10 to 12:30 milk'],
     ['- [ ] milk', '- [ ] Somebody may 10 or 12:30 milk'],
     // A year at the end, with words between that make it no date.
@@ -1073,6 +1096,8 @@ describe('carryCaret', () => {
     ['- [ ] milk', '- [ ] **Completely* unrelated prose **P1** milk'],
     ['- [ ] milk', '- [ ] *Completely unrelated (foo) * milk'],
     ['- [ ] milk', '- [ ] _Completely unrelated (foo) _ milk'],
+    ['- [ ] buy milk', '- [ ] ~Waiting on design review: ~ buy milk'],
+    ['- [ ] buy milk', '- [ ] *_Waiting on design review: *_ buy milk'],
     ['- [ ] milk', '- [ ] Note `Completely unrelated **foo:**milk`'],
     ['- [ ] milk', '- [ ] Note `Completely unrelated _foo: milk_`'],
     ['- [ ] milk', '- [ ] Note ``Completely unrelated `foo:`milk``'],
@@ -1083,7 +1108,14 @@ describe('carryCaret', () => {
     ['- [ ] ab', '- [ ] *TODO:*a*b'],
     ['- [ ] ab', '- [ ] ~~TODO:~~a~~b'],
     ['- [ ] a', '- [x] *a *b* completely unrelated'],
+    ['- [ ] a', '- [x] *a *completely unrelated*'],
+    ['- [ ] a', '- [x] _a _completely unrelated_'],
     ['- [ ] a *b', '- [x] *a *bc* completely unrelated'],
+    ['- [ ] buy milk', '- [ ] ~~buy milk~~~'],
+    ['- [ ] buy milk', '- [ ] ==buy milk==='],
+    ['- [ ] buy milk', '- [ ] ~~buy milk~~~ soon'],
+    ['- [ ] buy milk', '- [ ] TODO: ~~buy milk~~~'],
+    ['- [ ] *買牛奶', '- [ ] **TODO:**買牛奶**吧'],
     ['- [ ] buy milk', '- [ ] **TODO:****buy milkshakes**'],
     ['- [ ] rename _id', '- [ ] _rename _id_s'],
     ['- [ ] *foo', '- [x] **foo *unrelated*'],
