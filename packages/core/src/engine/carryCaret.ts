@@ -500,8 +500,8 @@ const strayWrapper = (
   const isClosed =
     own === 0
       ? other.hasOpen(mark, used) ||
-        // Or one of another size, where the whole of the other task follows a label inside it:
-        // `**TODO:*****.ts files**`.
+        // Or one of another size, where the whole of the other task starts it or follows a label
+        // inside it: `*fix src/**/x.ts glob*`, `**TODO:*****.ts files**`.
         (other.hasOpen(mark) &&
           start - used >= other.quoted().length &&
           hasOtherTask(asQuotes(text.slice(used, start)), other.quoted()))
@@ -707,6 +707,8 @@ const TIME_WORDS = new Set([
   'ALLE',
   'DALLE',
   'DESDE',
+  'ANTES',
+  'APÓS',
   'VERS',
   'VERSO',
   'MORNING',
@@ -739,16 +741,21 @@ const dayEnds = (text: string): number[] => {
   const ends = last === 0 ? [day] : [day + join + last, day]
   return day === 0 ? [] : ends.filter((end) => DAY_END.test(text.slice(end)))
 }
-const isCounted = (after: string): boolean => {
-  const word = COUNTED.exec(after)?.[1]
-  return word !== undefined && !isTimeWord(word)
-}
 // Nor is `may 5 or 10:00`.
 const isProseWord = (word: string, hasNum: boolean): boolean =>
   word.length > 3 ? !isTimeWord(word) : hasNum && word === 'OR'
-const isNoMonth = (text: string, hasDay: boolean): boolean => {
+// With no number before it for it to count, a short word is none: `5 set às 10:00`.
+const isCounted = (after: string, hasNum = true): boolean => {
+  const word = COUNTED.exec(after)?.[1]
+  return word !== undefined && !isTimeWord(word) && (hasNum || word.length > 3)
+}
+// Whether the word after the month, or after the day that follows it, makes it no date.
+const hasProseWord = (text: string): boolean => {
   const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
-  if (isProseWord(word, number !== '')) {
+  return isProseWord(word, number !== '')
+}
+const isNoMonth = (text: string, hasDay: boolean): boolean => {
+  if (hasProseWord(text)) {
     return true
   }
   const head = MONTH_AMBIGUOUS.exec(text)?.[0]
@@ -763,10 +770,14 @@ const isNoMonth = (text: string, hasDay: boolean): boolean => {
   }
   const ends = dayEnds(after)
   if (ends.length === 0) {
-    return isCounted(tail)
+    return isCounted(tail, false)
   }
-  // A comma right after the month before a day (`may, 5 knight`) is no date.
-  return (!hasDay && tail.startsWith(',')) || ends.some((end) => isCounted(after.slice(end)))
+  // A comma right after the month sets it off from no word after the day: `may, 5 knight`, not
+  // `May, 5 10:00`.
+  return (
+    (!hasDay && tail.startsWith(',') && hasProseWord(`${head} ${after}`)) ||
+    ends.some((end) => isCounted(after.slice(end)))
+  )
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
 // that ends the date, maybe after a weekday: `27 December (Sunday), 2026`.
@@ -887,12 +898,18 @@ const isLongLabel = (label: string, bare: string): boolean => {
   const tail = rest === trimmed ? afterParts(afterWord) : afterWord
   return tail === '' || isDateOrRange(tail)
 }
-// Whether `inner` ends with `otherTask` right after a label (and any marks separating them).
+// Whether `inner` starts with `otherTask` (`fix src/**/x.ts glob`), or ends with it right after a
+// label and any marks between the two. Those are skipped one by one: a long run of marks further
+// back is not read again and again.
 function hasOtherTask(inner: string, otherTask: string): boolean {
-  if (!inner.endsWith(otherTask)) {
-    return false
+  if (inner.startsWith(otherTask)) {
+    return true
   }
-  const bare = inner.slice(0, inner.length - otherTask.length).replace(/[*_~=`]+$/u, '')
+  let end = inner.endsWith(otherTask) ? inner.length - otherTask.length : 0
+  while (end > 0 && MARK_START.test(inner[end - 1])) {
+    end -= 1
+  }
+  const bare = inner.slice(0, end)
   return (
     /[ :\uFF1A\p{Pe}]$/u.test(bare) &&
     (bare.length <= MAX_LABEL || isLongLabel(bare, bare.slice(labelStart(bare))))
@@ -918,8 +935,9 @@ const labelCloseSteps = (marks: string, before: string, lastTick: LastTick): num
   return steps
 }
 const INLINE_WRAPPER = /^(?:\*{1,3}|~~|==|`+)$/u
-// How many of the marks after a label may be tried as those that wrap the text (from both ends, so
-// leading stray openers and nested label wrappers are both covered): each try reads to the text end.
+// How many of the marks after a label may be tried as those that wrap the text, from the last one on,
+// besides the first two, which end the label where it has stray marks before it: each try reads to
+// the text end.
 const MAX_SPLITS = 4
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
 // part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
@@ -990,7 +1008,9 @@ const isLabeled = (bodyLines: string, labeledLines: string, exact = false): bool
     const hardClose = closes && (marks.startsWith('`') || match[0] !== ' ')
     const splits = steps.filter((step) => step < marks.length)
     const wrapSplits =
-      splits.length <= MAX_SPLITS ? splits : [...splits.slice(0, 2), ...splits.slice(-2)]
+      splits.length <= MAX_SPLITS + 2
+        ? splits
+        : [...splits.slice(0, 2), ...splits.slice(-MAX_SPLITS)]
     const matches = (candidate: string, openPrefix: string): boolean =>
       matchesAtStart(
         body,

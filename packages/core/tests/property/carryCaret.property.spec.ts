@@ -736,6 +736,18 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Reunião 5 set. sexta 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reunião 5 out. quinta 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Riunione 5 set. venerdì 10:00 buy milk'],
+    // A short word after the month, with no number before it, is no plural for the days to count.
+    ['- [ ] buy milk', '- [ ] Compromisso 5 set às 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5 out às 15:30 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5 set. às 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5-6 set, às 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5 set, antes 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5 set. após 18:00 buy milk'],
+    // A comma right after the month, with no word after the day.
+    ['- [ ] buy milk', '- [ ] Appointment May, 5 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May, 5th 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment March, 5-6 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May, 5 around 10:00 buy milk'],
     // A weekday between the day and month and the year.
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sunday), 2026 buy milk'],
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sun.) 2026 buy milk'],
@@ -857,6 +869,11 @@ describe('carryCaret', () => {
     ['- [ ] **Due 27 December 2026:*****.ts files**\n- [ ] next', '- [ ] *.ts files\n- [ ] next'],
     ['- [ ] *.ts files\n- [ ] next', '- [ ] **TODO:*****.ts files**\n- [ ] next'],
     ['- [ ] *TODO: *rename **id*\n- [ ] _new_', '- [ ] rename **id\n- [ ] _new_'],
+    // A wrapper around such a text and what is put after it.
+    ['- [ ] fix src/**/x.ts', '- [ ] *fix src/**/x.ts glob*'],
+    ['- [ ] *fix src/**/x.ts glob*', '- [ ] fix src/**/x.ts'],
+    ['- [ ] run f(**) now', '- [x] *run f(**) now please*'],
+    ['- [ ] fix src/**/x.ts\n- [ ] next', '- [ ] *fix src/**/x.ts glob*\n- [ ] next'],
     // An apostrophe that a letter is put after or taken from, or compared against a quotation mark.
     ["- [ ] d'", "- [x] d'or"],
     ["- [ ] d'or", "- [x] d'"],
@@ -902,6 +919,9 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] _id _P1:__buy milk_'],
     ['- [ ] buy milk', '- [ ] *.ts *.js *.md **P1:*****buy milk***'],
     ['- [ ] buy milk', '- [ ] _a _b _c _d _e _f **P1:**_____buy milk_____'],
+    // Nor do they keep a label in three wrappers from being read to the last of those.
+    ['- [ ] buy milk', '- [ ] *.ts *.js ==~~**P1:**~~==***buy milk***'],
+    ['- [ ] buy milk', '- [ ] *.ts *.js *.md ==~~**P1:**~~==****buy milk****'],
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
@@ -1088,6 +1108,11 @@ describe('carryCaret', () => {
       'marks-only task before many labeled marks over a long tail',
       '- [ ] ***',
       `- [ ] z: ${'a: **'.repeat(45)}${'*b '.repeat(25_000)}`,
+    ],
+    [
+      'a long run of marks in a label before a wrapped text with a stray mark',
+      '- [ ] *.ts files',
+      `- [ ] **a ${'~'.repeat(100_000)} TODO:*****.ts files**`,
     ],
     [
       'many blockquote markers before an unclosed task',
