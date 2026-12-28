@@ -749,6 +749,10 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Appointment March, 5-6 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5 around 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5-6 around 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May, 5-6 approximately 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May, 5, approximately 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May, 5 roughly 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May 5 approximately 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5, 10:00 buy milk'],
     // A weekday between the day and month and the year.
     ['- [ ] buy milk', '- [ ] Reminder 27 December (Sunday), 2026 buy milk'],

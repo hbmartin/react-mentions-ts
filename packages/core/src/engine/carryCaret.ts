@@ -700,6 +700,8 @@ const TIME_WORDS = new Set([
   'AROUND',
   'ABOUT',
   'APPROX',
+  'APPROXIMATELY',
+  'ROUGHLY',
   'BETWEEN',
   'STARTING',
   'ENDING',
