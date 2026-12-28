@@ -747,14 +747,16 @@ const dayEnds = (text: string): number[] => {
 // Nor is `may 5 or 10:00`.
 const isProseWord = (word: string, hasNum: boolean): boolean =>
   word.length > 3 ? !isTimeWord(word) : hasNum && word === 'OR'
-const isCounted = (after: string): boolean => {
-  const word = COUNTED.exec(after)?.[1]
-  return word !== undefined && !isTimeWord(word)
-}
+// The words that also count right after a month with its day before it, where most other short ones
+// are acronyms: `5 may pts 10:00`, not `5 May, NHS 10:00`.
+const COUNTED_AFTER_MONTH = /^(?:OR|PTS|IDS|LBS|PRS|\p{L}{4,})$/u
 // The word after a day or a range of days: `5-6 knight`, `5, knight`.
 const DAY_WORD = /^[.,]? (\p{L}+)/u
 const isNoMonth = (text: string, hasDay: boolean): boolean => {
-  const [, number = '', word = ''] = MONTH_WORD.exec(text) ?? []
+  // A period after a month before its day only shortens it: `may. 5 knight` is as `may 5 knight`, and
+  // `May. 5, London` as `May 5, London`.
+  const [, number = '', word = ''] =
+    MONTH_WORD.exec(hasDay ? text : text.replace(/^(\p{L}+)\./u, '$1')) ?? []
   if (isProseWord(word, number !== '')) {
     return true
   }
@@ -768,16 +770,16 @@ const isNoMonth = (text: string, hasDay: boolean): boolean => {
   if (bigWord !== undefined && isProseWord(bigWord, true)) {
     return true
   }
-  const [end] = dayEnds(after)
-  if (end === undefined) {
-    return isCounted(tail)
-  }
-  const rest = after.slice(end)
-  // A comma or period right after the month allows only a time or time word after the day(s):
-  // `May, 5 10:00` and `May, 5-6 around 10:00`, not `may, 5-6 knight` or `may. 5 knight`.
+  const [end = 0] = dayEnds(after)
+  const rest = end === 0 ? tail : after.slice(end)
+  const counted = COUNTED.exec(rest)?.[1]
+  // A comma right after the month allows only a time or time word after the day(s): `May, 5 10:00` and
+  // `May, 5-6 around 10:00`, not `may, 5-6 knight`.
   return (
-    isCounted(rest) ||
-    (!hasDay && !tail.startsWith(' ') && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
+    (counted !== undefined &&
+      !isTimeWord(counted) &&
+      (end !== 0 || COUNTED_AFTER_MONTH.test(counted))) ||
+    (!hasDay && tail.startsWith(',') && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
   )
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
@@ -933,10 +935,6 @@ const labelCloseSteps = (marks: string, before: string, lastTick: LastTick): num
   return steps
 }
 const INLINE_WRAPPER = /^(?:\*{1,3}|~~|==|`+)$/u
-// How many of the first label-closing splits to try before falling back to the last two: up to four
-// nested label wrappers survive any number of stray openers before them, while the last two still
-// cover deeper wrapper stacks. Each try reads to the text end.
-const MAX_SPLITS = 4
 // Whether `labeled` is a label with the whole of `body` after it: `Urgent: buy milk`. Text that is
 // part of a word, follows the colon of a time (`15:30`, `2026-12-27T15:30`), sits deep inside
 // prose, or has only marks before it (as from a mask) has no label. When `exact` is true, only
@@ -1005,10 +1003,10 @@ const isLabeled = (bodyLines: string, labeledLines: string, exact = false): bool
     const closes = marks !== '' && closed === marks.length
     const hardClose = closes && (marks.startsWith('`') || match[0] !== ' ')
     const splits = steps.filter((step) => step < marks.length)
-    const wrapSplits =
-      splits.length <= MAX_SPLITS + 2
-        ? splits
-        : [...splits.slice(0, MAX_SPLITS), ...splits.slice(-2)]
+    // Those tried as where the text's own wrapper starts, few as each try reads to the text end. A
+    // label's wrappers are closed before any stray marks, so up to six may be nested with any number of
+    // those before it, and more with few.
+    const wrapSplits = [...splits.slice(0, 6), ...splits.slice(-4)]
     const matches = (candidate: string, openPrefix: string): boolean =>
       matchesAtStart(
         body,
