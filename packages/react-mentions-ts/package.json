@@ -1,6 +1,6 @@
 {
   "name": "react-mentions-ts",
-  "version": "7.0.0-next.1",
+  "version": "7.0.0-next.2",
   "description": "A React component that enables Facebook/Twitter-style @mentions and tagging in textarea inputs with full TypeScript support.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -80,7 +80,7 @@
   },
   "homepage": "https://github.com/hbmartin/react-mentions-ts",
   "dependencies": {
-    "react-mentions-ts-core": "7.0.0-next.1"
+    "react-mentions-ts-core": "7.0.0-next.2"
   },
   "devDependencies": {
     "react": "19.2.7",
