@@ -1,13 +1,13 @@
 name: Draft release
 
 # Drafts the GitHub Release of a version once it is on master, with its changelog section as the
-# notes. A person publishes the draft, and that starts release.yml, which publishes to npm.
+# notes. While the version stays the same, each push to master moves the draft to the new commit, so
+# a fix merged after the version is released with it. A person publishes the draft, and that starts
+# release.yml, which publishes to npm.
 on:
   push:
     branches:
       - master
-    paths:
-      - packages/react-mentions-ts/package.json
   # For a version that is on master without a draft, such as one whose draft was deleted.
   workflow_dispatch:
 
@@ -34,12 +34,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
-          # The list includes drafts, so a draft that someone has edited is left as it is.
-          TAGS=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
-          if grep -qxF -- "$VERSION" <<< "$TAGS"; then
-            echo "$VERSION already has a release or a draft." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          export VERSION
+          # Prints `true` for a draft, `false` for a published release and nothing if there is neither.
+          IS_DRAFT=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.VERSION) | .draft')
+          case "$IS_DRAFT" in
+            '') ;;
+            true)
+              # Only the commit: someone may have edited the notes.
+              gh release edit "$VERSION" --target "$GITHUB_SHA" > /dev/null
+              echo "The draft of $VERSION now releases $GITHUB_SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            false)
+              echo "$VERSION is already released." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            *)
+              echo "::error::There is more than one release or draft of $VERSION. Delete all but one."
+              exit 1
+              ;;
+          esac
 
           SECTION=$(awk -v heading="## $VERSION" '
             /^## / { found = $0 == heading || index($0, heading " ") == 1; next }
@@ -63,7 +77,7 @@ jobs:
             printf 'npm install react-mentions-ts-core@%s\n```\n\n' "$DIST_TAG"
             printf '[Changelog](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GH_REPO" "$VERSION"
           } > "$NOTES"
-          # Publishing the draft tags the commit that master is at by then, so a fix merged after
-          # the version is part of the release.
-          URL=$(gh release create "$VERSION" --draft --target master --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}")
+          # A commit and not the branch: once the next version is on master, a draft of this one
+          # would otherwise tag that.
+          URL=$(gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}")
           echo "Drafted $VERSION. Publishing it sends both packages to npm: $URL" | tee -a "$GITHUB_STEP_SUMMARY"
