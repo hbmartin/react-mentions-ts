@@ -448,6 +448,18 @@ describe('a caret in a value the owner made of an edit', () => {
 
   it.each([
     ['replaced task text behind a checkbox', 'a- [ ] buy milk', '- [ ] buy milk', '- [ ] xyz'],
+    [
+      'replaced task text behind a ticked box',
+      'a- [x] buy milk',
+      '- [x] buy milk',
+      '- [x] call Sam',
+    ],
+    [
+      'replaced task text behind a ticked box after an empty task',
+      'a- [ ]\n- [x] buy milk',
+      '- [ ]\n- [x] buy milk',
+      '- [ ]\n- [x] call Sam',
+    ],
     ['a mutated digit in a formatted amount', '51234', '1234', '1,239 USD'],
   ])(
     'drops a start caret when the owner changes more than marks or formatting: %s',
