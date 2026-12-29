@@ -1,3 +1,9 @@
+// Scope boundary (Option A, feature-frozen): `carryCaret` keeps a caret beside matching text or at
+// offset 0 across simple formatting/tidying edits. Do not add new domain-specific heuristics here
+// (Markdown wrappers/labels/dates, checklist variants, locale/currency grammars, or input masks).
+// Transforms outside this boundary intentionally return `null` so `useOwnerBinding` falls back and
+// warns once in development, letting apps manage selection explicitly or transform on blur/submit.
+
 import type { Control } from './document'
 
 // Lower case first, then upper: Σ has two small forms, chosen by what follows it in the text.
@@ -22,9 +28,7 @@ const plain = (folded: string): string =>
 // A plain text with the ticked ones of the task checkboxes it starts with as empty ones, as the `x`
 // in them is no word that two tasks have in common. An empty task leaves the next one's box there too.
 const unticked = (text: string): string =>
-  text.replace(/^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))+/u, (boxes) =>
-    boxes.replaceAll('X', ' ')
-  )
+  text.replace(/^(?:[> ]*(?:[-*+] ?)?\[[ X\p{P}\p{Sm}]\])+/u, (boxes) => boxes.replaceAll('X', ' '))
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
@@ -52,31 +56,36 @@ const unitsOf = (text: string): string[] => {
   const units: string[] = []
   let pendingFlag = false
   let pendingJoin = false
+  let lastEmoji = false
+  let lastContent = false
   for (const char of text) {
     const code = Number(char.codePointAt(0))
     const regional = isRegional(code)
     const last = units.length - 1
-    const previous = last === -1 ? '' : units[last]
     if (pendingJoin) {
       pendingJoin = false
       if (EMOJI.test(char)) {
-        units[last] = `${previous}\u200D${char}`
+        units[last] = `${units[last]}\u200D${char}`
         continue
       }
       units.push('\u200D')
+      lastEmoji = false
+      lastContent = false
     }
-    if (char === '\u200D' && EMOJI.test(previous)) {
+    if (char === '\u200D' && lastEmoji) {
       pendingJoin = true
       pendingFlag = false
     } else if (
       (pendingFlag && regional) ||
-      (previous !== '' && isContent(previous) && (MARK.test(char) || isSkinTone(code)))
+      (lastContent && (MARK.test(char) || isSkinTone(code)))
     ) {
-      units[last] = previous + char
+      units[last] += char
       pendingFlag = false
     } else {
       units.push(char)
       pendingFlag = regional
+      lastEmoji = EMOJI.test(char)
+      lastContent = isContent(char)
     }
   }
   if (pendingJoin) {
@@ -260,7 +269,7 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     if (was === '' || now === '') {
       return null
     }
-    return isCut(was, now) || keepStart(unticked(was), unticked(now)) ? at : null
+    return keepStart(unticked(was), unticked(now)) ? at : null
   }
   if (
     at > 0 &&

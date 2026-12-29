@@ -73,9 +73,12 @@ const squash = (value: string) =>
   fold(value)
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
     .replaceAll(/\s+/gu, ' ')
+    .replaceAll(/&(?:AMP|LT|GT|QUOT|APOS|#39);/g, (entity) =>
+      entity === '&AMP;' ? '&' : entity === '&LT;' ? '<' : entity === '&GT;' ? '>' : '"'
+    )
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
 const untick = (value: string) => {
-  const boxes = /^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))*/u.exec(value)?.[0] ?? ''
+  const boxes = /^(?:[> ]*(?:[-*+] ?)?\[[ X\p{P}\p{Sm}]\])*/u.exec(value)?.[0] ?? ''
   return boxes.replaceAll('[X]', '[ ]') + value.slice(boxes.length)
 }
 const openingOf = (value: string) =>
@@ -495,6 +498,10 @@ describe('carryCaret', () => {
   // of a ticked box is nothing that two tasks have in common, and marks put around a text are a mask's.
   it.each([
     ['- [ ]item one', '- [x] item one', 0],
+    ['- [x]item one', '- [x] item one', 0],
+    ['- [x]item one', '- [ ] item one', 0],
+    ['-[x] buy milk', '- [x] buy milk', 0],
+    ['[x]foo', '[x] foo', 0],
     ['> - [ ] buy milk', '> > - [x] buy milk', 0],
     ['- [ ] buy milk', '- [x] buy milk and eggs', 0],
     ['- [x] buy milk', '- [-] buy oat milk', 0],
@@ -509,7 +516,10 @@ describe('carryCaret', () => {
     ['- [ ]\n- [x] buy milk', '- [ ]\n- [x] call Sam', null],
     ['- [-]\n- [x] buy milk', '- [-]\n- [x] call Sam', null],
     ['- [x] buy milk', '- [x] call Sam', null],
+    ['-[x] buy milk', '-[x] call Sam', null],
     ['[x] buy milk', '[x] call Sam', null],
+    ['[x]\ta', 'x] a', null],
+    ['[x]  a', 'x] a', null],
     ['- [x] buy milk', '- [ ] call Sam', null],
     ['- [ ] buy milk', '- [ ] call Sam', null],
     ['- [ ] buy milk', '- [x] ~~buy milk~~', null],
@@ -529,6 +539,7 @@ describe('carryCaret', () => {
     ['many marks before the text', `-${'*'.repeat(60_000)}ab`, `-${'~'.repeat(60_000)}ab`],
     ['a long number', `7${'12'.repeat(16_000)}`, `8 ${'12 '.repeat(16_000)}`],
     ['many quotation marks', `"a" ${'"b" '.repeat(20_000)}`, `'c' ${"it's ".repeat(20_000)}`],
+    ['a long emoji ZWJ chain', `${'😀\u200D'.repeat(30_000)}😀`, `${'😀\u200D'.repeat(30_000)}😁`],
   ])('compares long repetitive texts without quadratic blowup: %s', (_, was, now) => {
     const limit = 250
     let fastest = Infinity
@@ -540,7 +551,7 @@ describe('carryCaret', () => {
     expect(fastest).toBeLessThan(limit)
   })
 
-  // Marks of a mask, another list mark, replaced task text, non-unit tails, and mutated digits.
+  // Marks of a mask, another list mark, non-unit tails, and mutated digits.
   it.each([
     ['#12', '##12#'],
     ['###ab', '#$ab'],
@@ -557,7 +568,6 @@ describe('carryCaret', () => {
     ['[[abc]]', '[[[-] abc]]'],
     ['#title here', '### [-] title here'],
     ['([*] foo', '([!] bar'],
-    // A year at the end, with words between that make it no date.
     ['(b)', '(b---)'],
     ['(b)', '(b:::\\---)'],
     ['(1)', '(1---)'],
@@ -859,6 +869,7 @@ describe('carryCaret', () => {
     const at = carryCaret(before + after, place(before), next)
     const normAfter = squash(after)
     const normNext = squash(next)
+    const [untickedAfter, untickedNext] = [untick(normAfter), untick(normNext)]
     if (at === null) {
       expect(after.length).toBeGreaterThan(0)
       // A letter whose cases differ in length, as İ and i̇ do, can't be placed by its length.
@@ -870,8 +881,8 @@ describe('carryCaret', () => {
         expect(fold(next).startsWith(fold(after))).toBe(false)
         expect(fold(after).includes(fold(next))).toBe(false)
         if (normAfter !== '' && normNext !== '') {
-          expect(normNext.startsWith(normAfter)).toBe(false)
-          expect(normAfter.includes(normNext)).toBe(false)
+          expect(untickedNext.startsWith(untickedAfter)).toBe(false)
+          expect(untickedAfter.includes(untickedNext)).toBe(false)
           // The text up to its second word is never lost at the start.
           const opening = openingOf(after)
           expect(opening !== undefined && opening === openingOf(next)).toBe(false)
@@ -881,7 +892,6 @@ describe('carryCaret', () => {
     }
     expect(at).toBeGreaterThanOrEqual(0)
     expect(at).toBeLessThanOrEqual(next.length)
-    const [untickedAfter, untickedNext] = [untick(normAfter), untick(normNext)]
     const bodyAfter = withoutLead(untickedAfter)
     const bodyNext = withoutLead(untickedNext)
     const sameLeadStart =
@@ -923,6 +933,12 @@ describe('carryCaret', () => {
       assertSoundCarry(before, after, next)
     }
   )
+
+  it('holds the soundness invariant on unticked cuts and escaped entities', () => {
+    assertSoundCarry('', '[x]\ta', 'x] a')
+    assertSoundCarry('', '[x]  a', 'x] a')
+    assertSoundCarry('', '&lt;a', '<a!')
+  })
 
   const taskLine = fc
     .tuple(

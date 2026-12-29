@@ -6,3 +6,19 @@ reviews:
   fail_commit_status: true
   collapse_walkthrough: true
   poem: false
+  path_instructions:
+    - path: 'packages/core/src/engine/carryCaret.ts'
+      instructions: |
+        This file is feature-frozen for domain heuristics (Option A).
+        Do NOT suggest adding new syntax or formatting recognizers (Markdown wrappers/labels/dates,
+        multi-line/bare checklist variants like `[-]` or empty non-checkbox bullets, currency/locale
+        grammars, HTML entities, or input-mask rules). Transforms outside the current boundary
+        intentionally return `null` so the app can manage selection explicitly or transform on
+        blur/submit. Scope review findings strictly to regressions within the existing contract,
+        soundness/invariant mismatches, and worst-case time complexity (non-linear scans or ReDoS).
+    - path: 'packages/core/tests/property/carryCaret.property.spec.ts'
+      instructions: |
+        `carryCaret.ts` is feature-frozen for domain heuristics (Option A).
+        Do NOT request expanding domain heuristics or adding new Markdown/formatting recognition
+        behaviors. Focus review findings on soundness invariant consistency, false-positive mask
+        guards, and linear-time timing coverage.
