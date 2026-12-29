@@ -20,7 +20,7 @@ Scripts, configs and dev dependencies are in the root. Tests, the demo and the t
 
 To release, set the same version in both `package.json` files and in the `react-mentions-ts-core` dependency of `packages/react-mentions-ts/package.json`, then run `pnpm install` to update the lockfile.
 
-Give the version a section in `CHANGELOG.md` too. Once it is on `master`, the `Draft release` workflow drafts a GitHub Release with that section as its notes. Publishing the draft sends both packages to npm, where a version can't be used twice. Until then, or until the next version, each merge moves the draft to the newest commit. Its notes stay as they are, so edit them by hand if the changelog changes later.
+Give the version a section in `CHANGELOG.md` too. Once it is on `master`, the `Draft release` workflow drafts a GitHub Release with that section as its notes. It doesn't wait for CI, so check that CI is green on `master` before you publish: `release.yml` doesn't run the browser tests. Publishing the draft sends both packages to npm, where a version can't be used twice. Until then, or until the next version, each merge moves the draft to the newest commit. Its notes stay as they are, so edit them by hand if the changelog changes later.
 
 ## Making Changes
 
