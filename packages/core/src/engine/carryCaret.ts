@@ -681,13 +681,13 @@ const MAX_DATE = 40
 // Dutch, and Nordic languages (input is already upper-cased by `letters`).
 const MONTH =
   /^(?:J[AÄ]N(?:[NUV]\p{L}*|EIRO|)|ENE(?:RO|)|GEN(?:N\p{L}*|)|F[EÉ][BV](?:[BR]\p{L}*|ER\p{L}*|)|M[AÄ]R(?:CH|TS|[SZ]O?|[CÇ]O|)|MR[TZ]|MAART|MA[IJY]O?|MEI|MAG(?:G\p{L}*|)|A[BPV]R(?:I\p{L}*|)|JU(?:[LN](?:[EIY]|[IH]O|)|IN|IL(?:L\p{L}*|))|GIU(?:G\p{L}*|)|LUG(?:L\p{L}*|)|AUG(?:U\p{L}*|)|AGO(?:S\p{L}*|)|AO[UÛ]T?|(?:SEPT?|SETT?|NOV|D(?:[EÉ]C|EZ|ES|IC))(?:I?EM\p{L}*|)|O(?:[CKT]T|UT)(?:[OU]B\p{L}*|))(?=[.,]* )/u
-// Months that are also English words. With another word right after them, or after a number, and no
-// year between, unless it is short or a word for a time, they are no date: `5 may items 10:00`, not
+// Months that are also English words: a comma, a period or a range sets a date off from any word
+// but one for what the days would count, and `or`: `may 5, items 10:00`, not `May 5, London 10:00`.
+const MONTH_AMBIGUOUS = /^(?:MAY|MARCH|SET|OUT)$/u
+// What follows an ambiguous month when no comma sets it off: another word right after it, or after
+// a number, and no year between, unless it is short or a word for a time: `5 may items 10:00`, not
 // `5 May around 10:00`.
-const MONTH_WORD = /^(?:MAY|MARCH|SET|OUT) (?!(?:19|20)\d\d )(\p{Nd}+(?:\p{L}{1,2}|) |)(\p{L}+)/u
-// A comma, a period or a range sets a date off from any word but one for what the days would count, and
-// `or`: `may 5, items 10:00`, not `May 5, London 10:00`.
-const MONTH_AMBIGUOUS = /^(?:MAY|MARCH|SET|OUT)(?=[.,]* )/u
+const MONTH_WORD = /^(?!(?:19|20)\d\d )(\p{Nd}+(?:\p{L}{1,2}|) |)(\p{L}+)/u
 const BIG_NUM_WORD = /^(?!(?:19|20)\d\d[.,]? )\p{Nd}{3,}(?:[\p{Pd}/]\p{Nd}+|)[.,]? (\p{L}+)/u
 const COUNTED = /^[.,]? (OR|PEOPLE|\p{L}*[^AIOUS\P{L}]S)(?=[.,]? )/u
 const TIME_WORDS = new Set([
@@ -712,6 +712,8 @@ const TIME_WORDS = new Set([
   'ÀS',
   'ANTES',
   'APÓS',
+  'PÓS',
+  'DÈS',
   'VERS',
   'VERSO',
   'MORNING',
@@ -752,20 +754,19 @@ const isProseWord = (word: string, hasNum: boolean): boolean =>
 const COUNTED_AFTER_MONTH = /^(?:OR|PTS|IDS|LBS|PRS|\p{L}{4,})$/u
 // The word after a day or a range of days: `5-6 knight`, `5, knight`.
 const DAY_WORD = /^[.,]? (\p{L}+)/u
-const isNoMonth = (text: string, hasDay: boolean): boolean => {
-  // A period after a month before its day only shortens it: `may. 5 knight` is as `may 5 knight`, and
-  // `May. 5, London` as `May 5, London`.
-  const [, number = '', word = ''] =
-    MONTH_WORD.exec(hasDay ? text : text.replace(/^(\p{L}+)\./u, '$1')) ?? []
-  if (isProseWord(word, number !== '')) {
-    return true
-  }
-  const head = MONTH_AMBIGUOUS.exec(text)?.[0]
-  if (head === undefined) {
+const isNoMonth = (month: string, tail: string, after: string, hasDay: boolean): boolean => {
+  if (!MONTH_AMBIGUOUS.test(month)) {
     return false
   }
-  const tail = text.slice(head.length)
-  const after = tail.replace(DAY_END, '')
+  const isComma = tail.startsWith(',')
+  // A period after a month before its day only shortens it: `may. 5 knight` is as `may 5 knight`, and
+  // `May. 5, London` as `May 5, London`.
+  if (hasDay ? tail.startsWith(' ') : !isComma) {
+    const [, number = '', word = ''] = MONTH_WORD.exec(after) ?? []
+    if (isProseWord(word, number !== '')) {
+      return true
+    }
+  }
   const bigWord = BIG_NUM_WORD.exec(after)?.[1]
   if (bigWord !== undefined && isProseWord(bigWord, true)) {
     return true
@@ -779,7 +780,7 @@ const isNoMonth = (text: string, hasDay: boolean): boolean => {
     (counted !== undefined &&
       !isTimeWord(counted) &&
       (end !== 0 || COUNTED_AFTER_MONTH.test(counted))) ||
-    (!hasDay && tail.startsWith(',') && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
+    (end !== 0 && !hasDay && isComma && isProseWord(DAY_WORD.exec(rest)?.[1] ?? '', true))
   )
 }
 // What may follow the day and month: a number or bracket, with a word before it at most, or a year
@@ -804,16 +805,15 @@ const isDate = (part: string): boolean => {
   const [prep = ''] = DAY_PREP.exec(afterDays) ?? []
   const text = afterDays.slice(prep.length)
   const month = MONTH.exec(text)?.[0]
-  if (
-    month === undefined ||
-    // After `de` or `di`, it is no English word: `5 de set sexta 10:00`.
-    (!prep.startsWith('D') && isNoMonth(text, days > 0)) ||
-    (days === 0 && DAY_FIRST.test(text))
-  ) {
+  if (month === undefined || (days === 0 && DAY_FIRST.test(text))) {
     return false
   }
   const tail = text.slice(month.length)
   const after = tail.replace(DAY_END, '')
+  // After `de` or `di`, it is no English word: `5 de set sexta 10:00`.
+  if (!prep.startsWith('D') && isNoMonth(month, tail, after, days > 0)) {
+    return false
+  }
   const tails = days === 0 ? dayEnds(after).map((end) => after.slice(end)) : [tail]
   return tails.some((each) => (isTimed ? TIME_TAIL : YEAR_TAIL).test(each))
 }
@@ -1006,7 +1006,7 @@ const isLabeled = (bodyLines: string, labeledLines: string, exact = false): bool
     // Those tried as where the text's own wrapper starts, few as each try reads to the text end. A
     // label's wrappers are closed before any stray marks, so up to six may be nested with any number of
     // those before it, and more with few.
-    const wrapSplits = [...splits.slice(0, 6), ...splits.slice(-4)]
+    const wrapSplits = splits.length <= 10 ? splits : [...splits.slice(0, 6), ...splits.slice(-4)]
     const matches = (candidate: string, openPrefix: string): boolean =>
       matchesAtStart(
         body,

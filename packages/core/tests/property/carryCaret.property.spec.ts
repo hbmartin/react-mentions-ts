@@ -742,6 +742,8 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Maintenance 5 May, DNS 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Plantão 5 set, pós 18:00 buy milk'],
     // A period that shortens the month is as none.
+    ['- [ ] buy milk', '- [ ] Appointment May. 5 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Appointment May. 5 around 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May. 5, London 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment March. 5, Berlin 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May. 5, lunch 12:00 buy milk'],
@@ -751,7 +753,7 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Reunião 5 set. sexta 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Reunião 5 out. quinta 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Riunione 5 set. venerdì 10:00 buy milk'],
-    // Portuguese time words after an ambiguous month or day.
+    // Portuguese and French time words after an ambiguous month or day.
     ['- [ ] buy milk', '- [ ] Compromisso 5 set às 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Compromisso 5 out às 15:30 buy milk'],
     ['- [ ] buy milk', '- [ ] Compromisso 5 set. às 10:00 buy milk'],
@@ -762,13 +764,19 @@ describe('carryCaret', () => {
     ['- [ ] buy milk', '- [ ] Compromisso May, 5 às 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Compromisso 5 set, antes 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Compromisso 5 set. após 18:00 buy milk'],
-    // A comma right after the month, with only a time or time word after the day(s), or a period.
+    ['- [ ] buy milk', '- [ ] Compromisso May 5 pós 18:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso May 5, pós 18:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso May, 5 pós 18:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso May. 5, pós 18:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Compromisso 5 set, 26 pós 18:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Rendez-vous 5 May, dès 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Rendez-vous May 5 dès 10:00 buy milk'],
+    ['- [ ] buy milk', '- [ ] Rendez-vous May 5, dès 10:00 buy milk'],
+    // A comma right after the month, with only a time or time word after the day(s).
     ['- [ ] buy milk', '- [ ] Appointment May, 5 10:00 buy milk'],
-    ['- [ ] buy milk', '- [ ] Appointment May. 5 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5th 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment March, 5-6 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5 around 10:00 buy milk'],
-    ['- [ ] buy milk', '- [ ] Appointment May. 5 around 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5-6 around 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5-6 approximately 10:00 buy milk'],
     ['- [ ] buy milk', '- [ ] Appointment May, 5, approximately 10:00 buy milk'],
@@ -960,6 +968,7 @@ describe('carryCaret', () => {
       '- [ ] buy milk',
       `- [ ] ${mark.repeat(9)}P1:${mark.repeat(10)}buy milk${mark}`,
     ]),
+    ['- [ ] buy milk', `- [ ] ${'~~'.repeat(13)}P1:${'~~'.repeat(13)}**buy milk**`],
     // A `_` that starts a label is no reason to read the text's own emphasis as its end.
     ['- [ ] buy milk', '- [ ] _id: _buy milk_'],
     ['- [ ] foo', '- [ ] _TODO: _foo_'],
