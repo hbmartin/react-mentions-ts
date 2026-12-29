@@ -78,7 +78,7 @@ const squash = (value: string) =>
     )
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
 const untick = (value: string) => {
-  const boxes = /^(?:[> ]*(?:[-*+] ?)?\[[ X\p{P}\p{Sm}]\])*/u.exec(value)?.[0] ?? ''
+  const boxes = /^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))*/u.exec(value)?.[0] ?? ''
   return boxes.replaceAll('[X]', '[ ]') + value.slice(boxes.length)
 }
 const openingOf = (value: string) =>
@@ -498,10 +498,6 @@ describe('carryCaret', () => {
   // of a ticked box is nothing that two tasks have in common, and marks put around a text are a mask's.
   it.each([
     ['- [ ]item one', '- [x] item one', 0],
-    ['- [x]item one', '- [x] item one', 0],
-    ['- [x]item one', '- [ ] item one', 0],
-    ['-[x] buy milk', '- [x] buy milk', 0],
-    ['[x]foo', '[x] foo', 0],
     ['> - [ ] buy milk', '> > - [x] buy milk', 0],
     ['- [ ] buy milk', '- [x] buy milk and eggs', 0],
     ['- [x] buy milk', '- [-] buy oat milk', 0],
@@ -516,16 +512,37 @@ describe('carryCaret', () => {
     ['- [ ]\n- [x] buy milk', '- [ ]\n- [x] call Sam', null],
     ['- [-]\n- [x] buy milk', '- [-]\n- [x] call Sam', null],
     ['- [x] buy milk', '- [x] call Sam', null],
-    ['-[x] buy milk', '-[x] call Sam', null],
     ['[x] buy milk', '[x] call Sam', null],
-    ['[x]\ta', 'x] a', null],
-    ['[x]  a', 'x] a', null],
+    ['[x]\ta', 'x] a', 0],
+    ['[x]  a', 'x] a', 0],
     ['- [x] buy milk', '- [ ] call Sam', null],
     ['- [ ] buy milk', '- [ ] call Sam', null],
     ['- [ ] buy milk', '- [x] ~~buy milk~~', null],
     ['- [ ] buy milk', '- [ ] TODO: **buy milk**', null],
   ])('takes a caret at the start of the task %j, made %j, to %j', (was, now, expected) => {
     expect(carryCaret(was, place(''), now)).toBe(expected)
+  })
+
+  // An `[x]` with no space after it is a link, a reference or a name in brackets, and its `x` is text.
+  it.each([
+    ['[x]: https://a.com/x', '[x]: ./docs', 0],
+    ['[x], [y] are inputs', '[x], [z] is output', 0],
+    ['*[x]* foo', '*[x]* bar', 0],
+    ['[x]foo', 'xfoo', 0],
+    ['[x](url)', '[text](url)', null],
+    ['[x]1234', '[9]1234', null],
+  ])('takes no box from the start of %j, made %j: %j', (was, now, expected) => {
+    expect(carryCaret(was, place(''), now)).toBe(expected)
+  })
+
+  // What was above the task went, and its spaces, line breaks or quotation marks were tidied as well.
+  it.each([
+    ['1. [x] buy  milk', '[x] buy milk'],
+    ["Tasks:\n- [x] don't forget", '- [x] don’t forget'],
+    ['Groceries\n\n- [x] milk\n\n- [x] eggs', '- [x] milk\n- [x] eggs'],
+    ['Groceries\n\n- [ ] milk\n\n- [ ] eggs', '- [ ] milk\n- [ ] eggs'],
+  ])('stays at the start when a task is all that is left: %j to %j', (was, now) => {
+    expect(carryCaret(was, place(''), now)).toBe(0)
   })
 
   // Each input has a time limit of its own, so that one that gets slow stands out from the others. Only
@@ -881,6 +898,8 @@ describe('carryCaret', () => {
         expect(fold(next).startsWith(fold(after))).toBe(false)
         expect(fold(after).includes(fold(next))).toBe(false)
         if (normAfter !== '' && normNext !== '') {
+          expect(normNext.startsWith(normAfter)).toBe(false)
+          expect(normAfter.includes(normNext)).toBe(false)
           expect(untickedNext.startsWith(untickedAfter)).toBe(false)
           expect(untickedAfter.includes(untickedNext)).toBe(false)
           // The text up to its second word is never lost at the start.
@@ -909,6 +928,8 @@ describe('carryCaret', () => {
       after.length === 0 && at === next.length,
       at === 0 && fold(next).startsWith(fold(after)),
       at === 0 && fold(after).includes(fold(next)),
+      at === 0 && normAfter !== '' && normNext !== '' && normNext.startsWith(normAfter),
+      at === 0 && normAfter !== '' && normNext !== '' && normAfter.includes(normNext),
       at === 0 &&
         untickedAfter !== '' &&
         untickedNext !== '' &&
@@ -934,9 +955,10 @@ describe('carryCaret', () => {
     }
   )
 
-  it('holds the soundness invariant on unticked cuts and escaped entities', () => {
+  it('holds the soundness invariant on tidied cuts and escaped entities', () => {
     assertSoundCarry('', '[x]\ta', 'x] a')
     assertSoundCarry('', '[x]  a', 'x] a')
+    assertSoundCarry('', '1. [x] a  b', '[x] a b')
     assertSoundCarry('', '&lt;a', '<a!')
   })
 
