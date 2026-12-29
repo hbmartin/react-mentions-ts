@@ -22,10 +22,14 @@ jobs:
     name: Draft release
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          # The newest commit, not the one that started this run: running an old run again would
+          # otherwise move the draft back.
+          ref: master
           persist-credentials: false
       - name: Draft the release
         shell: bash
@@ -35,14 +39,29 @@ jobs:
         run: |
           VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
           export VERSION
+          # The same check as in release.yml, which can only make it once the release is public.
+          CORE_VERSION=$(node -p "require('./packages/core/package.json').version")
+          CORE_DEPENDENCY=$(node -p "require('./packages/react-mentions-ts/package.json').dependencies['react-mentions-ts-core']")
+          if [[ "$CORE_VERSION" != "$VERSION" || "$CORE_DEPENDENCY" != "$VERSION" ]]; then
+            echo "::error::react-mentions-ts is $VERSION, react-mentions-ts-core is $CORE_VERSION, and react-mentions-ts depends on react-mentions-ts-core $CORE_DEPENDENCY. All three must be the same."
+            exit 1
+          fi
+
+          COMMIT=$(git rev-parse HEAD)
+          # Before the releases, so that one published in between doesn't look like a leftover tag.
+          TAG=$(git ls-remote origin "refs/tags/$VERSION")
           # Prints `true` for a draft, `false` for a published release and nothing if there is neither.
           IS_DRAFT=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.VERSION) | .draft')
+          if [[ -n "$TAG" && "$IS_DRAFT" != *false* ]]; then
+            echo "::error::The tag $VERSION exists without a published release. Publishing a draft would release the tag's commit, not $COMMIT. Delete the tag, then run this workflow again."
+            exit 1
+          fi
           case "$IS_DRAFT" in
             '') ;;
             true)
               # Only the commit: someone may have edited the notes.
-              gh release edit "$VERSION" --target "$GITHUB_SHA" > /dev/null
-              echo "The draft of $VERSION now releases $GITHUB_SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+              gh release edit "$VERSION" --target "$COMMIT" > /dev/null
+              echo "The draft of $VERSION now releases $COMMIT." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
               ;;
             false)
@@ -79,5 +98,5 @@ jobs:
           } > "$NOTES"
           # A commit and not the branch: once the next version is on master, a draft of this one
           # would otherwise tag that.
-          URL=$(gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}")
+          URL=$(gh release create "$VERSION" --draft --target "$COMMIT" --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}")
           echo "Drafted $VERSION. Publishing it sends both packages to npm: $URL" | tee -a "$GITHUB_STEP_SUMMARY"
