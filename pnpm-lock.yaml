@@ -210,7 +210,7 @@ importers:
   packages/react-mentions-ts:
     dependencies:
       react-mentions-ts-core:
-        specifier: 7.0.0-next.1
+        specifier: 7.0.0-next.2
         version: link:../core
     devDependencies:
       react:
