@@ -2,6 +2,11 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.2
+
+- An app's bundle gains about 30.4 kB gzipped from `MentionsInput` and `Mention`, down from 36.6 kB in 7.0.0-next.1, and about 28.9 kB from the core's.
+- The rules that kept a caret at the start of a Markdown task (`- [ ] buy milk`) when the app put a label, a date or marks around its text are gone. A task is now treated as any other text. The caret stays at its start when the app ticks its box or changes only what comes later, and when it puts plain words before the text, as in `- [ ] TODO: buy milk`. When the app puts marks or brackets around or before the text, as in `- [x] ~~buy milk~~` or `- [ ] **TODO:** buy milk`, the caret goes where the browser puts it, usually to the end. To keep it, set the selection in a layout effect.
+
 ## 7.0.0-next.1
 
 The second beta of 7.0.0. The package is now two packages, and neither needs a styling dependency.
