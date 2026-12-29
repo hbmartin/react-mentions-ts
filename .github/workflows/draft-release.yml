@@ -59,7 +59,7 @@ jobs:
             /^## / { found = $0 == heading || index($0, heading " ") == 1; next }
             found
           ' CHANGELOG.md)
-          if [[ -z "$SECTION" ]]; then
+          if [[ ! "$SECTION" =~ [^[:space:]] ]]; then
             echo "::error file=CHANGELOG.md::CHANGELOG.md has no text under \"## $VERSION\"."
             exit 1
           fi
