@@ -1,9 +1,9 @@
 name: Draft release
 
 # Drafts the GitHub Release of a version once it is on master, with its changelog section as the
-# notes. While the version stays the same, each push to master moves the draft to the new commit, so
-# a fix merged after the version is released with it. A person publishes the draft, and that starts
-# release.yml, which publishes to npm.
+# notes. While the version stays the same, each push to master moves the draft forward to the new
+# commit, so a fix merged after the version is released with it. A person publishes the draft, and
+# that starts release.yml, which publishes to npm.
 on:
   push:
     branches:
@@ -20,8 +20,10 @@ concurrency:
 jobs:
   draft:
     name: Draft release
+    # workflow_dispatch can be started from any ref; only draft releases from master.
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout Repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -33,42 +35,145 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version")
+          VERSION=$(node -p "require('./packages/react-mentions-ts/package.json').version ?? ''")
+          CORE_VERSION=$(node -p "require('./packages/core/package.json').version ?? ''")
+          CORE_DEPENDENCY=$(node -p "require('./packages/react-mentions-ts/package.json').dependencies?.['react-mentions-ts-core'] ?? ''")
+          if [[ -z "$VERSION" || "$CORE_VERSION" != "$VERSION" || "$CORE_DEPENDENCY" != "$VERSION" ]]; then
+            echo "::error::react-mentions-ts is ${VERSION:-<missing>}, react-mentions-ts-core is ${CORE_VERSION:-<missing>}, and react-mentions-ts depends on react-mentions-ts-core ${CORE_DEPENDENCY:-<missing>}. All three must be the same."
+            exit 1
+          fi
           export VERSION
-          # Prints `true` for a draft, `false` for a published release and nothing if there is neither.
-          IS_DRAFT=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.VERSION) | .draft')
-          case "$IS_DRAFT" in
-            '') ;;
-            true)
-              # Only the commit: someone may have edited the notes.
-              gh release edit "$VERSION" --target "$GITHUB_SHA" > /dev/null
-              echo "The draft of $VERSION now releases $GITHUB_SHA." | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-              ;;
-            false)
-              echo "$VERSION is already released." | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-              ;;
-            *)
-              echo "::error::There is more than one release or draft of $VERSION. Delete all but one."
-              exit 1
-              ;;
+
+          # The same rule as in release.yml, which refuses a release that doesn't follow it.
+          case "$VERSION" in
+            *-*) DIST_TAG=next PRERELEASE=true FLAGS=(--prerelease) ;;
+            *) DIST_TAG=latest PRERELEASE=false FLAGS=() ;;
           esac
 
-          SECTION=$(awk -v heading="## $VERSION" '
-            /^## / { found = $0 == heading || index($0, heading " ") == 1; next }
-            found
-          ' CHANGELOG.md)
+          # One compact JSON object per matching release or draft.
+          MATCHES=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.VERSION) | {id, draft, prerelease, target: (.target_commitish // ""), url: (.html_url // "")} | @json')
+          if [[ "$MATCHES" == *$'\n'* ]]; then
+            echo "::error::There is more than one release or draft of $VERSION. Delete all but one."
+            exit 1
+          fi
+
+          if [[ -n "$MATCHES" ]]; then
+            RELEASE_ID=$(jq -r '.id' <<< "$MATCHES")
+            IS_DRAFT=$(jq -r '.draft' <<< "$MATCHES")
+            IS_PRERELEASE=$(jq -r '.prerelease' <<< "$MATCHES")
+            CURRENT_TARGET=$(jq -r '.target' <<< "$MATCHES")
+            RELEASE_URL=$(jq -r '.url' <<< "$MATCHES")
+            if [[ "$IS_DRAFT" == 'false' ]]; then
+              echo "$VERSION is already released: $RELEASE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [[ "$IS_DRAFT" != 'true' ]]; then
+              echo "::error::Unexpected draft state \"$IS_DRAFT\" for release $VERSION."
+              exit 1
+            fi
+          fi
+
+          # If master has already moved to another commit of the same version, let that run own
+          # the draft. This prevents stale runs from regressing the target or hitting a 403 when
+          # a newer commit on master modifies .github/workflows/.
+          MASTER_HEAD=$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')
+          if [[ "$MASTER_HEAD" != "$GITHUB_SHA" ]]; then
+            HEAD_VERSION=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GH_REPO/contents/packages/react-mentions-ts/package.json?ref=$MASTER_HEAD" \
+              --jq '.version // ""')
+            if [[ "$HEAD_VERSION" == "$VERSION" ]]; then
+              echo "Skipping $GITHUB_SHA: master is already at $MASTER_HEAD for $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          # GitHub ignores target_commitish if a tag with the version name already exists.
+          TAG_SHA=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" \
+            --jq '.[] | select(.ref == ("refs/tags/" + env.VERSION)) | .object.sha')
+          if [[ -n "$TAG_SHA" ]]; then
+            echo "::error::Tag $VERSION already exists at $TAG_SHA without a published release. Publishing a draft would reuse that tag instead of $GITHUB_SHA. Delete the tag first."
+            exit 1
+          fi
+
+          if [[ -n "$MATCHES" ]]; then
+            if [[ "$IS_PRERELEASE" != "$PRERELEASE" ]]; then
+              echo "::error::The draft of $VERSION has prerelease=$IS_PRERELEASE, but release.yml requires prerelease=$PRERELEASE. Update the draft's pre-release setting: $RELEASE_URL"
+              exit 1
+            fi
+            if [[ "$CURRENT_TARGET" == "$GITHUB_SHA" ]]; then
+              echo "The draft of $VERSION already releases $GITHUB_SHA: $RELEASE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [[ -n "$CURRENT_TARGET" ]]; then
+              COMPARE_STATUS=$(gh api "repos/$GH_REPO/compare/$CURRENT_TARGET...$GITHUB_SHA" --jq '.status')
+              case "$COMPARE_STATUS" in
+                ahead | identical) ;;
+                behind)
+                  echo "The draft of $VERSION already targets newer commit $CURRENT_TARGET; leaving it unchanged for $GITHUB_SHA: $RELEASE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                  ;;
+                *)
+                  echo "::error::The draft of $VERSION targets $CURRENT_TARGET, which has status \"$COMPARE_STATUS\" relative to $GITHUB_SHA. Update or delete the draft manually: $RELEASE_URL"
+                  exit 1
+                  ;;
+              esac
+            fi
+            # Only the commit: someone may have edited the notes. Keep tag_name so PATCH does not
+            # clear the draft's pending tag, and omit draft so a concurrent publish is not reverted.
+            RELEASE_URL=$(gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" \
+              -f "tag_name=$VERSION" \
+              -f "target_commitish=$GITHUB_SHA" \
+              --jq '.html_url')
+            echo "The draft of $VERSION now releases $GITHUB_SHA (notes were left unchanged; update them manually if CHANGELOG.md changed): $RELEASE_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          AWK_STATUS=0
+          SECTION=$(awk '
+            BEGIN { heading = "## " ENVIRON["VERSION"]; bt = "\140" }
+            { sub(/\r$/, "") }
+            /^ ? ? ?(\140\140\140|~~~)/ {
+              line = $0
+              sub(/^ +/, "", line)
+              if (match(line, /^(\140+|~+)/)) {
+                marker = substr(line, RSTART, RLENGTH)
+                ch = substr(marker, 1, 1)
+                rest = substr(line, RLENGTH + 1)
+                if (!in_fence) {
+                  if (ch != bt || index(rest, bt) == 0) {
+                    in_fence = 1
+                    fence_char = ch
+                    fence_len = length(marker)
+                  }
+                } else if (ch == fence_char && length(marker) >= fence_len && rest ~ /^[[:space:]]*$/) {
+                  in_fence = 0
+                }
+              }
+            }
+            !in_fence && /^## / {
+              is_match = ($0 == heading || index($0, heading " ") == 1)
+              if (is_match) {
+                matches++
+                if (matches > 1) exit 2
+              }
+              found = is_match
+              next
+            }
+            found && !started && /^[[:space:]]*$/ { next }
+            found { started = 1; print }
+          ' CHANGELOG.md) || AWK_STATUS=$?
+          if [[ "$AWK_STATUS" -eq 2 ]]; then
+            echo "::error file=CHANGELOG.md::CHANGELOG.md has more than one \"## $VERSION\" section."
+            exit 1
+          elif [[ "$AWK_STATUS" -ne 0 ]]; then
+            exit "$AWK_STATUS"
+          fi
           if [[ ! "$SECTION" =~ [^[:space:]] ]]; then
             echo "::error file=CHANGELOG.md::CHANGELOG.md has no text under \"## $VERSION\"."
             exit 1
           fi
 
-          # The same rule as in release.yml, which refuses a release that doesn't follow it.
-          case "$VERSION" in
-            *-*) DIST_TAG=next FLAGS=(--prerelease) ;;
-            *) DIST_TAG=latest FLAGS=() ;;
-          esac
           NOTES="$RUNNER_TEMP/notes.md"
           {
             printf '%s\n\n' "$SECTION"
@@ -79,5 +184,5 @@ jobs:
           } > "$NOTES"
           # A commit and not the branch: once the next version is on master, a draft of this one
           # would otherwise tag that.
-          URL=$(gh release create "$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}")
+          URL=$(gh release create --draft --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" "${FLAGS[@]}" -- "$VERSION")
           echo "Drafted $VERSION. Publishing it sends both packages to npm: $URL" | tee -a "$GITHUB_STEP_SUMMARY"
