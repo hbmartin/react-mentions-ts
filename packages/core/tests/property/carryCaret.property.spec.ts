@@ -74,7 +74,10 @@ const squash = (value: string) =>
     .replaceAll(/[\uFE0E\uFE0F\u20E3]/gu, '')
     .replaceAll(/\s+/gu, ' ')
     .replaceAll(/['\p{Pi}\p{Pf}\u201A\u201E]/gu, '"')
-const untick = (value: string) => value.replace(/^([> ]*(?:[-*+] )?)\[X\](?= |$)/u, '$1[ ]')
+const untick = (value: string) => {
+  const boxes = /^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))*/u.exec(value)?.[0] ?? ''
+  return boxes.replaceAll('[X]', '[ ]') + value.slice(boxes.length)
+}
 const openingOf = (value: string) =>
   /^[^\p{L}\p{N}]*[\p{L}\p{N}]\S* /u.exec(untick(squash(value)))?.[0]
 const leadText = (value: string) =>
@@ -453,8 +456,6 @@ describe('carryCaret', () => {
     ['##Title here', '### Title here'],
     ['>>quote here', '>> quote here'],
     ['##5', '##$5'],
-    ['- [ ]item one', '- [x] item one'],
-    ['> - [ ] buy milk', '> > - [x] buy milk'],
   ])('stays at the start when only the marks before the text change: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
   })
@@ -483,41 +484,38 @@ describe('carryCaret', () => {
     }
   )
 
-  it.each([
-    ['- [ ] buy milk', '- [x] buy milk and eggs'],
-    ['- [x] buy milk', '- [-] buy oat milk'],
-    ['- [ ] buy milk\n- [ ] call Sam', '- [x] buy milk\n- [ ] call Sam'],
-    ['- [ ] buy milk', '- [ ] TODO: buy milk'],
-    ['- [ ] TODO: buy milk', '- [ ] buy milk'],
-    ['- [ ] buy milk', '- [ ] Due 27 December, 10:00 buy milk'],
-  ])(
-    'stays at the start of a task that is ticked, or changed on one side of its text: %j to %j',
-    (was, now) => {
-      expect(carryCaret(was, place(''), now)).toBe(0)
-    }
-  )
-
-  it.each([
-    // The `x` of a ticked box is nothing that two tasks have in common.
-    ['- [x] a', '- [x] b'],
-    ['- [x] buy milk', '- [x] call Sam'],
-    ['[x] buy milk', '[x] call Sam'],
-    ['- [x] buy milk', '- [ ] call Sam'],
-    ['- [ ] buy milk', '- [ ] call Sam'],
-    // Marks put around the text of a task are as those of a mask, also after a label.
-    ['- [ ] buy milk', '- [x] ~~buy milk~~'],
-    ['- [ ] buy milk', '- [ ] TODO: **buy milk**'],
-  ])(
-    'is nowhere at the start of a task whose text is replaced or wrapped: %j to %j',
-    (was, now) => {
-      expect(carryCaret(was, place(''), now)).toBeNull()
-    }
-  )
-
   it('compares a checklist of any length', () => {
-    const boxes = '- [ ]\n'.repeat(20_000)
-    expect(carryCaret(`${boxes}buy milk?`, place(''), `${boxes}buy milk!`)).toBe(0)
-    expect(carryCaret(`${boxes}buy milk`, place(''), `${boxes}completely unrelated`)).toBeNull()
+    for (const boxes of ['- [ ]\n'.repeat(20_000), '- [x]\n'.repeat(20_000)]) {
+      expect(carryCaret(`${boxes}buy milk?`, place(''), `${boxes}buy milk!`)).toBe(0)
+      expect(carryCaret(`${boxes}buy milk`, place(''), `${boxes}completely unrelated`)).toBeNull()
+    }
+  })
+
+  // A task is compared as any other text: what is ticked, or changed on one side only, stays. The `x`
+  // of a ticked box is nothing that two tasks have in common, and marks put around a text are a mask's.
+  it.each([
+    ['- [ ]item one', '- [x] item one', 0],
+    ['> - [ ] buy milk', '> > - [x] buy milk', 0],
+    ['- [ ] buy milk', '- [x] buy milk and eggs', 0],
+    ['- [x] buy milk', '- [-] buy oat milk', 0],
+    ['- [ ] buy milk\n- [ ] call Sam', '- [x] buy milk\n- [ ] call Sam', 0],
+    ['- [ ] buy milk', '- [ ] TODO: buy milk', 0],
+    ['- [ ] TODO: buy milk', '- [ ] buy milk', 0],
+    ['- [ ] buy milk', '- [ ] Due 27 December, 10:00 buy milk', 0],
+    ['- [ ]\n- [ ] ', '- [ ]\n- [x] ', 0],
+    ['- [ ]\n- [ ] 5', '- [ ]\n- [x] 5', 0],
+    ['- [-]\n> [x]\n- [x] 5', '- [-]\n> [ ]\n- [ ] 5', 0],
+    ['- [x] a', '- [x] b', null],
+    ['- [ ]\n- [x] buy milk', '- [ ]\n- [x] call Sam', null],
+    ['- [-]\n- [x] buy milk', '- [-]\n- [x] call Sam', null],
+    ['- [x] buy milk', '- [x] call Sam', null],
+    ['[x] buy milk', '[x] call Sam', null],
+    ['- [x] buy milk', '- [ ] call Sam', null],
+    ['- [ ] buy milk', '- [ ] call Sam', null],
+    ['- [ ] buy milk', '- [x] ~~buy milk~~', null],
+    ['- [ ] buy milk', '- [ ] TODO: **buy milk**', null],
+  ])('takes a caret at the start of the task %j, made %j, to %j', (was, now, expected) => {
+    expect(carryCaret(was, place(''), now)).toBe(expected)
   })
 
   // Each input has a time limit of its own, so that one that gets slow stands out from the others. Only
