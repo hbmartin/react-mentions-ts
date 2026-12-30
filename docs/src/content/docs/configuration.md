@@ -128,7 +128,7 @@ const fetchUsers = async (query: string, { signal }: MentionSearchContext): Prom
 
 ### Loading indicator
 
-While a request is pending, the suggestions show three dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them; screen readers are told "Loading suggestions" there too. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
+While a request is pending, the suggestions show three dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them. Screen readers are told "Loading suggestions" there too, unless a completion is showing, which is read instead. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
 
 ```tsx
 <MentionsInput value={value} onMentionsChange={({ value: nextValue }) => setValue(nextValue)}>
