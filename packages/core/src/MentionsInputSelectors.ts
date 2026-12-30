@@ -22,6 +22,7 @@ export interface SuggestionsStatusContent {
 export const DEFAULT_EMPTY_SUGGESTIONS_MESSAGE = 'No suggestions found'
 export const DEFAULT_ERROR_SUGGESTIONS_MESSAGE = 'Unable to load suggestions'
 export const INLINE_AUTOCOMPLETE_FALLBACK_ANNOUNCEMENT = 'No inline suggestions available'
+export const LOADING_SUGGESTIONS_MESSAGE = 'Loading suggestions'
 
 const isMentionDataPage = <Extra extends Record<string, unknown>>(
   result: MentionDataProviderResult<Extra>
@@ -112,10 +113,16 @@ export const renderQueryStatus = <Extra extends Record<string, unknown>>(
 
 export const getInlineSuggestionAnnouncement = <Extra extends Record<string, unknown>>(
   inlineSuggestion: InlineSuggestionDetails<Extra> | null,
-  statusContent: SuggestionsStatusContent
+  statusContent: SuggestionsStatusContent,
+  isLoading: boolean
 ): string => {
   if (inlineSuggestion) {
     return inlineSuggestion.announcement
+  }
+
+  // No hint yet is not the same as none to come.
+  if (isLoading) {
+    return LOADING_SUGGESTIONS_MESSAGE
   }
 
   if (statusContent.statusType !== null && typeof statusContent.statusContent === 'string') {

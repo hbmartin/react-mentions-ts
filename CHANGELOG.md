@@ -13,12 +13,14 @@ Fixed:
 - With `autoResize` off, the textarea's inline `height` and `overflow-y` are left alone. Before, each render cleared them, so a height that an app set, or that a person set with the resize handle, did not last. A height that `autoResize` set is still cleared when `autoResize` is turned off.
 - Suggestions with a CSS `max-width` are placed by the width they are rendered at, as those with a `min-width` already were. Before, a 200px list in a 340px input on a 380px screen opened 158px to the left of the caret; it now opens beside it. A `max-width` given as a percentage is not read, as with `min-width`.
 - Suggestions that open above the caret clear its whole line. Before, they stood off by the font size, and so covered part of a line taller than that: 5px of a 22.75px line at 14px.
+- Inline suggestions tell screen readers "Loading suggestions" while a request is pending and there is no completion to show. Before, they were told "No inline suggestions available" until the answer came.
 
 Changed:
 
 - **Migration:** Ctrl+Enter and ⌘+Enter no longer pick the focused suggestion. They go to `onKeyDown` and are not consumed, so an app can send or save with them while the list is open; the list stays as it is. Enter and Tab pick as before, also with Shift or Alt held, except Shift+Tab, which moves focus back as it did.
 - **Migration:** `spellCheck` is no longer `false` by default. The attribute is set only when you pass the prop, so the browser decides, as for any textarea. Pass `spellCheck={false}` to keep spell checking off.
 - With `autoResize`, a textarea that reaches a `max-height` of your CSS scrolls. Before, the input kept `overflow-y: hidden` on it, which took `overflow: auto !important` to undo. `overflow-y: hidden` is now set only while the text fits.
+- An app's bundle gains about 31.0 kB gzipped from `MentionsInput` and `Mention`, up from 30.4 kB in 7.0.0-next.2, and about 29.4 kB from the core's, up from 28.9 kB. Most of the increase is the fixes above.
 - Both packages ship source maps, with their sources, for their minified builds. The tarball of `react-mentions-ts-core` grows from 84 kB to about 350 kB, and that of `react-mentions-ts` from 54 kB to about 63 kB, part of it from the longer READMEs; what an app's bundle gains does not change.
 
 New:
@@ -38,6 +40,7 @@ Types:
 Docs:
 
 - The README of `react-mentions-ts-core` lists the props itself. Both READMEs and the docs now cover `disabled`, `readOnly`, `onChange`, `onBlur`, `className`, `classNames`, `style` and `isLoading`, say why the React peer range skips some releases, and use `getByRole('combobox')` in the testing example, which is the input's role.
+- The docs say that what `renderLoading`, `renderEmpty` and `renderError` return is for display: a press on it closes the suggestions, so a button there does not get its click.
 
 ## 7.0.0-next.2
 

@@ -124,23 +124,52 @@ describe('MentionsInputSelectors', () => {
           suggestion: suggestions[0].results[0],
           visibleText: 'ice',
         },
-        { statusContent: 'ignored', statusType: 'empty' }
+        { statusContent: 'ignored', statusType: 'empty' },
+        false
       )
     ).toBe('Alice')
 
     expect(
-      getInlineSuggestionAnnouncement(null, {
-        statusContent: 'Nothing here',
-        statusType: 'empty',
-      })
+      getInlineSuggestionAnnouncement(
+        null,
+        { statusContent: 'Nothing here', statusType: 'empty' },
+        false
+      )
     ).toBe('Nothing here')
 
     expect(
-      getInlineSuggestionAnnouncement(null, {
-        statusContent: <span>Nothing here</span>,
-        statusType: 'empty',
-      })
+      getInlineSuggestionAnnouncement(
+        null,
+        { statusContent: <span>Nothing here</span>, statusType: 'empty' },
+        false
+      )
     ).toBe(INLINE_AUTOCOMPLETE_FALLBACK_ANNOUNCEMENT)
+  })
+
+  it('says that suggestions are loading while a request is pending and no hint shows', () => {
+    const none = { statusContent: null, statusType: null }
+    const hint = {
+      announcement: 'Alice',
+      hiddenPrefix: 'Al',
+      queryInfo: suggestions[0].queryInfo,
+      suggestion: suggestions[0].results[0],
+      visibleText: 'ice',
+    }
+
+    // A hint that stays while its list is refreshed is still what there is to accept.
+    expect(getInlineSuggestionAnnouncement(hint, none, true)).toBe('Alice')
+    expect(getInlineSuggestionAnnouncement(null, none, true)).toBe('Loading suggestions')
+    // What the last answer was is no longer what the next one will be.
+    expect(
+      getInlineSuggestionAnnouncement(
+        null,
+        { statusContent: 'Nothing here', statusType: 'empty' },
+        true
+      )
+    ).toBe('Loading suggestions')
+    expect(getInlineSuggestionAnnouncement(null, none, false)).toBe(
+      INLINE_AUTOCOMPLETE_FALLBACK_ANNOUNCEMENT
+    )
   })
 
   it('preserves empty display strings when filtering static suggestion data', async () => {

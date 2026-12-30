@@ -7,7 +7,7 @@ description: WAI-ARIA combobox semantics, expected screen-reader behavior, and t
 
 - The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`, except while the caret is inside a mention stored as shown, where the list opens instead), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
 - The open suggestions overlay is a `role="listbox"` (labeled via `a11ySuggestionsListLabel`) referenced by `aria-controls`, and its focused `role="option"` is referenced by `aria-activedescendant`, so focus never leaves the input while navigating with the arrow keys.
-- Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`.
+- Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`. While a request is pending and there is no completion to show, the region says "Loading suggestions".
 - Remember to give the input an accessible name — pass `aria-label` or associate a `<label>` yourself.
 
 ## Expected screen-reader behavior

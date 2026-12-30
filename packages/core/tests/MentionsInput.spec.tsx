@@ -6676,20 +6676,56 @@ describe('MentionsInput', () => {
     it('announces when no inline suggestions are available', async () => {
       const combobox = renderInlineMentionsInput({}, '@zz')
 
+      // Once the search has answered. Until then the region says that it is loading.
       await waitFor(() => {
         const liveRegion = screen.getByRole('status')
-        expect(liveRegion).toHaveTextContent('No inline suggestions available')
+        expect(liveRegion).toHaveTextContent('No suggestions found')
       })
 
       expect(combobox).not.toHaveAttribute('aria-describedby')
     })
+
+    it.each([
+      ['a match', inlineData, 'Alice'],
+      ['no match', [], 'No suggestions found'],
+    ])(
+      'says that suggestions are loading until a request answers with %s',
+      async (_, answer, announced) => {
+        let resolve: (items: typeof inlineData) => void = () => undefined
+        const provider = () =>
+          new Promise<typeof inlineData>((done) => {
+            resolve = done
+          })
+        render(
+          <MentionsInput defaultValue="@ali" suggestionsDisplay="inline">
+            <Mention trigger="@" data={provider} />
+          </MentionsInput>
+        )
+        const combobox = screen.getByRole<InputElement>('combobox')
+        fireEvent.focus(combobox)
+        combobox.setSelectionRange(4, 4)
+        fireEvent.select(combobox)
+
+        await waitFor(() => {
+          expect(screen.getByRole('status')).toHaveTextContent('Loading suggestions')
+        })
+        expect(screen.queryByRole('listbox')).toBeNull()
+
+        await act(async () => {
+          resolve(answer)
+        })
+        await waitFor(() => {
+          expect(screen.getByRole('status')).toHaveTextContent(announced)
+        })
+      }
+    )
 
     it('passes inline keydown through when no inline suggestion is available', async () => {
       const onKeyDown = vi.fn()
       const combobox = renderInlineMentionsInput({ onKeyDown }, '@zz')
 
       await waitFor(() => {
-        expect(screen.getByRole('status')).toHaveTextContent('No inline suggestions available')
+        expect(screen.getByRole('status')).toHaveTextContent('No suggestions found')
       })
 
       fireEvent.keyDown(combobox, { key: 'ArrowRight', keyCode: 39 })
