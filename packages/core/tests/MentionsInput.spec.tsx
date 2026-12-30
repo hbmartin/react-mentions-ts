@@ -5246,6 +5246,49 @@ describe('MentionsInput', () => {
       expect(combobox.style.height).toBe('120px')
     })
 
+    it('takes its height back from a textarea that replaced the one it was resizing', async () => {
+      // An input of the app's own that swaps its textarea, as a `key` change does.
+      let swap = (): void => undefined
+      const Swapping = React.forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
+        const [generation, setGeneration] = React.useState(0)
+        swap = () => setGeneration(1)
+        return (
+          <textarea key={generation} ref={ref} {...(props as React.ComponentProps<'textarea'>)} />
+        )
+      })
+      Swapping.displayName = 'Swapping'
+      const scrollHeight = vi
+        .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+        .mockReturnValue(88)
+
+      try {
+        const { rerender } = render(
+          <MentionsInput autoResize value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        const first = screen.getByRole<InputElement>('combobox')
+        // The frame that corrects the height is still to come.
+        act(() => swap())
+        const replaced = screen.getByRole<InputElement>('combobox')
+        expect(replaced).not.toBe(first)
+        await act(async () => {
+          await new Promise(requestAnimationFrame)
+        })
+        expect(replaced.style.height).toBe('88px')
+
+        rerender(
+          <MentionsInput value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect(replaced.style.height).toBe('')
+        expect(replaced.style.overflowY).toBe('')
+      } finally {
+        scrollHeight.mockRestore()
+      }
+    })
+
     it('applies the latest scroll height after user input changes while autoResize is enabled', async () => {
       const ControlledInput = () => {
         const [value, setValue] = React.useState('short text')

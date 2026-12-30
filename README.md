@@ -748,12 +748,15 @@ The `classNames` prop takes a class for each part of the input by slot name: `co
 </MentionsInput>
 ```
 
-A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when a plain-text `@alice` can be typed by hand:
+A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand:
 
 ```tsx
+const usernames = createPlainTextSerializer('@')
+
 <Mention
   trigger="@"
   data={users}
+  definition={{ serializer: usernames }}
   className={({ id }) => (knownIds.has(id) ? 'bg-indigo-500/25' : undefined)}
 />
 ```
@@ -946,7 +949,7 @@ function Editor({ value, setValue, people, teams }) {
 | An `interface` item type that extends `Record<string, unknown>`       | Its named fields are now required in `data`, and typed in `renderSuggestion` and on a pick. Add a missing field to the data, or mark it optional in the interface.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Saved-text `markup` options                                           | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Spell checking off unless `spellCheck` is set                         | The browser now decides, as for any textarea. Pass `spellCheck={false}` to keep it off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Ctrl+Enter or ⌘+Enter picking the focused suggestion                  | They now go to `onKeyDown` and pick nothing, so they can send or save while the list is open. Enter and Tab still pick, also with Shift or Alt held.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Ctrl+Enter or ⌘+Enter picking the focused suggestion                  | They now go to `onKeyDown` and pick nothing, so they can send or save while the list is open. Enter and Tab still pick, also with Shift or Alt held, except Shift+Tab.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.
 

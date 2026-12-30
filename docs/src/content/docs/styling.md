@@ -80,12 +80,15 @@ Three slots also take a function of the slot's state:
 </MentionsInput>
 ```
 
-A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when a plain-text `@alice` can be typed by hand:
+A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand:
 
 ```tsx
+const usernames = createPlainTextSerializer('@')
+
 <Mention
   trigger="@"
   data={users}
+  definition={{ serializer: usernames }}
   className={({ id }) => (knownIds.has(id) ? 'bg-indigo-500/25' : undefined)}
 />
 ```

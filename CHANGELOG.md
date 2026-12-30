@@ -16,7 +16,7 @@ Fixed:
 
 Changed:
 
-- **Migration:** Ctrl+Enter and ⌘+Enter no longer pick the focused suggestion. They go to `onKeyDown` and are not consumed, so an app can send or save with them while the list is open; the list stays as it is. Enter and Tab pick as before, also with Shift or Alt held.
+- **Migration:** Ctrl+Enter and ⌘+Enter no longer pick the focused suggestion. They go to `onKeyDown` and are not consumed, so an app can send or save with them while the list is open; the list stays as it is. Enter and Tab pick as before, also with Shift or Alt held, except Shift+Tab, which moves focus back as it did.
 - **Migration:** `spellCheck` is no longer `false` by default. The attribute is set only when you pass the prop, so the browser decides, as for any textarea. Pass `spellCheck={false}` to keep spell checking off.
 - With `autoResize`, a textarea that reaches a `max-height` of your CSS scrolls. Before, the input kept `overflow-y: hidden` on it, which took `overflow: auto !important` to undo. `overflow-y: hidden` is now set only while the text fits.
 - Both packages ship source maps, with their sources, for their minified builds. The tarball of `react-mentions-ts-core` grows from 84 kB to about 350 kB, and that of `react-mentions-ts` from 54 kB to about 63 kB, part of it from the longer READMEs; what an app's bundle gains does not change.
