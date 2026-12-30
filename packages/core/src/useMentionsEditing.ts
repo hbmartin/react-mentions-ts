@@ -6,7 +6,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
+import { edit, copy, selection, smallestChange, type Frame, type EditResult } from './engine/edits'
 import { toControl, toPlain, type Projection } from './engine/document'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
@@ -237,18 +237,18 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   useLayoutEffect(() => {
     const before = hydrating ? frame() : null
     const input = argsRef.current.inputElementRef.current
-    if (!before || !input || input.value === before.view.text) {
-      return
-    }
     // Where the caret was is unknown, so take the smallest change: one found from the caret
     // can cover a mention that the typing did not touch.
-    const { length } = input.value
+    const change = before && input && smallestChange(before.view, input.value)
+    if (!change) {
+      return
+    }
     const result = edit(
-      { ...before, selection: selection(0) },
+      { ...before, selection: change.selection },
       {
         type: 'input',
         textAfter: input.value,
-        selectionAfter: selection(length),
+        selectionAfter: change.selectionAfter,
         composing: false,
       }
     )

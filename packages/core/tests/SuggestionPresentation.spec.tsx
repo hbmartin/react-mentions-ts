@@ -243,6 +243,24 @@ describe('renderLoading', () => {
     expect(box).toHaveAttribute('aria-busy', 'true')
   })
 
+  // Inline suggestions have no list, and nothing of theirs shows while they load.
+  it.each([
+    ['the first results', pending, false],
+    ['more results', labels, true],
+  ])('is not called for inline suggestions, while %s load', async (_, source, isLoading) => {
+    const renderLoading = vi.fn(() => 'Searching')
+    render(
+      <MentionsInput defaultValue="@a" suggestionsDisplay="inline">
+        <Mention isLoading={isLoading} data={source} renderLoading={renderLoading} />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    expect(parts().box).toBeNull()
+    expect(screen.queryByText('Searching')).toBeNull()
+    expect(renderLoading).not.toHaveBeenCalled()
+  })
+
   it('leaves no empty box in sight while the first results load with nothing to show', async () => {
     const { rerender } = render(
       <MentionsInput defaultValue="@a">

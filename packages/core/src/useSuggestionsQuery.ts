@@ -43,7 +43,11 @@ interface Args<Extra extends Fields> {
 
 // Status callbacks belong to the React adapter. The engine has already
 // filtered, ordered and focused the rows, including eligible inline hints.
-function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Extra>) {
+function renderStatus<Extra extends Fields>(
+  args: Args<Extra>,
+  state: Suggestions<Extra>,
+  inline: boolean
+) {
   let preferred: SuggestionQueryState<Extra> | null = null
   // The first query that is loading: its Mention says what shows that.
   let loading: QueryInfo | undefined
@@ -75,7 +79,11 @@ function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestion
   return {
     isLoading,
     // Undefined, from the Mention or its function, is the indicator of the library's own.
-    loadingContent: loading && args.config[loading.childIndex].renderLoading?.(loading.query),
+    // Inline suggestions have no list to show one in.
+    loadingContent:
+      loading && !inline
+        ? args.config[loading.childIndex].renderLoading?.(loading.query)
+        : undefined,
     suggestionsStatusContent,
     isOpened,
   }
@@ -107,7 +115,8 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     (owner.carriedRefresh && sessions && canQuery() && sameConfig(config, sessions.context.config)
       ? sessions
       : null)
-  const status = renderStatus(args, shown)
+  const shownInline = (context ?? shown?.context)?.inline ?? inline
+  const status = renderStatus(args, shown, shownInline)
   const visible = shown?.visible ?? []
   const focusIndex = shown?.focusIndex ?? 0
   const focused = visible.at(focusIndex)
@@ -256,7 +265,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     visible,
     focusIndex,
     inlineSuggestionDetails,
-    inline: (context ?? shown?.context)?.inline ?? inline,
+    inline: shownInline,
     layoutKey: shown?.sessions ?? null,
     active: valid !== null,
     acceptRow,

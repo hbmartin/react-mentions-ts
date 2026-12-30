@@ -154,7 +154,8 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
   renderError?: MentionRenderError | null
   /**
    * Renders what shows while suggestions load, in place of the dots. `null` or `false` from
-   * it shows nothing. Screen readers get the "Loading suggestions" message either way.
+   * it shows nothing. Screen readers get the "Loading suggestions" message either way. Not
+   * called for inline suggestions, which have no loading indicator.
    */
   renderLoading?: MentionRenderLoading | null
   /**

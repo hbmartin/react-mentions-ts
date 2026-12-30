@@ -163,6 +163,63 @@ describe('text typed before hydration', () => {
       expect(ids(change.mentions)).toEqual(['ada'])
       expect(ids(change.removedAtomic)).toEqual(['grace'])
     })
+
+    // A letter typed beside the same letter reads as typed on either side of it. Read as
+    // typed inside a mention, it would replace the mention.
+    describe.each([
+      ['no caret set', undefined],
+      ['the caret where the typing left it', 4],
+      ['the caret moved to the start', 0],
+    ])('with %s', (_name, caret) => {
+      it('keeps a mention whose first letter was typed before it', async () => {
+        const change = await edited('Hi AAda Lovelace, meet Grace Hopper', caret)
+
+        expect(change.value).toBe('Hi A@[Ada Lovelace](ada), meet @[Grace Hopper](grace)')
+        expect(change.removedAtomic).toEqual([])
+      })
+
+      it('keeps a mention whose last letter was typed after it', async () => {
+        const change = await edited('Hi Ada Lovelacee, meet Grace Hopper', caret)
+
+        expect(change.value).toBe('Hi @[Ada Lovelace](ada)e, meet @[Grace Hopper](grace)')
+        expect(change.removedAtomic).toEqual([])
+      })
+
+      it('keeps a mention when a word that ends as it begins was typed before it', async () => {
+        const change = await edited('Hi Ada Lovelace, meet Olga Grace Hopper', caret)
+
+        expect(change.value).toBe('Hi @[Ada Lovelace](ada), meet Olga @[Grace Hopper](grace)')
+        expect(change.removedAtomic).toEqual([])
+      })
+    })
+
+    it('keeps a mention when the letter deleted before it is its first', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Controlled singleLine initial="xA@[Ada Lovelace](ada)" changes={changes} />,
+        (input) => {
+          expect(input.value).toBe('xAAda Lovelace')
+          input.value = 'xAda Lovelace'
+        }
+      )
+
+      expect(control.value).toBe('xAda Lovelace')
+      expect(changes.map((change) => change.value)).toEqual(['x@[Ada Lovelace](ada)'])
+    })
+
+    it('replaces a mention that was typed into, as typing into one does later', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Controlled singleLine initial={initial} changes={changes} />,
+        (input) => {
+          input.value = 'Hi Ada Lovelace, meet Grace M. Hopper'
+        }
+      )
+
+      expect(changes.map((change) => change.value)).toEqual(['Hi @[Ada Lovelace](ada), meet M. '])
+      expect(ids(changes[0].removedAtomic)).toEqual(['grace'])
+      expect(control.value).toBe('Hi Ada Lovelace, meet M. ')
+    })
   })
 
   it('reports it once in Strict Mode', async () => {
