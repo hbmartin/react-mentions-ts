@@ -199,13 +199,10 @@ const isGroupedMatch = (
 
 // Whether one text is the other with more put after it, or cut at either end.
 const isCut = (was: string, now: string): boolean => now.startsWith(was) || was.includes(now)
-// Whether a caret at the start of `was` still belongs at the start of `now`: the owner put
-// more after it, cut it at either end, or changed it only further on. A mask that wraps the text
-// again, or text that has one letter in common by chance, is none of these.
+// Whether a caret at the start of `was` still belongs at the start of `now` because it changed
+// only further on. A mask that wraps the text again, or text that has one letter in common by
+// chance, is none of these.
 const keepStart = (was: string, now: string): boolean => {
-  if (isCut(was, now)) {
-    return true
-  }
   const [wasLead, nowLead] = [leadOf(was), leadOf(now)]
   const sameFirst = wasLead !== '' && wasLead.codePointAt(0) === nowLead.codePointAt(0)
   // The leading punctuation may be cut, or get spaces, one currency sign, a list checkbox, or more
@@ -273,7 +270,14 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     }
     // Cut before the boxes are emptied: that only reaches the boxes a text starts with, so a ticked
     // task that is further on in `was` and starts `now` would no longer be found in it.
-    return isCut(was, now) || keepStart(unticked(was), unticked(now)) ? at : null
+    if (isCut(was, now)) {
+      return at
+    }
+    const [untickedWas, untickedNow] = [unticked(was), unticked(now)]
+    return ((untickedWas !== was || untickedNow !== now) && isCut(untickedWas, untickedNow)) ||
+      keepStart(untickedWas, untickedNow)
+      ? at
+      : null
   }
   if (
     at > 0 &&
