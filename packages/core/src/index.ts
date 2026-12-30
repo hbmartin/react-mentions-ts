@@ -21,6 +21,7 @@ export type {
   MentionPageCursor,
   MentionRenderEmpty,
   MentionRenderError,
+  MentionRenderLoading,
   MentionSearchContext,
   MentionSearchReason,
   MentionsInputChangeEvent,

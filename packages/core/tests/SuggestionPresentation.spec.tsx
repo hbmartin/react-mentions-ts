@@ -179,3 +179,118 @@ it('re-evaluates static search when only the helper’s accent policy changes', 
   await act(async () => rerender(field(false)))
   expect(screen.queryByRole('option')).toBeNull()
 })
+
+describe('renderLoading', () => {
+  const pending = () => new Promise<never>(() => {})
+  const parts = () => ({
+    box: document.querySelector<HTMLElement>('[data-slot="suggestions"]'),
+    indicator: document.querySelector('[data-slot="loading-indicator"]'),
+    dots: document.querySelector('[data-slot="loading-spinner"]'),
+    // The message a screen reader gets, whatever shows.
+    message: screen.queryByText('Loading suggestions'),
+  })
+
+  it.each([
+    ['is left out', undefined],
+    ['is null', null],
+    ['returns undefined', () => undefined],
+  ])('shows the dots when it %s', async (_, renderLoading) => {
+    render(
+      <MentionsInput defaultValue="@a">
+        <Mention isLoading data={labels} renderLoading={renderLoading} />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    const { indicator, dots, message } = parts()
+    expect(dots).toBeInTheDocument()
+    expect(indicator).toContainElement(dots as HTMLElement)
+    expect(message).toHaveAttribute('role', 'status')
+  })
+
+  it('shows what it returns in place of the dots, with the query', async () => {
+    render(
+      <MentionsInput defaultValue="@a">
+        <Mention isLoading data={labels} renderLoading={(query) => <em>Finding {query}</em>} />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    const { box, indicator, dots, message } = parts()
+    expect(indicator).toHaveTextContent('Finding a')
+    expect(dots).toBeNull()
+    expect(message).toHaveAttribute('role', 'status')
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(box?.style.clipPath).toBe('')
+  })
+
+  it.each([null, false])('shows nothing for %s and still says that it is loading', async (none) => {
+    render(
+      <MentionsInput defaultValue="@a">
+        <Mention isLoading data={labels} renderLoading={() => none} />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    const { box, indicator, dots, message } = parts()
+    expect(indicator).toBeNull()
+    expect(dots).toBeNull()
+    expect(message).toHaveAttribute('role', 'status')
+    expect(box).toContainElement(message)
+    // The list that is already there stays in sight.
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(box?.style.clipPath).toBe('')
+    expect(box).toHaveAttribute('aria-busy', 'true')
+  })
+
+  it('leaves no empty box in sight while the first results load with nothing to show', async () => {
+    const { rerender } = render(
+      <MentionsInput defaultValue="@a">
+        <Mention data={pending} renderLoading={() => null} />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    const hidden = parts()
+    expect(hidden.box).toContainElement(hidden.message)
+    expect(hidden.box?.style).toMatchObject({
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      clipPath: 'inset(50%)',
+      overflow: 'hidden',
+    })
+
+    // With its own content to show, the box is placed as usual.
+    rerender(
+      <MentionsInput defaultValue="@a">
+        <Mention data={pending} renderLoading={() => 'One moment'} />
+      </MentionsInput>
+    )
+    const shown = parts()
+    expect(shown.indicator).toHaveTextContent('One moment')
+    expect(shown.box?.style.clipPath).toBe('')
+  })
+
+  it('asks the Mention whose suggestions are loading', async () => {
+    const team = {
+      kind: 'team',
+      serializer: createMarkupSerializer('@team[__display__](__id__)'),
+    }
+    render(
+      <MentionsInput defaultValue="@a">
+        <Mention data={labels} renderLoading={() => 'people'} />
+        <Mention
+          isLoading
+          definition={team}
+          data={[{ id: 'ant', display: 'Ant team' }]}
+          renderLoading={() => 'teams'}
+        />
+      </MentionsInput>
+    )
+    await selectEnd()
+
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    expect(parts().indicator).toHaveTextContent('teams')
+  })
+})

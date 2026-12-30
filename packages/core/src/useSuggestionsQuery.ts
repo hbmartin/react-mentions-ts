@@ -45,11 +45,12 @@ interface Args<Extra extends Fields> {
 // filtered, ordered and focused the rows, including eligible inline hints.
 function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Extra>) {
   let preferred: SuggestionQueryState<Extra> | null = null
-  let isLoading = false
+  // The first query that is loading: its Mention says what shows that.
+  let loading: QueryInfo | undefined
   if (state) {
     for (const { query, items, phase } of state.sessions.values()) {
       if ('request' in phase || args.config[query.childIndex].isLoading === true) {
-        isLoading = true
+        loading ??= query
       }
       if (!preferred && state.visible.length === 0 && items.length === 0) {
         preferred = {
@@ -67,10 +68,17 @@ function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestion
     }
   }
   const suggestionsStatusContent = renderQueryStatus(args.mentionChildren, preferred)
+  const isLoading = loading !== undefined
   const isOpened =
     state !== null &&
     (state.visible.length > 0 || isLoading || suggestionsStatusContent.statusType !== null)
-  return { isLoading, suggestionsStatusContent, isOpened }
+  return {
+    isLoading,
+    // Undefined, from the Mention or its function, is the indicator of the library's own.
+    loadingContent: loading && args.config[loading.childIndex].renderLoading?.(loading.query),
+    suggestionsStatusContent,
+    isOpened,
+  }
 }
 
 export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => {

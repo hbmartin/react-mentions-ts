@@ -12,11 +12,16 @@ export default function Mention<Extra extends Record<string, unknown> = Record<s
   props: Readonly<MentionProps<Extra>>
 ) {
   const mergeClassNames = use(ClassMergerContext)
+  const { id = '', display = '', className } = props
 
   return (
     <CoreMention<Extra>
       {...props}
-      className={mergeSlotClassNames(mergeClassNames, mentionClassName, props.className)}
+      className={mergeSlotClassNames(
+        mergeClassNames,
+        mentionClassName,
+        typeof className === 'function' ? className({ id, display }) : className
+      )}
     />
   )
 }

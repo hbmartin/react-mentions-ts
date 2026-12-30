@@ -280,6 +280,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
         onMouseEnter={suggestionsQuery.handleSuggestionsMouseEnter}
         onLoadMore={suggestionsQuery.loadMoreSuggestions}
         isLoading={suggestionsQuery.isLoading}
+        loadingContent={suggestionsQuery.loadingContent}
         isOpened={suggestionsQuery.isOpened}
         a11ySuggestionsListLabel={props.a11ySuggestionsListLabel}
       />

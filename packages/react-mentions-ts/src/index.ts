@@ -14,6 +14,7 @@ export {
 } from 'react-mentions-ts-core'
 export type {
   MentionProps,
+  MentionRenderLoading,
   MentionsTextMention,
   MentionsTextSegment,
   ParseMentionsMarkupOptions,

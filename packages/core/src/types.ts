@@ -137,6 +137,8 @@ export type MentionRenderEmpty = (query: string) => ReactNode
 
 export type MentionRenderError = (query: string, error: unknown) => ReactNode
 
+export type MentionRenderLoading = (query: string) => ReactNode
+
 export type DisplayTransform = (id: MentionIdentifier, display?: string | null) => string
 
 export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
@@ -145,6 +147,7 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
   renderEmpty?: MentionRenderEmpty | null
   renderError?: MentionRenderError | null
+  renderLoading?: MentionRenderLoading | null
   data: DataSource<Extra>
   isLoading?: boolean
   appendSpaceOnAdd?: boolean
