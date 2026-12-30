@@ -7,12 +7,17 @@ export type MentionProps<Extra extends Record<string, unknown> = Record<string, 
   MentionComponentProps<Extra> & {
     /** The id of the mention this is rendered for. The input sets it, as it does `display`. */
     readonly id?: string
+    /** The text of the mention this is rendered for. The input sets it. */
     readonly display?: string
     /**
      * The class of each mention in the text: a string, or a function of the mention that
      * returns its class, such as one that marks only the ids the app knows.
      */
     readonly className?: SlotClassName<{ readonly id: string; readonly display: string }>
+    /**
+     * Inline style of each mention in the text. Styles that would move the text out of line
+     * with the input, such as padding, are left out.
+     */
     readonly style?: CSSProperties
   }
 

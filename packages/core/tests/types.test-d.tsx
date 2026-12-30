@@ -1,5 +1,13 @@
+import type {
+  ChangeEventHandler,
+  ComponentPropsWithoutRef,
+  FocusEventHandler,
+  KeyboardEventHandler,
+  ReactEventHandler,
+} from 'react'
 import {
   Mention,
+  MentionsInput,
   MentionsText,
   createMarkupSerializer,
   parseMentionsMarkup,
@@ -154,5 +162,128 @@ describe('what a pick reports', () => {
       expectTypeOf(choice?.team).toEqualTypeOf<unknown>()
     }
     assertType(plain)
+  })
+})
+
+describe('the fields of the data, with no type argument', () => {
+  interface Profile {
+    name: string
+    avatar: string
+  }
+  type Item = { id: string; display: string; member: Profile }
+  const members: Item[] = [{ id: 'ada', display: 'Ada', member: { name: 'Ada', avatar: 'a.png' } }]
+
+  it('reach renderSuggestion from an array', () => {
+    assertType(
+      <Mention
+        data={members}
+        renderSuggestion={(suggestion) => {
+          expectTypeOf(suggestion.member).toEqualTypeOf<Profile>()
+          expectTypeOf(suggestion.display).toEqualTypeOf<string>()
+          expectTypeOf(suggestion.highlights).toEqualTypeOf<
+            { start: number; end: number }[] | undefined
+          >()
+          return suggestion.member.name
+        }}
+      />
+    )
+    assertType(
+      <Mention
+        data={[{ id: 1, team: 'core' }]}
+        renderSuggestion={(suggestion) => {
+          expectTypeOf(suggestion.team).toEqualTypeOf<string>()
+          expectTypeOf(suggestion.id).toEqualTypeOf<number>()
+          return suggestion.team
+        }}
+      />
+    )
+  })
+
+  it('reach renderSuggestion from a function, a promise or a page', () => {
+    const typed = (suggestion: { member: Profile }) => {
+      expectTypeOf(suggestion.member).toEqualTypeOf<Profile>()
+      return null
+    }
+    assertType(<Mention data={() => members} renderSuggestion={(item) => typed(item)} />)
+    assertType(<Mention data={async () => members} renderSuggestion={(item) => typed(item)} />)
+    assertType(
+      <Mention
+        data={async (query: string) => ({ items: members, nextCursor: query, hasMore: true })}
+        renderSuggestion={(item) => typed(item)}
+      />
+    )
+  })
+
+  it('leave an item with nothing but an id and a display as it was', () => {
+    assertType(
+      <Mention
+        data={people}
+        renderSuggestion={(suggestion) => {
+          expectTypeOf(suggestion.id).toEqualTypeOf<string>()
+          return suggestion.display
+        }}
+      />
+    )
+    assertType(<Mention data={[]} />)
+    assertType(<Mention data={() => []} />)
+  })
+
+  it('still refuse an item with no id', () => {
+    // @ts-expect-error A suggestion needs an id.
+    assertType(<Mention data={[{ display: 'Ada' }]} />)
+    // @ts-expect-error The display is text.
+    assertType(<Mention data={[{ id: 1, display: 5 }]} />)
+  })
+})
+
+describe('the props of a textarea', () => {
+  type TextareaProps = Omit<
+    ComponentPropsWithoutRef<'textarea'>,
+    'value' | 'defaultValue' | 'children'
+  >
+
+  it('spread onto a MentionsInput, as a wrapper passes them on', () => {
+    const Wrapper = (rest: TextareaProps) => (
+      <MentionsInput {...rest} value="">
+        <Mention data={people} />
+      </MentionsInput>
+    )
+    assertType(Wrapper)
+  })
+
+  it('include handlers written for a textarea and the spellCheck of React', () => {
+    const onBlur: FocusEventHandler<HTMLTextAreaElement> = () => undefined
+    const onKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = () => undefined
+    const onSelect: ReactEventHandler<HTMLTextAreaElement> = () => undefined
+    const onChange: ChangeEventHandler<HTMLTextAreaElement> = () => undefined
+    assertType(
+      <MentionsInput
+        value=""
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        onSelect={onSelect}
+        onChange={onChange}
+        spellCheck="false"
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
+  })
+
+  it('leave an inline handler the event of either control', () => {
+    assertType(
+      <MentionsInput
+        value=""
+        onKeyDown={(event) => {
+          expectTypeOf(event.currentTarget).toExtend<HTMLInputElement | HTMLTextAreaElement>()
+          expectTypeOf(event.key).toEqualTypeOf<string>()
+        }}
+        onBlur={(event) => {
+          expectTypeOf(event.relatedTarget).toEqualTypeOf<(EventTarget & Element) | null>()
+        }}
+      >
+        <Mention data={people} />
+      </MentionsInput>
+    )
   })
 })

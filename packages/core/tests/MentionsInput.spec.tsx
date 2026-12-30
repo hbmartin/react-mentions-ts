@@ -344,15 +344,24 @@ describe('MentionsInput', () => {
     expect(screen.getByRole<InputElement>('combobox')).toHaveValue('')
   })
 
-  it('should disable spell checking on the textarea by default.', () => {
+  it('leaves spell checking to the browser by default.', () => {
     render(
       <MentionsInput value="">
         <Mention trigger="@" data={data} />
       </MentionsInput>
     )
 
-    const textarea = screen.getByDisplayValue('')
-    expect(textarea).toHaveAttribute('spellcheck', 'false')
+    expect(screen.getByDisplayValue('')).not.toHaveAttribute('spellcheck')
+  })
+
+  it('turns spell checking off when asked to.', () => {
+    render(
+      <MentionsInput value="" spellCheck={false}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    expect(screen.getByDisplayValue('')).toHaveAttribute('spellcheck', 'false')
   })
 
   it('aligns whitespace and break handling between the textarea and highlighter layers.', () => {

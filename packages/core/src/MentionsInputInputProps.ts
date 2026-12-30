@@ -40,7 +40,6 @@ export const defaultMentionsInputProps = {
   onKeyDown: () => null,
   onSelect: () => null,
   suggestionsDisplay: 'overlay',
-  spellCheck: false,
 } satisfies Partial<MentionsInputProps> & {
   singleLine: boolean
 }
@@ -171,7 +170,6 @@ export const buildMentionsInputInputProps = <
   const inputProps: MentionsInputElementProps = {
     ...passthroughProps,
     className: inputClassName,
-    spellCheck: props.spellCheck ?? defaultMentionsInputProps.spellCheck,
     value: plainTextValue,
     onScroll,
     'data-slot': 'input',
