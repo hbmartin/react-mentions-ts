@@ -11,8 +11,9 @@ export interface Measurement {
   caretHeight: number
   listHeight: number
   desiredWidth: number
-  /** The list's own CSS minimum width, which wins over the width it is given here. */
+  /** The list's own CSS width limits, which win over the width it is given here. */
   minWidth: number
+  maxWidth: number
   viewportHeight: number
   viewportWidth: number
   containerWidth: number
@@ -46,7 +47,7 @@ export function place(measurement: Measurement): SuggestionsPosition {
   const y = flip ? (portal ? Math.max(0, above) : above) : bottom
   const width = Math.min(desiredWidth, portal ? viewportWidth : containerWidth)
   // How wide the list is on screen, which is what has to stay in view.
-  const rendered = Math.max(width, measurement.minWidth)
+  const rendered = Math.max(Math.min(width, measurement.maxWidth), measurement.minWidth)
   const position: SuggestionsPosition = {
     width: width / target.scaleX,
     top: (y - marginTop - target.y) / target.scaleY,

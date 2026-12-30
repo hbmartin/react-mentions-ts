@@ -1,0 +1,285 @@
+import React, { act } from 'react'
+import { hydrateRoot, type Root } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { render, screen } from '@testing-library/react'
+import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
+import type {
+  InputComponentProps,
+  MentionsInputChangeEvent,
+  MentionsInputProps,
+} from '../src/types'
+
+const data = [
+  { id: 'ada', display: 'Ada Lovelace' },
+  { id: 'grace', display: 'Grace Hopper' },
+]
+
+type Changes = MentionsInputChangeEvent[]
+type EditorProps = Partial<MentionsInputProps> & {
+  readonly initial?: string
+  readonly changes: Changes
+}
+
+const Controlled = ({ initial = '', changes, ...props }: EditorProps) => {
+  const [value, setValue] = React.useState(initial)
+  return (
+    <MentionsInput
+      aria-label="Message"
+      {...props}
+      value={value}
+      onMentionsChange={(change) => {
+        changes.push(change)
+        setValue(change.value)
+      }}
+    >
+      <Mention trigger="@" data={data} />
+    </MentionsInput>
+  )
+}
+
+const Uncontrolled = ({ initial = '', changes, ...props }: EditorProps) => (
+  <MentionsInput
+    aria-label="Message"
+    name="message"
+    {...props}
+    defaultValue={initial}
+    onMentionsChange={(change) => changes.push(change)}
+  >
+    <Mention trigger="@" data={data} />
+  </MentionsInput>
+)
+
+describe('text typed before hydration', () => {
+  const roots: Root[] = []
+  const containers: HTMLElement[] = []
+
+  afterEach(async () => {
+    await act(async () => {
+      for (const root of roots.splice(0)) {
+        root.unmount()
+      }
+    })
+    for (const container of containers.splice(0)) {
+      container.remove()
+    }
+  })
+
+  /** Renders on the server, lets `type` change the control as a person would, then hydrates. */
+  const hydrate = async (
+    element: React.ReactElement,
+    type: (control: HTMLTextAreaElement | HTMLInputElement) => void
+  ) => {
+    const container = document.createElement('div')
+    containers.push(container)
+    container.innerHTML = renderToString(element)
+    document.body.append(container)
+    const control = container.querySelector<HTMLTextAreaElement | HTMLInputElement>(
+      '[data-slot="input"]'
+    )!
+    type(control)
+    await act(async () => {
+      roots.push(hydrateRoot(container, element))
+    })
+    // The same element: React adopted the server's markup.
+    expect(container.querySelector('[data-slot="input"]')).toBe(control)
+    return { container, control }
+  }
+
+  it('keeps it and reports it as an edit to a controlled input', async () => {
+    const changes: Changes = []
+    const { control } = await hydrate(<Controlled changes={changes} />, (input) => {
+      input.value = 'hello'
+    })
+
+    expect(control.value).toBe('hello')
+    expect(changes).toHaveLength(1)
+    expect(changes[0]).toMatchObject({
+      value: 'hello',
+      previousValue: '',
+      plainTextValue: 'hello',
+      cause: { type: 'input' },
+      replaced: { start: 0, end: 0 },
+      inserted: { start: 0, end: 5 },
+      mentions: [],
+    })
+    expect(changes[0].nativeEvent).toBeUndefined()
+  })
+
+  it('keeps it in an uncontrolled input, with the value its form submits', async () => {
+    const changes: Changes = []
+    const { container, control } = await hydrate(<Uncontrolled changes={changes} />, (input) => {
+      input.value = 'hello'
+    })
+
+    expect(control.value).toBe('hello')
+    expect(changes.map((change) => change.value)).toEqual(['hello'])
+    expect(container.querySelector<HTMLInputElement>('input[type="hidden"]')?.value).toBe('hello')
+  })
+
+  // React puts the server's text back into a textarea that had some, before any component
+  // code can read it, so these use the single-line input, which it leaves as typed.
+  describe('into text with mentions', () => {
+    const initial = 'Hi @[Ada Lovelace](ada), meet @[Grace Hopper](grace)'
+    const edited = async (text: string, caret?: number) => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Controlled singleLine initial={initial} changes={changes} />,
+        (input) => {
+          expect(input.value).toBe('Hi Ada Lovelace, meet Grace Hopper')
+          input.value = text
+          if (caret !== undefined) {
+            input.setSelectionRange(caret, caret)
+          }
+        }
+      )
+      expect(control.value).toBe(text)
+      expect(changes).toHaveLength(1)
+      expect(changes[0].previousValue).toBe(initial)
+      expect(changes[0].plainTextValue).toBe(text)
+      return changes[0]
+    }
+    const ids = (mentions: ReadonlyArray<{ id: string | number }>) =>
+      mentions.map((mention) => mention.id)
+
+    it('keeps the mentions around it', async () => {
+      const change = await edited('Hi Ada Lovelace, please meet Grace Hopper')
+
+      expect(change.value).toBe('Hi @[Ada Lovelace](ada), please meet @[Grace Hopper](grace)')
+      expect(ids(change.mentions)).toEqual(['ada', 'grace'])
+      expect(change.removedAtomic).toEqual([])
+    })
+
+    it('keeps them when the caret has since moved to before the text', async () => {
+      const change = await edited('Hi Ada Lovelace, meet Grace Hopper today', 0)
+
+      expect(change.value).toBe(`${initial} today`)
+      expect(ids(change.mentions)).toEqual(['ada', 'grace'])
+    })
+
+    it('reads edits in two places as one, from the first to the last', async () => {
+      const change = await edited('Hi Ada Lovelace, please meet Grace Hopper today')
+
+      expect(change.value).toBe('Hi @[Ada Lovelace](ada), please meet Grace Hopper today')
+      expect(ids(change.mentions)).toEqual(['ada'])
+      expect(ids(change.removedAtomic)).toEqual(['grace'])
+    })
+  })
+
+  it('reports it once in Strict Mode', async () => {
+    const changes: Changes = []
+    const { control } = await hydrate(
+      <React.StrictMode>
+        <Controlled changes={changes} />
+      </React.StrictMode>,
+      (input) => {
+        input.value = 'hello'
+      }
+    )
+
+    expect(control.value).toBe('hello')
+    expect(changes.map((change) => change.value)).toEqual(['hello'])
+  })
+
+  it('reads mentions stored as shown in the text that was typed', async () => {
+    const changes: Changes = []
+    const definition = { kind: 'member', serializer: createPlainTextSerializer('@') }
+    const Editor = () => {
+      const [value, setValue] = React.useState('')
+      return (
+        <MentionsInput
+          value={value}
+          onMentionsChange={(change) => {
+            changes.push(change)
+            setValue(change.value)
+          }}
+        >
+          <Mention trigger="@" definition={definition} data={data} />
+        </MentionsInput>
+      )
+    }
+    const { control } = await hydrate(<Editor />, (input) => {
+      input.value = 'ask @ada'
+    })
+
+    expect(control.value).toBe('ask @ada')
+    expect(changes).toHaveLength(1)
+    expect(changes[0].mentions).toMatchObject([{ id: 'ada', display: '@ada', kind: 'member' }])
+  })
+
+  it('keeps it in a single-line input', async () => {
+    const changes: Changes = []
+    const { control } = await hydrate(<Controlled singleLine changes={changes} />, (input) => {
+      input.value = 'hello'
+    })
+
+    expect(control.localName).toBe('input')
+    expect(control.value).toBe('hello')
+    expect(changes.map((change) => change.value)).toEqual(['hello'])
+  })
+
+  it('reports nothing when the text is as the server rendered it', async () => {
+    const changes: Changes = []
+    const { control } = await hydrate(<Controlled initial="hello" changes={changes} />, () => {})
+
+    expect(control.value).toBe('hello')
+    expect(changes).toEqual([])
+  })
+
+  it('reports nothing for a read-only or disabled input, which shows its value again', async () => {
+    for (const props of [{ readOnly: true }, { disabled: true }]) {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Controlled initial="saved" changes={changes} {...props} />,
+        (input) => {
+          input.value = 'typed'
+        }
+      )
+
+      expect(changes).toEqual([])
+      expect(control.value).toBe('saved')
+    }
+  })
+
+  it('reports the text once when the app keeps the old value', async () => {
+    const onMentionsChange = vi.fn()
+    const element = (
+      <MentionsInput value="" onMentionsChange={onMentionsChange}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+    const { control } = await hydrate(element, (input) => {
+      input.value = 'hello'
+    })
+
+    expect(onMentionsChange).toHaveBeenCalledTimes(1)
+    // A controlled input shows what its owner holds.
+    expect(control.value).toBe('')
+  })
+})
+
+describe('a control that shows other text than its value on a client mount', () => {
+  it('is not read as an edit', async () => {
+    const onMentionsChange = vi.fn()
+    // An input that applies its value late, as one that sets it from an effect does.
+    const LateInput = ({ value, ...props }: InputComponentProps) => {
+      const [shown, setShown] = React.useState('')
+      React.useEffect(() => {
+        setShown(String(value ?? ''))
+      }, [value])
+      return <textarea {...props} value={shown} />
+    }
+
+    render(
+      <MentionsInput
+        value="saved text"
+        onMentionsChange={onMentionsChange}
+        inputComponent={LateInput}
+      >
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    expect(screen.getByRole('combobox')).toHaveValue('saved text')
+    expect(onMentionsChange).not.toHaveBeenCalled()
+  })
+})

@@ -91,6 +91,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   const isFlushingViewSyncRef = useRef(false)
   const scrollSyncFrameRef = useRef<number | null>(null)
   const autoResizeFrameRef = useRef<number | null>(null)
+  // The textarea whose height auto-resize set, which it takes back when it is turned off.
+  const autoResizedRef = useRef<InputElement | null>(null)
   const didUnmountRef = useRef(false)
   // The input's class and style attributes when the highlighter last copied its box.
   const syncedInputAttributesRef = useRef<string | null>(null)
@@ -223,15 +225,19 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       return false
     }
 
-    const resizePatch = getTextareaResizePatch(inputElement, props)
+    const resizePatch = getTextareaResizePatch(
+      inputElement,
+      props,
+      autoResizedRef.current === inputElement
+    )
     const didUpdate = applyTextareaResizePatch(inputElement, resizePatch)
+    const autoResizes = props.singleLine !== true && props.autoResize === true
+    autoResizedRef.current = autoResizes ? inputElement : null
+    cancelScheduledFrame(autoResizeFrameRef)
 
-    if (props.singleLine === true || props.autoResize !== true || !hasAnimationFrame()) {
-      cancelScheduledFrame(autoResizeFrameRef)
+    if (!autoResizes || !hasAnimationFrame()) {
       return didUpdate
     }
-
-    cancelScheduledFrame(autoResizeFrameRef)
 
     autoResizeFrameRef.current = globalThis.requestAnimationFrame(() => {
       autoResizeFrameRef.current = null

@@ -5075,6 +5075,60 @@ describe('MentionsInput', () => {
       expect(combobox.style.overflowY).toBe('hidden')
     })
 
+    it('leaves a height and overflow the app set alone while autoResize is off', () => {
+      const { rerender } = render(
+        <MentionsInput value="short">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const combobox = screen.getByRole<InputElement>('combobox')
+      // An app's own way to grow the box, as from its input handler.
+      combobox.style.height = '45px'
+      combobox.style.overflowY = 'auto'
+
+      rerender(
+        <MentionsInput value="a longer value">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+
+      expect(combobox.style.height).toBe('45px')
+      expect(combobox.style.overflowY).toBe('auto')
+    })
+
+    it('takes its own height back when autoResize is turned off, and leaves a later one alone', () => {
+      const { rerender } = render(
+        <MentionsInput autoResize value="initial">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const combobox = screen.getByRole<InputElement>('combobox')
+      Object.defineProperty(combobox, 'scrollHeight', { configurable: true, get: () => 88 })
+      rerender(
+        <MentionsInput autoResize value="initial text">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('88px')
+      expect(combobox.style.overflowY).toBe('hidden')
+
+      rerender(
+        <MentionsInput value="initial text">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('')
+      expect(combobox.style.overflowY).toBe('')
+
+      combobox.style.height = '120px'
+      rerender(
+        <MentionsInput value="initial text and more">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('120px')
+    })
+
     it('applies the latest scroll height after user input changes while autoResize is enabled', async () => {
       const ControlledInput = () => {
         const [value, setValue] = React.useState('short text')

@@ -300,23 +300,24 @@ const getStyleLength = (style: CSSStyleDeclaration | null, propertyName: string)
 export const getComputedStyleLengthProp = (forElement: Element, propertyName: string): number =>
   getStyleLength(getElementComputedStyle(forElement), propertyName)
 
-// A minimum width also computes to a percentage or a keyword, which is left at 0 here: the
-// list is then placed by the width it is given. Under content-box, horizontal padding and
-// borders sit outside the CSS minimum width.
-const getMinWidth = (style: CSSStyleDeclaration | null): number => {
-  const raw = style?.getPropertyValue('min-width').trim() ?? ''
-  if (!raw.endsWith('px')) {
-    return 0
-  }
-  const minWidth = Number.parseFloat(raw)
-  if (!Number.isFinite(minWidth) || minWidth <= 0) {
-    return 0
+// A width limit of the list in pixels, or `none`: a limit also computes to a percentage or a
+// keyword, and the list is then placed by the width it is given. Under content-box,
+// horizontal padding and borders sit outside the CSS limit.
+const getWidthLimit = (
+  style: CSSStyleDeclaration | null,
+  property: 'min-width' | 'max-width',
+  none: number
+): number => {
+  const raw = style?.getPropertyValue(property).trim() ?? ''
+  const limit = raw.endsWith('px') ? Number.parseFloat(raw) : Number.NaN
+  if (!(limit > 0)) {
+    return none
   }
   if (style?.getPropertyValue('box-sizing') === 'border-box') {
-    return minWidth
+    return limit
   }
   return (
-    minWidth +
+    limit +
     getStyleLength(style, 'padding-left') +
     getStyleLength(style, 'padding-right') +
     getStyleLength(style, 'border-left-width') +
@@ -398,6 +399,20 @@ const getPortalSpace = (host: Element, zoom: number): CoordinateSpace => {
   return space
 }
 
+// From the bottom of the caret's text, where the caret is measured, up to the top of its line,
+// on screen: the text's own height and the half of the line's extra height that is above it. A
+// list above the caret ends there, so it covers none of the line. Where the text is not laid
+// out, the font size stands in for its height.
+const getCaretLineHeight = (highlighter: HTMLDivElement, scaleY: number): number => {
+  const marker = highlighter.querySelector('[data-mentions-caret]')
+  const style = getElementComputedStyle(highlighter)
+  // A rect is in screen pixels, a computed length in the highlighter's own.
+  const text =
+    (getLastClientRect(marker?.previousElementSibling ?? null)?.height ?? 0) ||
+    getStyleLength(style, 'font-size') * scaleY
+  return Math.max(text, (text + getStyleLength(style, 'line-height') * scaleY) / 2)
+}
+
 export const calculateSuggestionsPosition = ({
   caretPosition,
   suggestionsPlacement,
@@ -422,7 +437,6 @@ export const calculateSuggestionsPosition = ({
   const style = getElementComputedStyle(suggestions)
   const marginLeft = portal ? getStyleLength(style, 'margin-left') : 0
   const marginTop = portal ? getStyleLength(style, 'margin-top') : 0
-  const minWidth = getMinWidth(style)
   const space = resolvedPortalHost
     ? getPortalSpace(resolvedPortalHost, getStyleLength(style, 'zoom') || 1)
     : getElementSpace(container)
@@ -441,12 +455,13 @@ export const calculateSuggestionsPosition = ({
     bottom,
     marginLeft: marginLeft * scaleX,
     marginTop: marginTop * scaleY,
-    caretHeight: getComputedStyleLengthProp(highlighter, 'font-size') * highlighterScaleY,
+    caretHeight: getCaretLineHeight(highlighter, highlighterScaleY),
     listHeight: suggestions.offsetHeight * scaleY,
     desiredWidth: anchorToLeft
       ? control.offsetWidth * getScale(controlRect.width, control.offsetWidth)
       : highlighter.offsetWidth * highlighterScaleX,
-    minWidth: minWidth * scaleX,
+    minWidth: getWidthLimit(style, 'min-width', 0) * scaleX,
+    maxWidth: getWidthLimit(style, 'max-width', Number.POSITIVE_INFINITY) * scaleX,
     viewportWidth:
       viewport.documentElement.clientWidth > 0
         ? viewport.documentElement.clientWidth
@@ -720,17 +735,17 @@ export const getTextareaResizePatch = (
   options: {
     singleLine?: boolean
     autoResize?: boolean
-  }
+  },
+  // Whether auto-resize set the height the textarea has now.
+  resized = false
 ): TextareaResizePatch | null => {
-  const hasTextarea =
-    typeof HTMLTextAreaElement !== 'undefined' && input instanceof HTMLTextAreaElement
-
-  if (options.singleLine === true || options.autoResize !== true) {
-    return hasTextarea ? EMPTY_TEXTAREA_RESIZE_PATCH : null
+  if (typeof HTMLTextAreaElement === 'undefined' || !(input instanceof HTMLTextAreaElement)) {
+    return null
   }
 
-  if (!hasTextarea) {
-    return null
+  // A height the app set stays. Only one that auto-resize set is taken back.
+  if (options.singleLine === true || options.autoResize !== true) {
+    return resized ? EMPTY_TEXTAREA_RESIZE_PATCH : null
   }
 
   const element = input
@@ -739,22 +754,24 @@ export const getTextareaResizePatch = (
   element.style.height = 'auto'
   element.style.overflowY = 'hidden'
   const getComputedStyle = globalThis.getComputedStyle as
-    | ((inputElement: Element) => CSSStyleDeclaration)
+    | ((inputElement: Element) => Partial<CSSStyleDeclaration>)
     | undefined
   const computed = typeof getComputedStyle === 'function' ? getComputedStyle(element) : null
   const borderAdjustment =
-    computed === null
-      ? 0
-      : parseCssNumericValue(computed.borderTopWidth) +
-        parseCssNumericValue(computed.borderBottomWidth)
+    parseCssNumericValue(computed?.borderTopWidth) +
+    parseCssNumericValue(computed?.borderBottomWidth)
 
   const nextHeight = element.scrollHeight + borderAdjustment
   element.style.height = previousHeight
   element.style.overflowY = previousOverflowY
+  const maxHeight = computed?.maxHeight ?? ''
 
   return {
     height: `${nextHeight}px`,
-    overflowY: 'hidden',
+    // Past a maximum height in pixels the text no longer fits, so the textarea's own
+    // overflow decides whether it scrolls. A percentage or `none` is no limit here.
+    overflowY:
+      maxHeight.endsWith('px') && nextHeight > Number.parseFloat(maxHeight) ? '' : 'hidden',
   }
 }
 
