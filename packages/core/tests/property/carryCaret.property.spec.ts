@@ -523,11 +523,12 @@ describe('carryCaret', () => {
     expect(carryCaret(was, place(''), now)).toBe(expected)
   })
 
-  // An `[x]` with no space after it is a link, a reference or a name in brackets, and its `x` is text.
+  // An `[x]` with no space after it (or after a list mark with no space) is text rather than a box.
   it.each([
     ['[x]: https://a.com/x', '[x]: ./docs', 0],
     ['[x], [y] are inputs', '[x], [z] is output', 0],
     ['*[x]* foo', '*[x]* bar', 0],
+    ['-[x] buy milk', '-[x] call Sam', 0],
     ['[x]foo', 'xfoo', 0],
     ['[x](url)', '[text](url)', null],
     ['[x]1234', '[9]1234', null],
@@ -535,13 +536,16 @@ describe('carryCaret', () => {
     expect(carryCaret(was, place(''), now)).toBe(expected)
   })
 
-  // What was above the task went, and its spaces, line breaks or quotation marks were tidied as well.
+  // What was above the task went, or non-space text was appended right after a tidied `[x]`,
+  // while spaces, line breaks or quotation marks were tidied in the same edit.
   it.each([
     ['1. [x] buy  milk', '[x] buy milk'],
     ["Tasks:\n- [x] don't forget", '- [x] don’t forget'],
     ['Groceries\n\n- [x] milk\n\n- [x] eggs', '- [x] milk\n- [x] eggs'],
     ['Groceries\n\n- [ ] milk\n\n- [ ] eggs', '- [ ] milk\n- [ ] eggs'],
-  ])('stays at the start when a task is all that is left: %j to %j', (was, now) => {
+    ['-  [x]', '- [x]foo'],
+    ['  [x]', ' [x]: https://example.com'],
+  ])('stays at the start across tidied cuts or appends around `[x]`: %j to %j', (was, now) => {
     expect(carryCaret(was, place(''), now)).toBe(0)
   })
 
@@ -959,6 +963,7 @@ describe('carryCaret', () => {
     assertSoundCarry('', '[x]\ta', 'x] a')
     assertSoundCarry('', '[x]  a', 'x] a')
     assertSoundCarry('', '1. [x] a  b', '[x] a b')
+    assertSoundCarry('', '-  [x]', '- [x]foo')
     assertSoundCarry('', '&lt;a', '<a!')
   })
 
