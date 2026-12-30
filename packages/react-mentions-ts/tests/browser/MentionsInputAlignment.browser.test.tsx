@@ -1051,19 +1051,22 @@ describe('highlighter box follows the input box', () => {
     await expectPortaledListAtCaret(await openListAtCaret())
   })
 
-  it('ends a list above a scaled caret one scaled font size above its text', async () => {
+  it('ends a list above a scaled caret at the top of its line', async () => {
     await renderBrowser(<ScaledFixture portalIntoScaledHost={false} suggestionsPlacement="above" />)
 
     const list = await openListAtCaret()
+    // The line is as tall on screen as the scale makes its line height, with the text in
+    // the middle of it.
+    const lineHeight = Number.parseFloat(getComputedStyle(getHighlighter()).lineHeight) * 2
+    const lineTop = () => {
+      const { top, height } = getCaretAndTextBefore().textBefore
+      return top - (lineHeight - height) / 2
+    }
 
-    // The caret is 16px tall, 32px on screen.
+    expect(lineHeight).toBeGreaterThan(getCaretAndTextBefore().textBefore.height)
     await expect
-      .poll(() =>
-        Math.abs(
-          list.getBoundingClientRect().bottom - (getCaretAndTextBefore().textBefore.bottom - 32)
-        )
-      )
-      .toBeLessThanOrEqual(2)
+      .poll(() => Math.abs(list.getBoundingClientRect().bottom - lineTop()))
+      .toBeLessThanOrEqual(1)
   })
 })
 

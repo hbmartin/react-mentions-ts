@@ -73,7 +73,8 @@ export function useSuggestionKeys<Extra extends Record<string, unknown>>(
     } else if (!inline && (key === KEY.UP || key === KEY.DOWN)) {
       suggestionsQuery.shiftFocus(key === KEY.DOWN ? 1 : -1)
     } else if (
-      key === KEY.RETURN ||
+      // Ctrl+Enter and ⌘+Enter are how many apps send or save, so those go to the app.
+      (key === KEY.RETURN && !event.ctrlKey && !event.metaKey) ||
       (key === KEY.TAB && !event.shiftKey) ||
       (inline && key === KEY.RIGHT && !modified)
     ) {

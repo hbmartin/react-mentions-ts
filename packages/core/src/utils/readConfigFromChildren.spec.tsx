@@ -1,5 +1,6 @@
 import Mention from '../Mention'
 import createMarkupSerializer from './createMarkupSerializer'
+import createPlainTextSerializer from './createPlainTextSerializer'
 import { parse } from '../engine/document'
 import readConfigFromChildren, { collectMentionElements } from './readConfigFromChildren'
 
@@ -35,6 +36,33 @@ describe('readConfigFromChildren', () => {
         { id: '8', kind: 'word' },
       ],
     })
+  })
+  it('takes the trigger as the kind of a definition that leaves its kind out', () => {
+    const serializer = createPlainTextSerializer('@')
+    const config = readConfigFromChildren([
+      <Mention key="person" data={[]} definition={{ serializer }} />,
+      <Mention key="tag" data={[]} trigger="#" definition={{}} />,
+    ])
+    expect(parse('@ada #[Maths](7)', config)).toMatchObject({
+      plainText: '@ada Maths',
+      occurrences: [
+        { id: 'ada', kind: '@' },
+        { id: '7', kind: '#' },
+      ],
+    })
+    // A RegExp is no name for a kind.
+    const nameless = { serializer } as unknown as { kind: string }
+    expect(() =>
+      readConfigFromChildren([
+        <Mention key="word" data={[]} trigger={/(:(\w*))$/} definition={nameless} />,
+      ])
+    ).toThrow('RegExp triggers require a Mention definition with a kind')
+    expect(() =>
+      readConfigFromChildren([
+        <Mention key="one" data={[]} definition={{ serializer }} />,
+        <Mention key="two" data={[]} />,
+      ])
+    ).toThrow('Expected distinct nonempty mention kinds')
   })
   it('refuses two mentions that leave the serializer out and would be stored alike', () => {
     const word = (

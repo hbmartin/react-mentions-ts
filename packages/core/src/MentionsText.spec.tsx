@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react'
 import MentionsText from './MentionsText'
-import { parseMentionsMarkup, renderMentionsToReact } from './renderMentionsMarkup'
+import { parseMentionsMarkup } from './parseMentionsMarkup'
+import { renderMentionsToReact } from './renderMentionsMarkup'
 import createMarkupSerializer from './utils/createMarkupSerializer'
 
 const value = 'Hi @[Walter White](walter), meet @[Jesse](jesse)!'

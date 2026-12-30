@@ -5,13 +5,16 @@ import { defineConfig } from 'tsdown'
 export default defineConfig({
   // Without this, paths resolve against this file's directory.
   cwd: process.cwd(),
-  entry: ['src/index.ts'],
+  // `markup` is what reads and writes the stored text, for code that runs without React.
+  entry: ['src/index.ts', 'src/markup.ts'],
   // Not tsconfig.json: its `paths` point the package names at their sources.
   tsconfig: path.join(import.meta.dirname, 'tsconfig.build.json'),
   format: ['esm', 'cjs'],
+  // No declaration maps: they would point at sources that the packages don't ship.
   // eslint-disable-next-line code-complete/enforce-meaningful-names
-  dts: true,
-  sourcemap: false,
+  dts: { sourcemap: false },
+  // The builds are minified: the maps let an app's debugger and its error reports show the sources.
+  sourcemap: true,
   outDir: 'dist',
   target: 'es2023',
   platform: 'neutral',

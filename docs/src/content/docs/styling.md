@@ -80,6 +80,19 @@ Three slots also take a function of the slot's state:
 </MentionsInput>
 ```
 
+A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand:
+
+```tsx
+const usernames = createPlainTextSerializer('@')
+
+<Mention
+  trigger="@"
+  data={users}
+  definition={{ serializer: usernames }}
+  className={({ id }) => (knownIds.has(id) ? 'bg-indigo-500/25' : undefined)}
+/>
+```
+
 ## Overriding the default classes
 
 The classes you pass are added after the defaults. When one of yours sets the same property as a default, such as `rounded-sm` against the default `rounded-md` of a mention, or `text-gray-100` against `text-rm-foreground` on `control`, both are on the element, and which one applies depends on the order of the rules in your generated CSS, not on the order of the classes.

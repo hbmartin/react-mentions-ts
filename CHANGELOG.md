@@ -2,6 +2,43 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.3
+
+Not yet published. The fourth beta of 7.0.0 answers the first report from an app that built on the beta: five bugs, and changes to the keys, the props, the types and the packaging.
+
+Fixed:
+
+- Screen readers read the text of the input once. The highlighter, which draws the mentions behind the input and repeats its text, is now hidden from them with `aria-hidden`.
+- Text typed into a server-rendered input before React hydrates it stays. Before, the box emptied when the page hydrated, and `onMentionsChange` never ran. The input now reports the text as it hydrates, in one `onMentionsChange` call with `cause.type === 'input'` and no `nativeEvent`; mentions around the typing stay mentions, also when it reads the same on either side of a mention's edge, as an `A` typed before `Ada` does. One limit is React's: it writes the server-rendered text back into a `<textarea>` that had some, so there early typing is still lost, as in any textarea that React hydrates. An empty textarea and a `singleLine` input keep it.
+- With `autoResize` off, the textarea's inline `height` and `overflow-y` are left alone. Before, each render cleared them, so a height that an app set, or that a person set with the resize handle, did not last. A height that `autoResize` set is still cleared when `autoResize` is turned off.
+- Suggestions with a CSS `max-width` are placed by the width they are rendered at, as those with a `min-width` already were. Before, a 200px list in a 340px input on a 380px screen opened 158px to the left of the caret; it now opens beside it. A `max-width` given as a percentage is not read, as with `min-width`.
+- Suggestions that open above the caret clear its whole line. Before, they stood off by the font size, and so covered part of a line taller than that: 5px of a 22.75px line at 14px.
+
+Changed:
+
+- **Migration:** Ctrl+Enter and ⌘+Enter no longer pick the focused suggestion. They go to `onKeyDown` and are not consumed, so an app can send or save with them while the list is open; the list stays as it is. Enter and Tab pick as before, also with Shift or Alt held, except Shift+Tab, which moves focus back as it did.
+- **Migration:** `spellCheck` is no longer `false` by default. The attribute is set only when you pass the prop, so the browser decides, as for any textarea. Pass `spellCheck={false}` to keep spell checking off.
+- With `autoResize`, a textarea that reaches a `max-height` of your CSS scrolls. Before, the input kept `overflow-y: hidden` on it, which took `overflow: auto !important` to undo. `overflow-y: hidden` is now set only while the text fits.
+- Both packages ship source maps, with their sources, for their minified builds. The tarball of `react-mentions-ts-core` grows from 84 kB to about 350 kB, and that of `react-mentions-ts` from 54 kB to about 63 kB, part of it from the longer READMEs; what an app's bundle gains does not change.
+
+New:
+
+- `suggestionsPortalHost` takes a function, which is called each time the suggestions render or are placed. It can return an element that mounts after the input, as in `suggestionsPortalHost={() => dialogRef.current}`; `null` and `undefined` from it mean what they mean as the prop's value.
+- A `Mention`'s `definition` may leave its `kind` out when the trigger is a string: `<Mention trigger="@" definition={{ serializer: createPlainTextSerializer('@') }} />`. The kind is then the trigger. A `RegExp` trigger still needs a `kind`, by its type and when the input renders.
+- `renderLoading` on `Mention` renders what shows while suggestions load, in place of the dots, and `null` or `false` from it shows nothing. Screen readers get the "Loading suggestions" message either way, which hiding the dots with a class took away. It is for the list: inline suggestions have no loading indicator, and it is not called for them. New exported type: `MentionRenderLoading`.
+- A `Mention`'s `className` takes a function of the `{ id, display }` of each mention it draws, so an app can mark only some of them, such as the ids it knows. `MentionProps` gains `id`, which the input sets as it sets `display`.
+- `react-mentions-ts-core/markup` and `react-mentions-ts/markup` are new entries with no import of React, in their code or their types: `parseMentionsMarkup`, `createMarkupSerializer`, `createPlainTextSerializer`, `makeTriggerRegex` and `getSubstringIndex`. A server can find whom a saved text mentions without loading React. `react` and `react-dom` stay peer dependencies of both packages.
+
+Types:
+
+- The fields of a suggestion are read from `data`: `<Mention data={members} renderSuggestion={(item) => item.member.name} />` compiles with no type argument, for an array and for a function. Before, a field beside `id` and `display` was `unknown` unless the `Mention` or the input was given the item type. **Migration:** where an item type that you pass as the type argument declares `id`, `display` or `highlights` itself, `MentionDataItem` keeps that declaration. Before, it replaced them with the library's own: `id: string | number` and an optional `display`. With `Mention<{ id: string; display: string }>`, `data` must now give each item a string `id` and a `display`, and `renderSuggestion` sees them typed so.
+- The props of a `<textarea>` can be spread onto `MentionsInput`, apart from `value`, `defaultValue` and `children`. `onBlur`, `onChange`, `onKeyDown` and `onSelect` are typed with React's own handler types, which accept a handler written for a textarea, and `spellCheck` takes what a textarea's takes. Before, the spread failed on `onBlur`, `onKeyDown`, `onSelect` and `spellCheck`.
+- Every prop of `MentionsInput` and `Mention` has a doc comment, which editors show on hover.
+
+Docs:
+
+- The README of `react-mentions-ts-core` lists the props itself. Both READMEs and the docs now cover `disabled`, `readOnly`, `onChange`, `onBlur`, `className`, `classNames`, `style` and `isLoading`, say why the React peer range skips some releases, and use `getByRole('combobox')` in the testing example, which is the input's role.
+
 ## 7.0.0-next.2
 
 The third beta of 7.0.0. It is smaller, and treats a Markdown task as any other text when it decides where the caret goes.

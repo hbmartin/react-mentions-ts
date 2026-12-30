@@ -1,12 +1,12 @@
 import { eventFor, type BoundFrame, type Proposal } from './engine/adapter'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type {
   ChangeEvent,
   FocusEvent as ReactFocusEvent,
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { edit, copy, selection, type Frame, type EditResult } from './engine/edits'
+import { edit, copy, selection, smallestChange, type Frame, type EditResult } from './engine/edits'
 import { toControl, toPlain, type Projection } from './engine/document'
 import type { MentionValueSnapshot } from './MentionsInputDerived'
 import type { MentionsInputStatePatch, SetMentionsInputState } from './MentionsInputState'
@@ -49,6 +49,11 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   clearSuggestions: (extraPatch?: MentionsInputStatePatch) => void
   requestHighlighterScrollSync: () => void
 }
+
+// Nothing to listen for: the first render of a hydration is the only one that differs.
+const unsubscribed = () => () => undefined
+const onClient = () => false
+const onServer = () => true
 
 // The rejections that come from a mention's serializer: they go to reportError.
 const reported = (reason: string): boolean =>
@@ -204,8 +209,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           ? { controlText: view.text, caret: range.end, proposal: result }
           : null
       // A field that lost focus, as an onPaste or onMentionsChange handler can make it, keeps no
-      // selection and stays closed. An input event can reach a field that never had focus.
-      const unfocusedInput = cause.type === 'input' && !isFocused(input)
+      // selection and stays closed. An input event can reach a field that never had focus, which
+      // text that was there before hydration has not.
+      const unfocusedInput = cause.type === 'input' && !!nativeEvent && !isFocused(input)
       const active = () => unfocusedInput || isFocused(input)
       if (!active()) {
         clearSuggestions({ selectionStart: null, selectionEnd: null })
@@ -224,6 +230,35 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       return true
     }
   )
+
+  // Text typed into the server's markup is still in the control when React hydrates it, and the
+  // next render would write the owner's value over it. Report it first, as the edit it is.
+  const hydrating = useSyncExternalStore(unsubscribed, onClient, onServer)
+  useLayoutEffect(() => {
+    const before = hydrating ? frame() : null
+    const input = argsRef.current.inputElementRef.current
+    // Where the caret was is unknown, so take the smallest change: one found from the caret
+    // can cover a mention that the typing did not touch.
+    const change = before && input && smallestChange(before.view, input.value)
+    if (!change) {
+      return
+    }
+    const result = edit(
+      { ...before, selection: change.selection },
+      {
+        type: 'input',
+        textAfter: input.value,
+        selectionAfter: change.selectionAfter,
+        composing: false,
+      }
+    )
+    commit(
+      before,
+      result.type === 'changed' && !result.restoreSelection
+        ? { ...result, selection: before.selection }
+        : result
+    )
+  }, [hydrating, frame, commit, argsRef])
 
   const insertText = useEventCallback((text: string): void => {
     const before = frame(false, true)

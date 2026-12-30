@@ -1,72 +1,9 @@
 import { Fragment, type ReactNode } from 'react'
-import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
-import type { MentionChildConfig, MentionDefinition, MentionOccurrence } from './types'
-import createMarkupSerializer from './utils/createMarkupSerializer'
-import { parse } from './engine/document'
-import { mentionFor } from './engine/adapter'
-
-export interface MentionsTextMention extends MentionOccurrence {
-  index: number
-  plainTextIndex: number
-}
-export type MentionsTextSegment =
-  | { type: 'text'; text: string; index: number; plainTextIndex: number }
-  | ({ type: 'mention'; markup: string } & MentionsTextMention)
-export interface ParseMentionsMarkupOptions {
-  definitions?: readonly MentionDefinition[]
-}
-
-function buildRenderConfig({
-  definitions = [{ kind: '@', serializer: createMarkupSerializer(DEFAULT_MENTION_PROPS.markup) }],
-}: ParseMentionsMarkupOptions): MentionChildConfig[] {
-  if (
-    new Set(definitions.map((item) => item.kind)).size !== definitions.length ||
-    definitions.some((item) => item.kind.trim().length === 0)
-  ) {
-    throw new TypeError('Expected distinct nonempty mention kinds')
-  }
-  // The types require a serializer here, which a JavaScript caller can still leave out.
-  const bare = definitions.find(
-    (item: { serializer?: MentionDefinition['serializer'] | null }) => !item.serializer
-  )
-  if (bare) {
-    throw new TypeError(
-      `Saved text has no trigger to take a default from, so the ${JSON.stringify(bare.kind)} definition needs a serializer`
-    )
-  }
-  return definitions.map((definition) => ({
-    definition,
-    data: [],
-    serializer: definition.serializer,
-    displayTransform: definition.displayTransform ?? DEFAULT_MENTION_PROPS.displayTransform,
-  }))
-}
-
-/**
- * Parses a stored markup value (e.g. `Hi @[Walter](walter)!`) into an ordered list of
- * text and mention segments, for rendering saved values outside of `MentionsInput`.
- */
-export const parseMentionsMarkup = (
-  value: string,
-  options: ParseMentionsMarkupOptions = {}
-): MentionsTextSegment[] => {
-  const config = buildRenderConfig(options)
-  return parse(value, config).spans.map((span): MentionsTextSegment => {
-    const index = span.stored.start
-    const plainTextIndex = span.plain.start
-    const markup = value.slice(index, span.stored.end)
-    if (span.type === 'text') {
-      return { type: 'text', text: markup, index, plainTextIndex }
-    }
-    return {
-      type: 'mention',
-      index,
-      plainTextIndex,
-      markup,
-      ...mentionFor(span),
-    }
-  })
-}
+import {
+  parseMentionsMarkup,
+  type MentionsTextMention,
+  type ParseMentionsMarkupOptions,
+} from './parseMentionsMarkup'
 
 export interface RenderMentionsOptions extends ParseMentionsMarkupOptions {
   /** Custom renderer for each mention; the default renders `<strong data-mention-id>` */

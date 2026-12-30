@@ -605,6 +605,47 @@ describe('MentionsInputLayout', () => {
     }
   })
 
+  it("ends a list above the caret at the top of the caret's line", () => {
+    // jsdom keeps an element's first computed style, so each case lays out its own.
+    const topAbove = (lineHeight: string, textHeight: number) => {
+      const highlighter = document.createElement('div')
+      const suggestions = document.createElement('div')
+      const text = document.createElement('span')
+      const marker = document.createElement('span')
+      marker.dataset.mentionsCaret = ''
+      highlighter.append(text, marker)
+      highlighter.style.fontSize = '14px'
+      highlighter.style.lineHeight = lineHeight
+      Object.defineProperty(suggestions, 'offsetHeight', { value: 100, configurable: true })
+      const rects = textHeight > 0 ? [{ height: textHeight }] : []
+      Object.defineProperty(text, 'getClientRects', {
+        configurable: true,
+        value: () => ({ length: rects.length, item: (index: number) => rects[index] }),
+      })
+      return calculateSuggestionsPosition({
+        // The bottom of the caret's text.
+        caretPosition: { left: 0, top: 300 },
+        suggestionsPlacement: 'above',
+        anchorMode: 'caret',
+        resolvedPortalHost: null,
+        suggestions,
+        highlighter,
+        container: document.createElement('div'),
+      })?.top
+    }
+
+    // A 14px font draws text about 16px high. With no extra line height, the line is the text.
+    expect(topAbove('normal', 16)).toBe(300 - 100 - 16)
+    // A taller line has half of its extra height above the text: 3.375px and 12px here.
+    expect(topAbove('22.75px', 16)).toBe(300 - 100 - 16 - 3.375)
+    expect(topAbove('40px', 16)).toBe(300 - 100 - 16 - 12)
+    // A line shorter than its text is no reason to cover the text.
+    expect(topAbove('12px', 16)).toBe(300 - 100 - 16)
+    // Text that is not laid out has the font size for its height.
+    expect(topAbove('normal', 0)).toBe(300 - 100 - 14)
+    expect(topAbove('40px', 0)).toBe(300 - 100 - 27)
+  })
+
   it('clamps portal suggestions with document dimensions when they exceed window dimensions', () => {
     const highlighter = document.createElement('div')
     const suggestions = document.createElement('div')
@@ -1291,22 +1332,29 @@ describe('MentionsInputLayout', () => {
         Object.defineProperty(element, property, { value, configurable: true })
       }
     }
-    const listWithMinimum = (minWidth = ''): HTMLDivElement => {
+    const listWithMinimum = (minWidth = '', maxWidth = ''): HTMLDivElement => {
       const suggestions = document.createElement('div')
       suggestions.style.minWidth = minWidth
+      suggestions.style.maxWidth = maxWidth
       return suggestions
     }
     const place = (
       highlighter: HTMLDivElement,
       container: HTMLDivElement,
-      options: { anchorMode?: 'caret' | 'left'; portal?: boolean; minWidth?: string } = {}
+      options: {
+        anchorMode?: 'caret' | 'left'
+        portal?: boolean
+        minWidth?: string
+        maxWidth?: string
+        caretLeft?: number
+      } = {}
     ) =>
       calculateSuggestionsPosition({
-        caretPosition: { left: 30, top: 20 },
+        caretPosition: { left: options.caretLeft ?? 30, top: 20 },
         suggestionsPlacement: 'below',
         anchorMode: options.anchorMode ?? 'caret',
         resolvedPortalHost: options.portal === true ? document.body : null,
-        suggestions: listWithMinimum(options.minWidth),
+        suggestions: listWithMinimum(options.minWidth, options.maxWidth),
         highlighter,
         container,
       })
@@ -1395,6 +1443,92 @@ describe('MentionsInputLayout', () => {
       expect(place(highlighter, container, { portal: true })).toMatchObject({
         left: 48,
         width: 240,
+      })
+    })
+
+    describe('with a maximum width of its own', () => {
+      // CSS lets a maximum win over the width the list is given, so the list is placed by the
+      // narrower of the two. The input is 340px wide, in a viewport 40px wider than it.
+      const viewportWidth = window.innerWidth
+      const inputAt = (left: number) => {
+        const control = document.createElement('div')
+        const highlighter = document.createElement('div')
+        const container = document.createElement('div')
+        control.append(highlighter)
+        const box = { left, top: 0, width: 340, height: 40 }
+        lay(control, box, { offsetWidth: 340 })
+        lay(container, box, { offsetWidth: 340 })
+        lay(highlighter, box, { offsetWidth: 340, offsetHeight: 40 })
+        return [highlighter, container] as const
+      }
+      // As a 340px input on a 380px screen: there is 20px beside it.
+      const narrowScreen = inputAt(viewportWidth - 360)
+      const caret = { caretLeft: 178 }
+      const caretOnScreen = viewportWidth - 360 + 178
+
+      it('opens a portaled list that fits beside the caret there', () => {
+        // Placed by the input's 340px, the list starts 158px before the caret.
+        expect(place(...narrowScreen, { portal: true, ...caret })).toMatchObject({
+          left: caretOnScreen - 158,
+          width: 340,
+        })
+        // It is 200px wide on screen, so it only has to move 18px to stay in view.
+        expect(place(...narrowScreen, { portal: true, maxWidth: '200px', ...caret })).toMatchObject(
+          {
+            left: caretOnScreen - 18,
+            width: 340,
+          }
+        )
+        // Where it fits whole, it starts at the caret.
+        expect(
+          place(...narrowScreen, { portal: true, maxWidth: '200px', caretLeft: 60 })
+        ).toMatchObject({ left: viewportWidth - 360 + 60, width: 340 })
+      })
+
+      it('ends an inline list at the edge of its container only when it would pass it', () => {
+        expect(place(...narrowScreen, { ...caret })).toEqual({ right: 0, top: 20, width: 340 })
+        expect(place(...narrowScreen, { maxWidth: '200px', ...caret })).toEqual({
+          right: 0,
+          top: 20,
+          width: 340,
+        })
+        expect(place(...narrowScreen, { maxWidth: '200px', caretLeft: 60 })).toEqual({
+          left: 60,
+          top: 20,
+          width: 340,
+        })
+      })
+
+      it('lets a minimum win over a smaller maximum, as CSS does', () => {
+        expect(
+          place(...narrowScreen, { portal: true, minWidth: '300px', maxWidth: '200px', ...caret })
+        ).toMatchObject({ left: viewportWidth - 300 })
+      })
+
+      it('adds padding and borders to a content-box maximum', () => {
+        const [highlighter, container] = narrowScreen
+        const suggestions = listWithMinimum('', '180px')
+        suggestions.style.padding = '0 8px'
+        suggestions.style.border = '2px solid'
+        const position = calculateSuggestionsPosition({
+          caretPosition: { left: 178, top: 20 },
+          suggestionsPlacement: 'below',
+          anchorMode: 'caret',
+          resolvedPortalHost: document.body,
+          suggestions,
+          highlighter,
+          container,
+        })
+        // 180 + 2 * 8 + 2 * 2 = 200px on screen.
+        expect(position).toMatchObject({ left: caretOnScreen - 18 })
+      })
+
+      it('places a list by the width it is given when its maximum is not in pixels', () => {
+        for (const nonPixel of ['none', '50%', 'fit-content', '0px']) {
+          expect(
+            place(...narrowScreen, { portal: true, maxWidth: nonPixel, ...caret })
+          ).toMatchObject({ left: caretOnScreen - 158 })
+        }
       })
     })
 
@@ -2113,18 +2247,58 @@ describe('MentionsInputLayout', () => {
         singleLine: false,
       })
     ).toBeNull()
+    // With auto-resize off, a height is the app's own and stays.
     expect(
       getTextareaResizePatch(textarea, {
         autoResize: false,
         singleLine: false,
       })
+    ).toBeNull()
+    // One that auto-resize set is taken back when it is turned off.
+    expect(
+      getTextareaResizePatch(textarea, { autoResize: false, singleLine: false }, true)
     ).toEqual({
       height: '',
       overflowY: '',
     })
+    expect(getTextareaResizePatch(document.createElement('input'), {}, true)).toBeNull()
   })
 
-  it('returns the empty textarea resize patch for single-line inputs and ignores blank border widths', () => {
+  it('leaves the overflow of an auto-resized textarea alone once the text passes its maximum height', () => {
+    const textarea = document.createElement('textarea')
+    const originalGetComputedStyle = globalThis.getComputedStyle
+    const resizeWith = (maxHeight: string | undefined, scrollHeight: number) => {
+      Object.defineProperty(textarea, 'scrollHeight', { value: scrollHeight, configurable: true })
+      Object.defineProperty(globalThis, 'getComputedStyle', {
+        configurable: true,
+        writable: true,
+        value: () =>
+          ({ borderTopWidth: '1px', borderBottomWidth: '1px', maxHeight }) as CSSStyleDeclaration,
+      })
+      return getTextareaResizePatch(textarea, { autoResize: true })
+    }
+
+    try {
+      // While the text fits, nothing can scroll, so no scrollbar may flash during the resize.
+      expect(resizeWith('80px', 60)).toEqual({ height: '62px', overflowY: 'hidden' })
+      expect(resizeWith('80px', 78)).toEqual({ height: '80px', overflowY: 'hidden' })
+      // Past the limit the textarea's own overflow applies, so `overflow-y: auto` scrolls.
+      expect(resizeWith('80px', 79)).toEqual({ height: '81px', overflowY: '' })
+      expect(resizeWith('80.5px', 200)).toEqual({ height: '202px', overflowY: '' })
+      // No limit in pixels: the textarea grows with its text.
+      for (const noLimit of ['none', '50%', '', undefined]) {
+        expect(resizeWith(noLimit, 200)).toEqual({ height: '202px', overflowY: 'hidden' })
+      }
+    } finally {
+      Object.defineProperty(globalThis, 'getComputedStyle', {
+        configurable: true,
+        writable: true,
+        value: originalGetComputedStyle,
+      })
+    }
+  })
+
+  it('takes back only its own height for single-line inputs and ignores blank border widths', () => {
     const textarea = document.createElement('textarea')
     const originalGetComputedStyle = globalThis.getComputedStyle
 
@@ -2145,6 +2319,9 @@ describe('MentionsInputLayout', () => {
           autoResize: true,
           singleLine: true,
         })
+      ).toBeNull()
+      expect(
+        getTextareaResizePatch(textarea, { autoResize: true, singleLine: true }, true)
       ).toEqual({
         height: '',
         overflowY: '',

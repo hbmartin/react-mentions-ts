@@ -7,6 +7,7 @@
     "types": ["vite/client"],
     "paths": {
       "react-mentions-ts-core": ["../packages/core/src/index.ts"],
+      "react-mentions-ts-core/markup": ["../packages/core/src/markup.ts"],
       "react-mentions-ts": ["../packages/react-mentions-ts/src/index.ts"]
     }
   },

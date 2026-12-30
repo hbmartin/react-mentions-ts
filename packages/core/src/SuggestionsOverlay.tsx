@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import LoadingIndicator from './LoadingIndicator'
+import { visuallyHiddenStyle } from './structuralStyles'
 import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
 import Suggestion from './Suggestion'
 import { getSuggestionHtmlId } from './utils'
@@ -31,6 +32,7 @@ interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record
   readonly width?: number
   readonly scrollFocusedIntoView?: boolean
   readonly isLoading?: boolean
+  readonly loadingContent?: React.ReactNode
   readonly isOpened: boolean
   readonly onSelect?: (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => void
   readonly containerRef?: (node: HTMLDivElement | null) => void
@@ -87,6 +89,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   width,
   scrollFocusedIntoView = true,
   isLoading,
+  loadingContent,
   isOpened,
   onSelect,
   containerRef,
@@ -318,6 +321,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
         spinnerClassName={spinnerClassName}
         spinnerElementClassName={spinnerElementClassName}
         onMouseDown={onMouseDown}
+        content={loadingContent}
       />
     )
   }
@@ -351,15 +355,21 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
     return null
   }
 
+  const status = rows.length > 0 ? renderSuggestions() : renderStatus()
+  // With nothing to see, only the loading message is left, for a screen reader: an empty
+  // box with the list's border would show otherwise.
+  const unseen = status === null && (loadingContent === null || loadingContent === false)
   // eslint-disable-next-line react-perf/jsx-no-new-object-as-prop -- overlay div is not memoized; useMemo is unnecessary for this primitive style object.
-  const mergedStyle: CSSProperties = {
-    position: position ?? 'absolute',
-    ...(left === undefined ? {} : { left }),
-    ...(right === undefined ? {} : { right }),
-    ...(top === undefined ? {} : { top }),
-    ...(width === undefined ? {} : { width }),
-    ...(styleProp === undefined ? {} : styleProp),
-  }
+  const mergedStyle: CSSProperties = unseen
+    ? visuallyHiddenStyle
+    : {
+        position: position ?? 'absolute',
+        ...(left === undefined ? {} : { left }),
+        ...(right === undefined ? {} : { right }),
+        ...(top === undefined ? {} : { top }),
+        ...(width === undefined ? {} : { width }),
+        ...(styleProp === undefined ? {} : styleProp),
+      }
 
   return (
     <div
@@ -372,7 +382,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
       ref={containerRef}
       style={mergedStyle}
     >
-      {rows.length > 0 ? renderSuggestions() : renderStatus()}
+      {status}
       {renderLoadingIndicator()}
     </div>
   )

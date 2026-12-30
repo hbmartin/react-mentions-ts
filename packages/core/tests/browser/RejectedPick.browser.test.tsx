@@ -283,7 +283,7 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
     expect(errors).toHaveLength(1)
   })
 
-  it.each(['Shift', 'Control', 'Alt', 'Meta'])(
+  it.each(['Shift', 'Alt'])(
     'leaves %s+Enter to the app when the pick is rejected',
     async (modifier) => {
       const errors: string[] = []
@@ -302,12 +302,39 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
     }
   )
 
-  it.each(['Shift', 'Control'])('accepts a valid pick with %s+Enter', async (modifier) => {
+  it.each(['Shift', 'Alt'])('accepts a valid pick with %s+Enter', async (modifier) => {
     const { edits } = await setup({ value: 'hi @a there', caret: 5 }, 'Ada')
     await expect.poll(suggestion).not.toBeNull()
     await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`)
     await paint()
     expect(edits).toEqual(['hi @[Ada](ada) there'])
+  })
+
+  // Many apps send or save with these two, so they pick nothing, whether or not the pick
+  // could be stored.
+  it.each([
+    ['Control', 'Ada'],
+    ['Meta', 'Ada'],
+    ['Control', 'A]da'],
+    ['Meta', 'A]da'],
+  ])('leaves %s+Enter to the app, with %s suggested', async (modifier, name) => {
+    const errors: string[] = []
+    const { input, edits, keys } = await collectingErrors(errors, async () => {
+      const editor = await setup({ value: 'hi @a there', caret: 5 }, name)
+      await expect.poll(suggestion).not.toBeNull()
+      await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`)
+      await paint()
+      return editor
+    })
+
+    expect([input.value, edits]).toEqual(['hi @a there', []])
+    expect(keys).toEqual([
+      [modifier, false],
+      ['Enter', false],
+    ])
+    expect(errors).toHaveLength(0)
+    // The suggestion is still there for a plain Enter.
+    expect(suggestion()).not.toBeNull()
   })
 
   it.each(['Shift', 'Control', 'Alt', 'Meta'])(

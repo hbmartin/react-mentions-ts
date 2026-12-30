@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { edit, selection, copy } from '../src/engine/edits'
+import { describe, expect, it } from 'vitest'
+import { edit, selection, copy, smallestChange } from '../src/engine/edits'
 import { parse, project } from '../src/engine/document'
 import { DEFAULT_MENTION_PROPS } from '../src/MentionDefaultProps'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
@@ -80,5 +80,76 @@ it('does not guard a CR and transformed LF already folded before an invisible in
     view: { text: 'x\nAda' },
     selection: selection(2),
     removedAtomic: [],
+  })
+})
+
+describe('smallestChange, for text whose caret is not known', () => {
+  const change = (value: string, next: string) => {
+    const found = smallestChange(frame(value, 0).view, next)
+    return found && [found.selection.start, found.selection.end, found.selectionAfter.end]
+  }
+
+  it('finds an insertion, a deletion and a replacement', () => {
+    expect(change('one two', 'one and two')).toEqual([4, 4, 8])
+    expect(change('one and two', 'one two')).toEqual([4, 8, 4])
+    expect(change('one two', 'one 2')).toEqual([4, 7, 5])
+    expect(change('', 'new')).toEqual([0, 0, 3])
+    expect(change('old', '')).toEqual([0, 3, 0])
+    expect(change('same', 'same')).toBeNull()
+  })
+
+  it('puts a letter typed beside the same letter of a mention outside the mention', () => {
+    // `A` before `Ada`: after the first `A` it would be inside the mention.
+    expect(change('Hi @[Ada](7)', 'Hi AAda')).toEqual([3, 3, 4])
+    expect(change('Hi @[Ada](7)', 'Hi Adaa')).toEqual([6, 6, 7])
+    expect(change('@[Ada](7) and @[Ada](7)', 'Ada and Ada Ada')).toEqual([11, 11, 15])
+  })
+
+  it('takes a deleted letter from the text before a mention that starts with it', () => {
+    expect(change('xA@[Ada](7)', 'xAda')).toEqual([1, 2, 1])
+  })
+
+  it('takes a whole mention before part of one with the text beside it', () => {
+    // `Ab` and the `a` after it, with the mention deleted: `a` is left.
+    expect(change('@[ab](7)a', 'a')).toEqual([0, 2, 0])
+  })
+
+  it('goes by what a change does to the mentions, not by how much is stored', () => {
+    const short = createMarkupSerializer('<__display__|__id__>')
+    const view = project(
+      parse('aaaaa<aaaaaaaaaa|1>', [
+        { ...person, definition: { kind: 'person', serializer: short }, serializer: short },
+      ]),
+      false
+    )
+    // Five of the fifteen deleted. The mention is stored in fewer characters than that.
+    expect(smallestChange(view, 'a'.repeat(10))).toEqual({
+      selection: { start: 0, end: 5 },
+      selectionAfter: { start: 0, end: 0 },
+    })
+  })
+
+  it('leaves a change inside a mention where it is', () => {
+    expect(change('Hi @[Ada](7)', 'Hi Adda')).toEqual([5, 5, 6])
+    expect(change('Hi @[Ada](7)', 'Hi Aa')).toEqual([4, 5, 4])
+  })
+
+  it('looks no further than the first place that replaces only text', () => {
+    const run = 'a'.repeat(200_000)
+    const started = performance.now()
+
+    expect(change(run, `${run}a`)).toEqual([200_000, 200_000, 200_001])
+    // After the mention is as good a place as before it.
+    expect(change(`@[${run}](7)`, `a${run}`)).toEqual([200_000, 200_000, 200_001])
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it('leaves a long mention by its start in time that grows with its length', () => {
+    const run = 'a'.repeat(200_000)
+    const started = performance.now()
+
+    // The `a` reads as typed before the `b`, 200,000 places from where it replaces nothing.
+    expect(change(`@[${run}b](7)`, `${run}ab`)).toEqual([0, 0, 1])
+    expect(performance.now() - started).toBeLessThan(2000)
   })
 })

@@ -18,6 +18,20 @@ describe('the styled package public types', () => {
     assertType(<MentionsText value="" definitions={[display]} />)
   })
 
+  it('reads the fields of the data for renderSuggestion, with no type argument', () => {
+    const members = [{ id: 'ada', display: 'Ada', member: { name: 'Ada' } }]
+    assertType(
+      <Mention
+        data={members}
+        className={({ id }) => (id === 'ada' ? 'known' : undefined)}
+        renderSuggestion={(suggestion) => {
+          expectTypeOf(suggestion.member).toEqualTypeOf<{ name: string }>()
+          return suggestion.member.name
+        }}
+      />
+    )
+  })
+
   it('threads custom item fields through MentionsInput onMentionsChange picks', () => {
     type Person = { team: string }
     interface Member extends Record<string, unknown> {

@@ -89,6 +89,20 @@ renderMentionsToReact(value, { mentionClassName: 'mention' })
 // ReactNode[] — the array MentionsText renders internally
 ```
 
+Code that runs with no React, such as a worker that sends the notifications, imports from the `markup` entry. Neither its code nor its types import `react` or `react-dom`:
+
+```ts
+import { createPlainTextSerializer, parseMentionsMarkup } from 'react-mentions-ts/markup'
+
+const member = { kind: 'member', serializer: createPlainTextSerializer('@') }
+
+const mentionedIds = parseMentionsMarkup(message.value, { definitions: [member] })
+  .filter((segment) => segment.type === 'mention')
+  .map((segment) => segment.id)
+```
+
+The entry exports `parseMentionsMarkup`, `createMarkupSerializer`, `createPlainTextSerializer`, `makeTriggerRegex` and `getSubstringIndex`, with their types. `react-mentions-ts-core/markup` is the same entry of the core. `react` and `react-dom` are still peer dependencies of both packages; this entry just never loads them.
+
 ## `makeTriggerRegex`
 
 A utility that builds a properly anchored regex from a trigger string. Useful when you need spaces in queries or accent-insensitive matching without hand-rolling a regex.
@@ -232,6 +246,8 @@ import { MentionsInput, Mention } from 'react-mentions-ts'
 
 No dynamic imports or `next/dynamic` wrappers are needed.
 
+Text that someone types into the server-rendered input before React hydrates it is kept. `MentionsInput` reports it as it hydrates, in one `onMentionsChange` call with `cause.type === 'input'` and no `nativeEvent`, so a controlled value catches up with what is on screen. One limit is React's: when it hydrates a `<textarea>` whose server-rendered text is not empty, it first writes that text back, so early typing there is lost, as in any textarea that React hydrates. An empty textarea, which is how a composer starts, keeps it, and so does a `singleLine` input with or without text.
+
 ## Package & tree shaking
 
 The package is published as side-effect free, and the release evidence is repeatable:
@@ -247,3 +263,5 @@ Current verified behavior:
 - A fixture that imports only `Mention` and `getSubstringIndex` must not retain `LoadingIndicator`, `SuggestionsOverlay`, or inline-suggestion markers.
 - A fixture that imports `MentionsInput` currently retains overlay, loading, and inline-suggestion markers because those branches are statically imported by the orchestration shell.
 - The npm pack check prints the tarball filename, packed size, unpacked size, and file count so publish contents stay visible.
+
+The builds are minified, and each ships a source map that includes its sources, so a debugger and an error reporter show the original code. Each package also has a second entry, [`markup`](#rendering-saved-values), with no import of React.

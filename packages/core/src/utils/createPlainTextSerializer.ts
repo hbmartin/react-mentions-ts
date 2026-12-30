@@ -1,4 +1,4 @@
-import type { MentionSerializer, MentionSerializerMatch } from '../types'
+import type { MentionSerializer, MentionSerializerMatch } from '../storedTypes'
 import createInternalRegExp from './createInternalRegExp'
 import escapeRegex from './escapeRegex'
 import { DEFAULT_TRAILING_PLACEHOLDER_PATTERN, WORD_CHARACTER_CLASS } from './markupToRegex'

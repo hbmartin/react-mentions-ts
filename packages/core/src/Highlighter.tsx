@@ -162,7 +162,6 @@ const HighlighterCaret = React.memo(function HighlighterCaret({
       data-mentions-caret
       ref={caretRef}
       key="caret"
-      aria-hidden="true"
     />
   )
 })
@@ -406,6 +405,8 @@ function Highlighter<Extra extends Record<string, unknown> = Record<string, unkn
     <div
       className={className}
       data-slot="highlighter"
+      // It repeats the input's text, which assistive technology reads from the input.
+      aria-hidden="true"
       data-single-line={singleLine ? 'true' : undefined}
       data-multi-line={singleLine ? undefined : 'true'}
       style={getHighlighterStructuralStyle(singleLine)}

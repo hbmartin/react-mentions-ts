@@ -3,13 +3,14 @@ export { default as Mention } from './Mention'
 export type { MentionProps } from './Mention'
 export { default as MentionsText } from './MentionsText'
 export type { MentionsTextProps } from './MentionsText'
-export { parseMentionsMarkup, renderMentionsToReact } from './renderMentionsMarkup'
+export { parseMentionsMarkup } from './parseMentionsMarkup'
 export type {
   MentionsTextMention,
   MentionsTextSegment,
   ParseMentionsMarkupOptions,
-  RenderMentionsOptions,
-} from './renderMentionsMarkup'
+} from './parseMentionsMarkup'
+export { renderMentionsToReact } from './renderMentionsMarkup'
+export type { RenderMentionsOptions } from './renderMentionsMarkup'
 export type {
   MentionsInputProps,
   MentionsInputHandle,
@@ -21,6 +22,7 @@ export type {
   MentionPageCursor,
   MentionRenderEmpty,
   MentionRenderError,
+  MentionRenderLoading,
   MentionSearchContext,
   MentionSearchReason,
   MentionsInputChangeEvent,

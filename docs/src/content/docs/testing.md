@@ -13,7 +13,7 @@ test('mentions work correctly', async () => {
   const user = userEvent.setup()
   const { getByRole } = render(<MyMentionsComponent />)
 
-  await user.type(getByRole('textbox'), '@john')
+  await user.type(getByRole('combobox'), '@john')
   // assertions...
 })
 ```

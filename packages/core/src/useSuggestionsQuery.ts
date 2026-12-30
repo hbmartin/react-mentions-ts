@@ -43,13 +43,18 @@ interface Args<Extra extends Fields> {
 
 // Status callbacks belong to the React adapter. The engine has already
 // filtered, ordered and focused the rows, including eligible inline hints.
-function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestions<Extra>) {
+function renderStatus<Extra extends Fields>(
+  args: Args<Extra>,
+  state: Suggestions<Extra>,
+  inline: boolean
+) {
   let preferred: SuggestionQueryState<Extra> | null = null
-  let isLoading = false
+  // The first query that is loading: its Mention says what shows that.
+  let loading: QueryInfo | undefined
   if (state) {
     for (const { query, items, phase } of state.sessions.values()) {
       if ('request' in phase || args.config[query.childIndex].isLoading === true) {
-        isLoading = true
+        loading ??= query
       }
       if (!preferred && state.visible.length === 0 && items.length === 0) {
         preferred = {
@@ -67,10 +72,21 @@ function renderStatus<Extra extends Fields>(args: Args<Extra>, state: Suggestion
     }
   }
   const suggestionsStatusContent = renderQueryStatus(args.mentionChildren, preferred)
+  const isLoading = loading !== undefined
   const isOpened =
     state !== null &&
     (state.visible.length > 0 || isLoading || suggestionsStatusContent.statusType !== null)
-  return { isLoading, suggestionsStatusContent, isOpened }
+  return {
+    isLoading,
+    // Undefined, from the Mention or its function, is the indicator of the library's own.
+    // Inline suggestions have no list to show one in.
+    loadingContent:
+      loading && !inline
+        ? args.config[loading.childIndex].renderLoading?.(loading.query)
+        : undefined,
+    suggestionsStatusContent,
+    isOpened,
+  }
 }
 
 export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => {
@@ -99,7 +115,8 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     (owner.carriedRefresh && sessions && canQuery() && sameConfig(config, sessions.context.config)
       ? sessions
       : null)
-  const status = renderStatus(args, shown)
+  const shownInline = (context ?? shown?.context)?.inline ?? inline
+  const status = renderStatus(args, shown, shownInline)
   const visible = shown?.visible ?? []
   const focusIndex = shown?.focusIndex ?? 0
   const focused = visible.at(focusIndex)
@@ -248,7 +265,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     visible,
     focusIndex,
     inlineSuggestionDetails,
-    inline: (context ?? shown?.context)?.inline ?? inline,
+    inline: shownInline,
     layoutKey: shown?.sessions ?? null,
     active: valid !== null,
     acceptRow,

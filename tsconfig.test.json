@@ -7,7 +7,9 @@
     "types": ["node", "vitest/globals", "vitest/jsdom", "vitest/browser", "@testing-library/jest-dom"],
     "paths": {
       "react-mentions-ts-core": ["./packages/core/src/index.ts"],
-      "react-mentions-ts": ["./packages/react-mentions-ts/src/index.ts"]
+      "react-mentions-ts-core/markup": ["./packages/core/src/markup.ts"],
+      "react-mentions-ts": ["./packages/react-mentions-ts/src/index.ts"],
+      "react-mentions-ts/markup": ["./packages/react-mentions-ts/src/markup.ts"]
     }
   },
   "include": [

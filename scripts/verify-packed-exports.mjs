@@ -2,12 +2,15 @@
 // imports what the READMEs tell apps to import. Catches a file missing from `files` or a
 // path missing from an exports map, which the in-repo build cannot see, and anything that
 // breaks when an app loads both the ESM and the CommonJS build. The scratch app has React
-// and nothing else, so an import also fails if a build still needs a styling package.
+// and nothing else, so an import also fails if a build still needs a styling package. A
+// second scratch app has no React at all, and imports the `markup` entries.
 import { execFileSync } from 'node:child_process'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -18,6 +21,8 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(tmpdir(), 'verify-packed-exports-'))
+// Not inside `scratch`: Node would find the React of the app above it.
+const server = mkdtempSync(join(tmpdir(), 'verify-packed-markup-'))
 const CORE = 'react-mentions-ts-core'
 const STYLED = 'react-mentions-ts'
 const STYLING_PACKAGES = ['class-variance-authority', 'clsx', 'tailwind-merge']
@@ -82,13 +87,16 @@ const install = (directory, { clearReadmeBeforePack = false, expectedReadme } = 
   return { filename, manifest: JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) }
 }
 
-const distFiles = (name) =>
-  ['index.js', 'index.cjs'].map((file) =>
-    readFileSync(join(scratch, 'node_modules', name, 'dist', file), 'utf8')
-  )
+const distPath = (name, file = '') => join(scratch, 'node_modules', name, 'dist', file)
+const distFiles = (name, files) => files.map((file) => readFileSync(distPath(name, file), 'utf8'))
+// The entries share code through other files of `dist`, so a search covers them all.
+const builtFiles = (name) =>
+  readdirSync(distPath(name)).filter((file) => file.endsWith('.js') || file.endsWith('.cjs'))
 
-const inAllDist = (name, text) => distFiles(name).every((content) => content.includes(text))
-const inAnyDist = (name, text) => distFiles(name).some((content) => content.includes(text))
+const inBothEntries = (name, text) =>
+  distFiles(name, ['index.js', 'index.cjs']).every((content) => content.includes(text))
+const inAnyDist = (name, text) =>
+  distFiles(name, builtFiles(name)).some((content) => content.includes(text))
 
 try {
   const core = install('packages/core')
@@ -120,11 +128,24 @@ try {
     }
   }
 
-  if (!inAllDist(STYLED, DEFAULT_CLASS)) {
+  if (!inBothEntries(STYLED, DEFAULT_CLASS)) {
     throw new Error(`${STYLED}/dist is missing the default classes, which Tailwind reads from it`)
   }
   if (inAnyDist(CORE, DEFAULT_CLASS)) {
     throw new Error(`${CORE}/dist contains a default class; the core must add no classes`)
+  }
+
+  // The builds are minified, so each ships a map with its sources for an app's debugger.
+  for (const name of [CORE, STYLED]) {
+    for (const file of builtFiles(name).filter((built) => !built.startsWith('markup.'))) {
+      const map = distPath(name, `${file}.map`)
+      if (
+        !existsSync(map) ||
+        !Array.isArray(JSON.parse(readFileSync(map, 'utf8')).sourcesContent)
+      ) {
+        throw new Error(`${name}/dist/${file} has no source map with its sources`)
+      }
+    }
   }
 
   // The README has apps run this file from node_modules, so an import check would miss it.
@@ -269,10 +290,48 @@ for (const css of ${JSON.stringify([`${CORE}/styles/base.css`, `${STYLED}/styles
   )
 
   execFileSync(process.execPath, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
+
+  // The `markup` entries, in an app with no React: an import of it anywhere in what they
+  // load fails here.
+  for (const name of [CORE, STYLED]) {
+    cpSync(join(scratch, 'node_modules', name), join(server, 'node_modules', name), {
+      recursive: true,
+    })
+  }
+  writeFileSync(join(server, 'package.json'), JSON.stringify({ type: 'module', private: true }))
+  writeFileSync(
+    join(server, 'check.mjs'),
+    `
+import { createRequire } from 'node:module'
+
+const expected = ['parseMentionsMarkup', 'createMarkupSerializer', 'createPlainTextSerializer', 'makeTriggerRegex', 'getSubstringIndex']
+const require = createRequire(import.meta.url)
+
+for (const name of ${JSON.stringify([`${CORE}/markup`, `${STYLED}/markup`])}) {
+  for (const [format, exports] of [['import', await import(name)], ['require', require(name)]]) {
+    const missing = expected.filter((key) => exports[key] === undefined)
+    if (missing.length > 0) {
+      throw new Error(\`\${format}('\${name}') is missing \${missing.join(', ')}\`)
+    }
+    const member = { kind: 'member', serializer: exports.createPlainTextSerializer('@') }
+    const ids = exports
+      .parseMentionsMarkup('Thanks @ada and @grace', { definitions: [member] })
+      .filter((segment) => segment.type === 'mention')
+      .map((segment) => segment.id)
+    if (ids.join() !== 'ada,grace') {
+      throw new Error(\`\${format}('\${name}') read the mentions \${JSON.stringify(ids)}\`)
+    }
+  }
+}
+`
+  )
+  execFileSync(process.execPath, ['check.mjs'], { cwd: server, stdio: 'inherit' })
+
   console.log(
-    `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, and both stylesheets resolve.`
+    `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, both stylesheets resolve, and their markup entries load with no React.`
   )
 } finally {
   rmSync(scratch, { recursive: true, force: true })
+  rmSync(server, { recursive: true, force: true })
   rmSync(STYLED_README, { force: true })
 }

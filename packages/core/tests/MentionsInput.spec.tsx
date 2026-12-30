@@ -344,15 +344,24 @@ describe('MentionsInput', () => {
     expect(screen.getByRole<InputElement>('combobox')).toHaveValue('')
   })
 
-  it('should disable spell checking on the textarea by default.', () => {
+  it('leaves spell checking to the browser by default.', () => {
     render(
       <MentionsInput value="">
         <Mention trigger="@" data={data} />
       </MentionsInput>
     )
 
-    const textarea = screen.getByDisplayValue('')
-    expect(textarea).toHaveAttribute('spellcheck', 'false')
+    expect(screen.getByDisplayValue('')).not.toHaveAttribute('spellcheck')
+  })
+
+  it('turns spell checking off when asked to.', () => {
+    render(
+      <MentionsInput value="" spellCheck={false}>
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    expect(screen.getByDisplayValue('')).toHaveAttribute('spellcheck', 'false')
   })
 
   it('aligns whitespace and break handling between the textarea and highlighter layers.', () => {
@@ -1327,6 +1336,49 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
         expect(screen.getByRole('combobox').hasAttribute('rejectedpickkey')).toBe(false)
+      })
+    })
+
+    describe('Enter with a modifier key, while the list is open', () => {
+      const press = async (modifier: KeyboardEventInit) => {
+        const onKeyDown = vi.fn()
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput initialValue="hi @a" onMentionsChange={onMentionsChange} onKeyDown={onKeyDown}>
+            <Mention trigger="@" data={[{ id: 'alice', display: 'Alice' }]} />
+          </PickInput>
+        )
+        const textarea = await openAt(5)
+        const native = fireEvent.keyDown(textarea, { key: 'Enter', ...modifier })
+        return {
+          native,
+          onKeyDown: onKeyDown.mock.calls.length,
+          picked: onMentionsChange.mock.calls.length,
+          options: screen.queryAllByRole('option', { hidden: true }).length,
+        }
+      }
+
+      it.each([
+        ['Ctrl', { ctrlKey: true }],
+        ['⌘', { metaKey: true }],
+        ['Ctrl+Shift', { ctrlKey: true, shiftKey: true }],
+      ])(
+        'leaves %s+Enter to the app: nothing is picked and the list stays',
+        async (_, modifier) => {
+          expect(await press(modifier)).toEqual({
+            native: true,
+            onKeyDown: 1,
+            picked: 0,
+            options: 1,
+          })
+        }
+      )
+
+      it.each([
+        ['Shift', { shiftKey: true }],
+        ['Alt', { altKey: true }],
+      ])('picks with %s+Enter, as with Enter alone', async (_, modifier) => {
+        expect(await press(modifier)).toMatchObject({ native: false, onKeyDown: 0, picked: 1 })
       })
     })
 
@@ -4644,6 +4696,71 @@ describe('MentionsInput', () => {
     })
   })
 
+  describe('suggestionsPortalHost as a function', () => {
+    const open = async (): Promise<HTMLElement> => {
+      const textarea = screen.getByRole<InputElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(1, 1)
+      fireEvent.select(textarea)
+      return await waitFor(() => {
+        const suggestions = document.querySelector<HTMLElement>('[data-slot="suggestions"]')
+        expect(suggestions).toBeTruthy()
+        return suggestions!
+      })
+    }
+
+    it('reads the host when the list opens, so it can mount after the input', async () => {
+      const dialog: { current: HTMLElement | null } = { current: null }
+      render(
+        <MentionsInput value="@" suggestionsPortalHost={() => dialog.current}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      dialog.current = document.createElement('div')
+      document.body.append(dialog.current)
+
+      expect((await open()).parentElement).toBe(dialog.current)
+      dialog.current.remove()
+    })
+
+    it.each([
+      ['the document body for undefined', undefined, true],
+      ['its own container for null', null, false],
+    ])('reads the result as it reads a value: %s', async (_, host, inBody) => {
+      const { container } = render(
+        <MentionsInput value="@" suggestionsPortalHost={() => host}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+
+      const suggestions = await open()
+      expect(suggestions.parentElement === document.body).toBe(inBody)
+      expect(container.contains(suggestions)).toBe(!inBody)
+    })
+
+    it('does not place the list again when only the function is new', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const Editor = ({ label }: { label: string }) => (
+        <MentionsInput aria-label={label} value="@" suggestionsPortalHost={() => host}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const { rerender } = render(<Editor label="one" />)
+      await open()
+      const place = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+
+      rerender(<Editor label="two" />)
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByRole('combobox')).toHaveAccessibleName('two')
+      expect(place).not.toHaveBeenCalled()
+      host.remove()
+    })
+  })
+
   it('wires aria-controls to the active suggestions listbox when open.', async () => {
     render(
       <MentionsInput id="people" value="@">
@@ -5073,6 +5190,103 @@ describe('MentionsInput', () => {
       const borderBottom = parseBorderWidth(computed.borderBottomWidth)
       expect(Number.parseFloat(combobox.style.height)).toBe(scrollHeight + borderTop + borderBottom)
       expect(combobox.style.overflowY).toBe('hidden')
+    })
+
+    it('leaves a height and overflow the app set alone while autoResize is off', () => {
+      const { rerender } = render(
+        <MentionsInput value="short">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const combobox = screen.getByRole<InputElement>('combobox')
+      // An app's own way to grow the box, as from its input handler.
+      combobox.style.height = '45px'
+      combobox.style.overflowY = 'auto'
+
+      rerender(
+        <MentionsInput value="a longer value">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+
+      expect(combobox.style.height).toBe('45px')
+      expect(combobox.style.overflowY).toBe('auto')
+    })
+
+    it('takes its own height back when autoResize is turned off, and leaves a later one alone', () => {
+      const { rerender } = render(
+        <MentionsInput autoResize value="initial">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const combobox = screen.getByRole<InputElement>('combobox')
+      Object.defineProperty(combobox, 'scrollHeight', { configurable: true, get: () => 88 })
+      rerender(
+        <MentionsInput autoResize value="initial text">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('88px')
+      expect(combobox.style.overflowY).toBe('hidden')
+
+      rerender(
+        <MentionsInput value="initial text">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('')
+      expect(combobox.style.overflowY).toBe('')
+
+      combobox.style.height = '120px'
+      rerender(
+        <MentionsInput value="initial text and more">
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      expect(combobox.style.height).toBe('120px')
+    })
+
+    it('takes its height back from a textarea that replaced the one it was resizing', async () => {
+      // An input of the app's own that swaps its textarea, as a `key` change does.
+      let swap = (): void => undefined
+      const Swapping = React.forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
+        const [generation, setGeneration] = React.useState(0)
+        swap = () => setGeneration(1)
+        return (
+          <textarea key={generation} ref={ref} {...(props as React.ComponentProps<'textarea'>)} />
+        )
+      })
+      Swapping.displayName = 'Swapping'
+      const scrollHeight = vi
+        .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+        .mockReturnValue(88)
+
+      try {
+        const { rerender } = render(
+          <MentionsInput autoResize value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        const first = screen.getByRole<InputElement>('combobox')
+        // The frame that corrects the height is still to come.
+        act(() => swap())
+        const replaced = screen.getByRole<InputElement>('combobox')
+        expect(replaced).not.toBe(first)
+        await act(async () => {
+          await new Promise(requestAnimationFrame)
+        })
+        expect(replaced.style.height).toBe('88px')
+
+        rerender(
+          <MentionsInput value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect(replaced.style.height).toBe('')
+        expect(replaced.style.overflowY).toBe('')
+      } finally {
+        scrollHeight.mockRestore()
+      }
     })
 
     it('applies the latest scroll height after user input changes while autoResize is enabled', async () => {

@@ -1,4 +1,4 @@
-import type { MentionSerializer, MentionSerializerMatch } from '../types'
+import type { MentionSerializer, MentionSerializerMatch } from '../storedTypes'
 import createInternalRegExp from '../utils/createInternalRegExp'
 import findPositionOfCapturingGroup from '../utils/findPositionOfCapturingGroup'
 import makeMentionsMarkup from '../utils/makeMentionsMarkup'

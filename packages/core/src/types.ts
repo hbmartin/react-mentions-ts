@@ -9,34 +9,27 @@ import type {
   SyntheticEvent,
 } from 'react'
 
-export type MentionTrigger = string | RegExp
-export type MentionIdentifier = string | number
+import type {
+  DisplayTransform,
+  MentionDefinition,
+  MentionIdentifier,
+  MentionOccurrence,
+  MentionRange,
+  MentionSerializer,
+  MentionTrigger,
+} from './storedTypes'
 
-export interface MentionDefinition {
-  readonly kind: string
-  readonly serializer: MentionSerializer
-  readonly displayTransform?: DisplayTransform
-}
-
-export interface MentionSerializerMatch {
-  markup: string
-  index: number
-  id: string
-  display?: string | null
-}
-
-export interface MentionInsertion {
-  readonly markup: string
-  readonly mention: { readonly start: number; readonly end: number }
-  readonly expectedId: string
-}
-export interface MentionSerializer {
-  /** Pure display before displayTransform for an inline pick. Defaults to the provider label. */
-  preview?: (input: { id: MentionIdentifier; display: string }) => string
-  canStart?: (value: string, index: number) => boolean
-  insert: (input: { id: MentionIdentifier; display: string }) => MentionInsertion
-  findAll: (value: string) => MentionSerializerMatch[]
-}
+export type {
+  DisplayTransform,
+  MentionDefinition,
+  MentionIdentifier,
+  MentionInsertion,
+  MentionOccurrence,
+  MentionRange,
+  MentionSerializer,
+  MentionSerializerMatch,
+  MentionTrigger,
+} from './storedTypes'
 
 // An item's fields beside the three the library reads. Not Omit, which keeps no named field
 // of an interface that extends Record<string, unknown>.
@@ -44,11 +37,13 @@ type MentionItemFields<Extra> = {
   [Key in keyof Extra as Key extends 'id' | 'display' | 'highlights' ? never : Key]: Extra[Key]
 }
 
+// The fields are mapped one to one, with no key left out, so that TypeScript can read `Extra`
+// back from the items a `Mention` is given.
 export type MentionDataItem<Extra extends Record<string, unknown> = Record<string, unknown>> = {
   id: MentionIdentifier
   display?: string
   highlights?: { start: number; end: number }[]
-} & MentionItemFields<Extra>
+} & { [Key in keyof Extra]: Extra[Key] }
 
 export type SuggestionDataItem<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionDataItem<Extra>
@@ -137,40 +132,90 @@ export type MentionRenderEmpty = (query: string) => ReactNode
 
 export type MentionRenderError = (query: string, error: unknown) => ReactNode
 
-export type DisplayTransform = (id: MentionIdentifier, display?: string | null) => string
+export type MentionRenderLoading = (query: string) => ReactNode
 
 export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
 
 interface MentionSourceProps<Extra extends Record<string, unknown>> {
+  /**
+   * Renders a suggestion in the list. Gets the item, the query, the item's display with the
+   * match highlighted, its index, and whether it has the focus.
+   */
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
+  /**
+   * Renders the message for a query with no suggestions, in place of the default one.
+   * `null` or `false` from it shows none.
+   */
   renderEmpty?: MentionRenderEmpty | null
+  /**
+   * Renders the message for a `data` function that throws or rejects, in place of the
+   * default one. `null` or `false` from it shows none.
+   */
   renderError?: MentionRenderError | null
+  /**
+   * Renders what shows while suggestions load, in place of the dots. `null` or `false` from
+   * it shows nothing. Screen readers get the "Loading suggestions" message either way. Not
+   * called for inline suggestions, which have no loading indicator.
+   */
+  renderLoading?: MentionRenderLoading | null
+  /**
+   * The suggestions: an array to search, or a function of the query that returns the items
+   * that match, a page of them, or a promise of either. The function's second argument has
+   * an `AbortSignal`, which fires when the query is out of date.
+   */
   data: DataSource<Extra>
+  /** Shows the loading indicator while it is true, for data you load yourself. */
   isLoading?: boolean
+  /** Adds a space after a mention that is picked. */
   appendSpaceOnAdd?: boolean
+  /** How long to wait after the last keystroke before calling a `data` function. */
   debounceMs?: number
+  /** The most suggestions to list from an array result. A page sets its own size. */
   maxSuggestions?: number
+  /** How the selection touches the mention this is rendered for. The input sets it. */
   selectionState?: MentionSelectionState
 }
 
 /**
- * The definition a `Mention` takes: a `MentionDefinition` that may leave its `serializer`
- * out. The mention is then stored as its trigger alone would store it: the trigger, then
- * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s of one input
- * that would be stored alike that way throw. Saved text has no trigger to go by, so
- * `MentionsText` and the parsing helpers need the serializer.
+ * The definition a `Mention` takes: a `MentionDefinition` that may leave parts out.
+ * Without a `serializer`, the mention is stored as its trigger alone would store it: the
+ * trigger, then `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s
+ * of one input that would be stored alike that way throw. Without a `kind`, the kind is the
+ * trigger. Saved text has no trigger to go by, so `MentionsText` and the parsing helpers
+ * need both.
  */
-type MentionChildDefinition = Omit<MentionDefinition, 'serializer'> & {
-  readonly serializer?: MentionSerializer
-}
+type MentionChildDefinition = Partial<MentionDefinition>
 
 /**
  * A string trigger has a definition of its own: its kind is the trigger, and it stores
- * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition`.
+ * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition` with
+ * a `kind`.
  */
 type MentionTriggerProps =
-  | { trigger?: string; definition?: MentionChildDefinition }
-  | { trigger?: MentionTrigger; definition: MentionChildDefinition }
+  | {
+      /**
+       * What starts a mention: a string (`'@'` by default), or a RegExp that ends at the
+       * caret, with the text to replace as group 1 and the query as group 2.
+       */
+      trigger?: string
+      /**
+       * How the mention is named and stored: its `kind`, `serializer` and
+       * `displayTransform`. A string trigger can leave any of them out.
+       */
+      definition?: MentionChildDefinition
+    }
+  | {
+      /**
+       * What starts a mention: a string (`'@'` by default), or a RegExp that ends at the
+       * caret, with the text to replace as group 1 and the query as group 2.
+       */
+      trigger?: MentionTrigger
+      /**
+       * How the mention is named and stored: its `kind`, `serializer` and
+       * `displayTransform`. A RegExp trigger needs the `kind`.
+       */
+      definition: MentionChildDefinition & Pick<MentionDefinition, 'kind'>
+    }
 
 export type MentionComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionSourceProps<Extra> & MentionTriggerProps
@@ -188,18 +233,6 @@ export interface MentionQueryConfig {
   ignoreAccents: boolean
 }
 
-export interface MentionRange {
-  readonly start: number
-  readonly end: number
-}
-export interface MentionOccurrence {
-  readonly id: string
-  readonly display: string
-  readonly kind: string
-  readonly editing: 'atomic' | 'text'
-  readonly stored: MentionRange
-  readonly plain: MentionRange
-}
 export interface MentionSelection extends MentionOccurrence {
   readonly selection: MentionSelectionState
 }
@@ -245,9 +278,8 @@ export type MentionSelectionChangeHandler = (
   context: MentionSelectionChangeEvent
 ) => void
 
-export type MentionsInputKeyDownHandler = (
-  event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
-) => void
+// React's own handler types, which also take a handler written for a textarea or an input alone.
+type InputEventHandler<Event extends SyntheticEvent<InputElement>> = React.EventHandler<Event>
 
 export interface CaretCoordinates {
   top: number
@@ -285,37 +317,95 @@ export interface MentionsInputHandle {
   insertText: (text: string) => void
 }
 
+type SuggestionsPortalHost = Element | Document | null
+
 export interface MentionsInputProps<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > extends Omit<
   React.TextareaHTMLAttributes<HTMLTextAreaElement>,
   'children' | 'onChange' | 'value' | 'defaultValue' | 'style' | 'onBlur'
 > {
+  /** The accessible name of the suggestions list, for screen readers. */
   a11ySuggestionsListLabel?: string
+  /**
+   * Where the suggestions open: at the caret (`'caret'`, the default) or at the left edge of
+   * the input (`'left'`).
+   */
   anchorMode?: MentionsInputAnchorMode
+  /**
+   * Whether the suggestions open below the caret (the default) or above it. `'auto'` opens
+   * them above when there is room there and not below.
+   */
   suggestionsPlacement?: 'auto' | 'above' | 'below'
+  /** Wraps the suggestions list: gets the list element and returns what to render for it. */
   customSuggestionsContainer?: (children: ReactElement) => ReactElement
+  /** Disables the input: no editing and no suggestions. */
   disabled?: boolean
+  /**
+   * A component to render in place of the `textarea` or `input`. It must pass its props and
+   * its ref on to one.
+   */
   inputComponent?: InputComponent
+  /** A ref to the `textarea` or `input` element. */
   inputRef?:
     | RefObject<InputElement | null>
     | ((el: HTMLInputElement | HTMLTextAreaElement | null) => void)
     | null
-  spellCheck?: boolean
-  onBlur?: (event: ReactFocusEvent<InputElement>) => void
+  /** Browser spell checking of the input. Left to the browser when not set. */
+  spellCheck?: React.TextareaHTMLAttributes<HTMLTextAreaElement>['spellCheck']
+  /** Called when the input loses focus. `onMentionBlur` also says why. */
+  onBlur?: InputEventHandler<ReactFocusEvent<InputElement>>
+  /** As `onBlur`, with whether focus left because a suggestion was clicked. */
   onMentionBlur?: (event: ReactFocusEvent<InputElement>, clickedSuggestion: boolean) => void
-  onChange?: (event: ChangeEvent<InputElement>) => void
+  /**
+   * React's change event of the `textarea` or `input`, after `onMentionsChange`. Its
+   * `target.value` is the text as shown; the markup value is in `onMentionsChange`.
+   */
+  onChange?: InputEventHandler<ChangeEvent<InputElement>>
+  /**
+   * Called once for each edit, with the proposed markup value and what changed. For a
+   * controlled input, pass `change.value` back as `value` to accept the edit.
+   */
   onMentionsChange?: MentionsInputChangeHandler<Extra>
+  /**
+   * Called when the caret or selection touches one or more mentions, with those mentions and
+   * the current value.
+   */
   onMentionSelectionChange?: MentionSelectionChangeHandler
-  onKeyDown?: MentionsInputKeyDownHandler
-  onSelect?: (event: SyntheticEvent<InputElement>) => void
+  /**
+   * Called for a key press in the input. The keys that the open suggestions take do not
+   * reach it: the arrows, Escape, Tab and Enter. Enter with Ctrl or Cmd held does, and picks
+   * nothing.
+   */
+  onKeyDown?: InputEventHandler<KeyboardEvent<InputElement>>
+  /** React's select event of the input: the caret or the selection changed. */
+  onSelect?: InputEventHandler<SyntheticEvent<InputElement>>
+  /** Makes the input read-only: its text can be selected, with no editing and no suggestions. */
   readOnly?: boolean
+  /** Renders an `input` in place of the `textarea`. */
   singleLine?: boolean
+  /**
+   * Grows and shrinks the textarea to fit its text. Past a `max-height` of your own CSS the
+   * textarea scrolls. Ignored with `singleLine`.
+   */
   autoResize?: boolean
+  /** Inline style of the root element. */
   style?: React.CSSProperties
+  /** Class of the root element. */
   className?: string
+  /** A class for each inner slot, such as the input, the highlighter and the suggestions. */
   classNames?: MentionsInputClassNames
-  suggestionsPortalHost?: Element | Document | null
+  /**
+   * Where the suggestions render. By default that is the body of the input's document. An
+   * element or a document puts them there, and `null` leaves them inside the input's own
+   * container. A function is called each time the suggestions render or are placed, so it
+   * can return an element that mounts after the input, such as `() => dialogRef.current`.
+   */
+  suggestionsPortalHost?: SuggestionsPortalHost | (() => SuggestionsPortalHost | undefined)
+  /**
+   * `'overlay'` (the default) lists the suggestions. `'inline'` shows the first one as a
+   * hint after the caret.
+   */
   suggestionsDisplay?: 'overlay' | 'inline'
   /**
    * What Enter, Tab or inline ArrowRight does when the suggestion it picks can't be stored:
@@ -336,6 +426,7 @@ export interface MentionsInputProps<
    * submissions and form actions receive the mentions markup under this field name.
    */
   name?: string
+  /** One `Mention` for each kind of mention the input takes. */
   children:
     | ReactElement<MentionComponentProps<Extra>>
     | Array<ReactElement<MentionComponentProps<Extra>>>

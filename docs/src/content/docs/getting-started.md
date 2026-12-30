@@ -20,7 +20,9 @@ pnpm add react-mentions-ts@next
 
 ### Peer dependencies
 
-The peer dependencies are `react` and `react-dom`. Check [`package.json`](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/react-mentions-ts/package.json) for the version ranges.
+The peer dependencies are `react` and `react-dom`, both React 19. `react` must be 19.0.3 or later in 19.0, 19.1.4 or later in 19.1, or 19.2.3 or later: `>=19.0.3 <19.1.0 || >=19.1.4 <19.2.0 || >=19.2.3`. `react-dom` is `>=19.0.0`, and should be the same version as `react`.
+
+The `react` range leaves out the releases published before React's security fixes of December 2025 for React Server Components were complete: 19.0.0 to 19.0.2, 19.1.0 to 19.1.3 and 19.2.0 to 19.2.2. The package has asked for a fixed release since 5.4.8, so that an app is told when it is on one of the others. If your package manager reports the peer as unmet, move to the newest patch of your React minor.
 
 From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](../styling/#overriding-the-default-classes).
 

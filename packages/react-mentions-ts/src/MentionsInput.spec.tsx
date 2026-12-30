@@ -291,4 +291,24 @@ describe('Mention with default classes', () => {
     expect(container.firstElementChild?.className).toBe('rounded-md bg-rm-primary/20 chip')
     expect(container.firstElementChild).toHaveAttribute('data-slot', 'mention')
   })
+
+  it('joins its default classes with what a class function returns for each mention', () => {
+    render(
+      <MentionsInput value="@[First entry](first) @[Gone](gone)" mergeClassNames={twMerge}>
+        <Mention
+          trigger="@"
+          data={data}
+          className={({ id }) =>
+            data.some((item) => item.id === id) ? undefined : 'bg-transparent'
+          }
+        />
+      </MentionsInput>
+    )
+
+    const mentions = [...document.querySelectorAll('[data-slot="mention"]')]
+    expect(mentions.map((mention) => mention.className)).toEqual([
+      'rounded-md bg-rm-primary/20',
+      'rounded-md bg-transparent',
+    ])
+  })
 })

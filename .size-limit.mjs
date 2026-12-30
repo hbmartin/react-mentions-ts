@@ -33,4 +33,13 @@ export default [
     everything: '31.5 kB',
   }),
   ...entries('react-mentions-ts-core', 'core', { components: '29 kB', everything: '29.9 kB' }),
+  // What a server gains from the entry that reads and writes the stored text. React is not
+  // left out of this one, so a build that imported it would be many times the limit.
+  {
+    name: 'react-mentions-ts-core/markup: every export',
+    path: 'packages/core/dist/markup.js',
+    import: '*',
+    limit: '3.3 kB',
+    gzip: true,
+  },
 ]

@@ -152,6 +152,49 @@ export function inferReplacement(
   }
 }
 
+/**
+ * The smallest change that turns the text shown into `next`, for text whose caret is not
+ * known: the selection before it and the caret after it that `edit` reads that change from.
+ * The same change can often stand in several places, as an `A` typed before `Ada` could
+ * have gone in on either side of the first `A`. It stands where it touches no mention if it
+ * can, and otherwise where it ends inside none: there the mention would go with it. Null
+ * when the text is as it was.
+ */
+export function smallestChange(view: Projection, next: string) {
+  const old = view.text
+  // With the caret at the end, the change found starts as late in the text as it can.
+  const change = inferReplacement(
+    { view, selection: selection(0) },
+    { type: 'input', textAfter: next, selectionAfter: selection(next.length), composing: false }
+  )
+  if (!change) {
+    return null
+  }
+  const { start, end } = change.target
+  const caret = start + change.text.length
+  const touched = (from: number, to = from) =>
+    resolveRange(view, selection(from, to), 'query') === null
+  let best = 0
+  let least = 3
+  for (let shift = 0; ; shift += 1) {
+    const from = start - shift
+    const to = end - shift
+    const cost = touched(from, to) ? (touched(from) || touched(to) ? 2 : 1) : 0
+    if (cost < least) {
+      least = cost
+      best = shift
+    }
+    // One place to the left is the same change when the character that it passes is the
+    // one that the change ends with.
+    if (cost === 0 || from === 0 || old[to - 1] !== next[caret - shift - 1]) {
+      return {
+        selection: selection(start - best, end - best),
+        selectionAfter: selection(caret - best),
+      }
+    }
+  }
+}
+
 export function removedAtomic(
   before: Document,
   after: Document,

@@ -12,7 +12,9 @@ description: WAI-ARIA combobox semantics, expected screen-reader behavior, and t
 
 ## Expected screen-reader behavior
 
-Typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with a modifier key held, except Shift+Tab, which moves focus back; Escape closes the list.
+Typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with Shift or Alt held, except Shift+Tab, which moves focus back; Enter with Ctrl or ⌘ held inserts nothing and goes to your `onKeyDown`, for apps that send or save with it; Escape closes the list.
+
+The highlighter, which draws the mentions behind the input, repeats the input's text and is hidden from assistive technology with `aria-hidden`, so the text is read once.
 
 ## Known deviation
 

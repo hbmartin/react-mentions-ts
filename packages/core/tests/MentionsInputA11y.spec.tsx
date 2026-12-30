@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, isInaccessible, render, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 import { Mention, MentionsInput } from '../src/index'
 
@@ -113,6 +113,21 @@ describe('MentionsInput axe conformance', () => {
 })
 
 describe('MentionsInput WAI-ARIA combobox pattern', () => {
+  it('hides the highlighter, which repeats the text of the input, from assistive technology', () => {
+    const { container } = render(
+      <MentionsInput value="Hi @[Walter White](walter)!" aria-label="Message">
+        <Mention trigger="@" data={data} />
+      </MentionsInput>
+    )
+
+    const highlighter = container.querySelector('[data-slot="highlighter"]')
+    expect(highlighter).toHaveTextContent('Hi Walter White!')
+    expect(highlighter).toHaveAttribute('aria-hidden', 'true')
+    // The text is left in the accessibility tree once: as the value of the input.
+    expect(isInaccessible(screen.getByText('Walter White'))).toBe(true)
+    expect(screen.getByRole('combobox')).toHaveValue('Hi Walter White!')
+  })
+
   it('exposes collapsed combobox semantics when closed', () => {
     render(
       <MentionsInput value="" aria-label="Message">
