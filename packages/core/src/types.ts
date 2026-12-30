@@ -9,34 +9,27 @@ import type {
   SyntheticEvent,
 } from 'react'
 
-export type MentionTrigger = string | RegExp
-export type MentionIdentifier = string | number
+import type {
+  DisplayTransform,
+  MentionDefinition,
+  MentionIdentifier,
+  MentionOccurrence,
+  MentionRange,
+  MentionSerializer,
+  MentionTrigger,
+} from './storedTypes'
 
-export interface MentionDefinition {
-  readonly kind: string
-  readonly serializer: MentionSerializer
-  readonly displayTransform?: DisplayTransform
-}
-
-export interface MentionSerializerMatch {
-  markup: string
-  index: number
-  id: string
-  display?: string | null
-}
-
-export interface MentionInsertion {
-  readonly markup: string
-  readonly mention: { readonly start: number; readonly end: number }
-  readonly expectedId: string
-}
-export interface MentionSerializer {
-  /** Pure display before displayTransform for an inline pick. Defaults to the provider label. */
-  preview?: (input: { id: MentionIdentifier; display: string }) => string
-  canStart?: (value: string, index: number) => boolean
-  insert: (input: { id: MentionIdentifier; display: string }) => MentionInsertion
-  findAll: (value: string) => MentionSerializerMatch[]
-}
+export type {
+  DisplayTransform,
+  MentionDefinition,
+  MentionIdentifier,
+  MentionInsertion,
+  MentionOccurrence,
+  MentionRange,
+  MentionSerializer,
+  MentionSerializerMatch,
+  MentionTrigger,
+} from './storedTypes'
 
 // An item's fields beside the three the library reads. Not Omit, which keeps no named field
 // of an interface that extends Record<string, unknown>.
@@ -141,8 +134,6 @@ export type MentionRenderError = (query: string, error: unknown) => ReactNode
 
 export type MentionRenderLoading = (query: string) => ReactNode
 
-export type DisplayTransform = (id: MentionIdentifier, display?: string | null) => string
-
 export type MentionSelectionState = 'inside' | 'boundary' | 'partial' | 'full'
 
 interface MentionSourceProps<Extra extends Record<string, unknown>> {
@@ -241,18 +232,6 @@ export interface MentionQueryConfig {
   ignoreAccents: boolean
 }
 
-export interface MentionRange {
-  readonly start: number
-  readonly end: number
-}
-export interface MentionOccurrence {
-  readonly id: string
-  readonly display: string
-  readonly kind: string
-  readonly editing: 'atomic' | 'text'
-  readonly stored: MentionRange
-  readonly plain: MentionRange
-}
 export interface MentionSelection extends MentionOccurrence {
   readonly selection: MentionSelectionState
 }

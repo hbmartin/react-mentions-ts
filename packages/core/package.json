@@ -17,6 +17,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./markup": {
+      "import": {
+        "types": "./dist/markup.d.ts",
+        "default": "./dist/markup.js"
+      },
+      "require": {
+        "types": "./dist/markup.d.cts",
+        "default": "./dist/markup.cjs"
+      }
+    },
     "./package.json": "./package.json",
     "./styles/base.css": {
       "types": "./styles/base.css.d.ts",
@@ -35,7 +45,7 @@
     "./styles/base.css"
   ],
   "scripts": {
-    "build": "rimraf dist && tsdown --config ../../tsdown.config.ts && node ../../scripts/remove-dist-source-maps.mjs",
+    "build": "rimraf dist && tsdown --config ../../tsdown.config.ts",
     "prepack": "node ../../scripts/copy-package-docs.mjs LICENSE CHANGELOG.md",
     "postpack": "node ../../scripts/copy-package-docs.mjs --clean LICENSE CHANGELOG.md"
   },
