@@ -28,7 +28,9 @@ const plain = (folded: string): string =>
 // A plain text with the ticked ones of the task checkboxes it starts with as empty ones, as the `x`
 // in them is no word that two tasks have in common. An empty task leaves the next one's box there too.
 const unticked = (text: string): string =>
-  text.replace(/^(?:[> ]*(?:[-*+] ?)?\[[ X\p{P}\p{Sm}]\])+/u, (boxes) => boxes.replaceAll('X', ' '))
+  text.replace(/^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))+/u, (boxes) =>
+    boxes.replaceAll('X', ' ')
+  )
 
 // The characters a mask, bullet, symbol prefix, or number format puts around content.
 const LEAD = /^[\p{P}\p{Sm}\p{Sc}\p{Sk}\p{Cf}\p{M}\s]*/u
@@ -269,7 +271,9 @@ export function carryCaret(text: string, at: Control, next: string): Control | n
     if (was === '' || now === '') {
       return null
     }
-    return keepStart(unticked(was), unticked(now)) ? at : null
+    // Cut before the boxes are emptied: that only reaches the boxes a text starts with, so a ticked
+    // task that is further on in `was` and starts `now` would no longer be found in it.
+    return isCut(was, now) || keepStart(unticked(was), unticked(now)) ? at : null
   }
   if (
     at > 0 &&
