@@ -154,23 +154,26 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
 }
 
 /**
- * The definition a `Mention` takes: a `MentionDefinition` that may leave its `serializer`
- * out. The mention is then stored as its trigger alone would store it: the trigger, then
- * `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s of one input
- * that would be stored alike that way throw. Saved text has no trigger to go by, so
- * `MentionsText` and the parsing helpers need the serializer.
+ * The definition a `Mention` takes: a `MentionDefinition` that may leave parts out.
+ * Without a `serializer`, the mention is stored as its trigger alone would store it: the
+ * trigger, then `[display](id)`, and `@[display](id)` for a `RegExp` trigger. Two `Mention`s
+ * of one input that would be stored alike that way throw. Without a `kind`, the kind is the
+ * trigger. Saved text has no trigger to go by, so `MentionsText` and the parsing helpers
+ * need both.
  */
-type MentionChildDefinition = Omit<MentionDefinition, 'serializer'> & {
-  readonly serializer?: MentionSerializer
-}
+type MentionChildDefinition = Partial<MentionDefinition>
 
 /**
  * A string trigger has a definition of its own: its kind is the trigger, and it stores
- * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition`.
+ * `[display](id)` after it. A `RegExp` trigger has none, so it needs a `definition` with
+ * a `kind`.
  */
 type MentionTriggerProps =
   | { trigger?: string; definition?: MentionChildDefinition }
-  | { trigger?: MentionTrigger; definition: MentionChildDefinition }
+  | {
+      trigger?: MentionTrigger
+      definition: MentionChildDefinition & Pick<MentionDefinition, 'kind'>
+    }
 
 export type MentionComponentProps<Extra extends Record<string, unknown> = Record<string, unknown>> =
   MentionSourceProps<Extra> & MentionTriggerProps
@@ -285,6 +288,8 @@ export interface MentionsInputHandle {
   insertText: (text: string) => void
 }
 
+type SuggestionsPortalHost = Element | Document | null
+
 export interface MentionsInputProps<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > extends Omit<
@@ -315,7 +320,7 @@ export interface MentionsInputProps<
   style?: React.CSSProperties
   className?: string
   classNames?: MentionsInputClassNames
-  suggestionsPortalHost?: Element | Document | null
+  suggestionsPortalHost?: SuggestionsPortalHost | (() => SuggestionsPortalHost | undefined)
   suggestionsDisplay?: 'overlay' | 'inline'
   /**
    * What Enter, Tab or inline ArrowRight does when the suggestion it picks can't be stored:

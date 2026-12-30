@@ -247,7 +247,7 @@ it('replays seeded page races across provider swaps, child reorders and dismissa
       const expected = closed
         ? []
         : sources.flatMap((source) => {
-            const name = source.definition!.kind
+            const name = source.definition!.kind!
             return delivered.has(name)
               ? [
                   [name, 7],

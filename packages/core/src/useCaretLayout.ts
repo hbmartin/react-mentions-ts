@@ -137,7 +137,9 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   )
 
   const resolvePortalHost = useEventCallback((): Element | null => {
-    const { suggestionsPortalHost } = argsRef.current.props
+    const host = argsRef.current.props.suggestionsPortalHost
+    // A function is read each time, so it can name an element that mounts after the input.
+    const suggestionsPortalHost = typeof host === 'function' ? host() : host
 
     if (suggestionsPortalHost === null) {
       return null
@@ -539,7 +541,8 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       singleLine: props.singleLine,
       anchorMode: props.anchorMode,
       suggestionsPlacement: props.suggestionsPlacement,
-      suggestionsPortalHost: props.suggestionsPortalHost,
+      // The host itself: a function that is new on each render still names the same one.
+      suggestionsPortalHost: resolvePortalHost(),
       isInlineAutocomplete,
       hasInlineSuggestion,
       suggestionsLayoutKey: placementContent(),
@@ -587,6 +590,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     // A ref from the caller: the same object every render.
     inputElementRef,
     placementContent,
+    resolvePortalHost,
     ensureGeneratedId,
     requestViewSync,
   ])

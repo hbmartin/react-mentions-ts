@@ -55,7 +55,7 @@ export interface ViewSyncCommit {
   singleLine: boolean | undefined
   anchorMode: MentionsInputAnchorMode | undefined
   suggestionsPlacement: 'auto' | 'above' | 'below' | undefined
-  suggestionsPortalHost: Element | Document | null | undefined
+  suggestionsPortalHost: Element | null | undefined
   isInlineAutocomplete: boolean
   hasInlineSuggestion: boolean
   suggestionsLayoutKey: object | string | null

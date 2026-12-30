@@ -1,6 +1,6 @@
 import type { MentionChildConfig } from '../types'
 
-export const kindOf = (rule: { definition?: { kind: string }; trigger?: string | RegExp }) =>
+export const kindOf = (rule: { definition?: { kind?: string }; trigger?: string | RegExp }) =>
   rule.definition?.kind ?? String(rule.trigger ?? '@')
 
 type MarkupIteratee = (

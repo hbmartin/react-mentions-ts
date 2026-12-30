@@ -1330,6 +1330,49 @@ describe('MentionsInput', () => {
       })
     })
 
+    describe('Enter with a modifier key, while the list is open', () => {
+      const press = async (modifier: KeyboardEventInit) => {
+        const onKeyDown = vi.fn()
+        const onMentionsChange = vi.fn()
+        render(
+          <PickInput initialValue="hi @a" onMentionsChange={onMentionsChange} onKeyDown={onKeyDown}>
+            <Mention trigger="@" data={[{ id: 'alice', display: 'Alice' }]} />
+          </PickInput>
+        )
+        const textarea = await openAt(5)
+        const native = fireEvent.keyDown(textarea, { key: 'Enter', ...modifier })
+        return {
+          native,
+          onKeyDown: onKeyDown.mock.calls.length,
+          picked: onMentionsChange.mock.calls.length,
+          options: screen.queryAllByRole('option', { hidden: true }).length,
+        }
+      }
+
+      it.each([
+        ['Ctrl', { ctrlKey: true }],
+        ['⌘', { metaKey: true }],
+        ['Ctrl+Shift', { ctrlKey: true, shiftKey: true }],
+      ])(
+        'leaves %s+Enter to the app: nothing is picked and the list stays',
+        async (_, modifier) => {
+          expect(await press(modifier)).toEqual({
+            native: true,
+            onKeyDown: 1,
+            picked: 0,
+            options: 1,
+          })
+        }
+      )
+
+      it.each([
+        ['Shift', { shiftKey: true }],
+        ['Alt', { altKey: true }],
+      ])('picks with %s+Enter, as with Enter alone', async (_, modifier) => {
+        expect(await press(modifier)).toMatchObject({ native: false, onKeyDown: 0, picked: 1 })
+      })
+    })
+
     it('accepts a custom insert that puts text before the mention', async () => {
       const onMentionsChange = vi.fn()
       const base = createMarkupSerializer('@[__display__](__id__)')
@@ -4641,6 +4684,71 @@ describe('MentionsInput', () => {
       const suggestionsNode = container.querySelector('[data-slot="suggestions"]')
       expect(suggestionsNode).toBeTruthy()
       expect(container.contains(suggestionsNode)).toBe(true)
+    })
+  })
+
+  describe('suggestionsPortalHost as a function', () => {
+    const open = async (): Promise<HTMLElement> => {
+      const textarea = screen.getByRole<InputElement>('combobox')
+      fireEvent.focus(textarea)
+      textarea.setSelectionRange(1, 1)
+      fireEvent.select(textarea)
+      return await waitFor(() => {
+        const suggestions = document.querySelector<HTMLElement>('[data-slot="suggestions"]')
+        expect(suggestions).toBeTruthy()
+        return suggestions!
+      })
+    }
+
+    it('reads the host when the list opens, so it can mount after the input', async () => {
+      const dialog: { current: HTMLElement | null } = { current: null }
+      render(
+        <MentionsInput value="@" suggestionsPortalHost={() => dialog.current}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      dialog.current = document.createElement('div')
+      document.body.append(dialog.current)
+
+      expect((await open()).parentElement).toBe(dialog.current)
+      dialog.current.remove()
+    })
+
+    it.each([
+      ['the document body for undefined', undefined, true],
+      ['its own container for null', null, false],
+    ])('reads the result as it reads a value: %s', async (_, host, inBody) => {
+      const { container } = render(
+        <MentionsInput value="@" suggestionsPortalHost={() => host}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+
+      const suggestions = await open()
+      expect(suggestions.parentElement === document.body).toBe(inBody)
+      expect(container.contains(suggestions)).toBe(!inBody)
+    })
+
+    it('does not place the list again when only the function is new', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const Editor = ({ label }: { label: string }) => (
+        <MentionsInput aria-label={label} value="@" suggestionsPortalHost={() => host}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+      const { rerender } = render(<Editor label="one" />)
+      await open()
+      const place = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+
+      rerender(<Editor label="two" />)
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByRole('combobox')).toHaveAccessibleName('two')
+      expect(place).not.toHaveBeenCalled()
+      host.remove()
     })
   })
 

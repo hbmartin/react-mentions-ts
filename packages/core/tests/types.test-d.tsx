@@ -62,6 +62,30 @@ describe('a definition without a serializer', () => {
   })
 })
 
+describe('a definition without a kind', () => {
+  const stored = { serializer: createMarkupSerializer('@[__display__](__id__)') }
+
+  it('is enough for a string trigger, which is then the kind', () => {
+    assertType(<Mention definition={stored} data={people} />)
+    assertType(<Mention trigger="#" definition={stored} data={people} />)
+    assertType(<Mention trigger="#" definition={{}} data={people} />)
+  })
+
+  it('is not enough for a RegExp trigger', () => {
+    // @ts-expect-error A RegExp is no name for a kind.
+    assertType(<Mention trigger={pattern} definition={stored} data={people} />)
+    // @ts-expect-error This trigger may be a RegExp.
+    assertType(<Mention trigger={stringOrPattern} definition={stored} data={people} />)
+  })
+
+  it('is not enough for saved text, which has no trigger to go by', () => {
+    // @ts-expect-error MentionsText needs the kind.
+    assertType(<MentionsText value="" definitions={[stored]} />)
+    // @ts-expect-error So does parseMentionsMarkup.
+    assertType(parseMentionsMarkup('', { definitions: [stored] }))
+  })
+})
+
 describe('what a pick reports', () => {
   // The two ways to declare an item that fits Record<string, unknown>.
   type Person = { team: string }

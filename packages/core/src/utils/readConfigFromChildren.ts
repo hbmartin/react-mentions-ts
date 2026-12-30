@@ -74,8 +74,8 @@ const readConfigFromChildren = <Extra extends Record<string, unknown> = Record<s
   return mentionChildren.map(({ props }) => {
     const trigger = props.trigger ?? DEFAULT_MENTION_PROPS.trigger
     const definition = props.definition
-    if (!definition && typeof trigger !== 'string') {
-      throw new TypeError('RegExp triggers require a Mention definition')
+    if (definition?.kind === undefined && typeof trigger !== 'string') {
+      throw new TypeError('RegExp triggers require a Mention definition with a kind')
     }
     const kind = definition?.kind ?? String(trigger)
     if (kind.trim().length === 0 || seen.has(kind)) {
