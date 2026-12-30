@@ -1,0 +1,221 @@
+import { useState } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
+import { commands, page, userEvent } from 'vitest/browser'
+import { Mention, MentionsInput } from '../../src'
+import type { MentionsInputChangeEvent, MentionsInputProps } from '../../src'
+import { renderBrowser } from './render'
+
+// What the first app built on the 7 beta reported, measured in a real browser: the numbers in
+// these tests are the report's.
+
+const users = [
+  { id: 'alice', display: 'Alice' },
+  { id: 'bob', display: 'Bob' },
+  { id: 'carol', display: 'Carol' },
+]
+
+const styles: HTMLStyleElement[] = []
+
+const addStylesheet = (css: string): void => {
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.append(style)
+  styles.push(style)
+}
+
+afterEach(async () => {
+  for (const style of styles.splice(0)) {
+    style.remove()
+  }
+  await page.viewport(414, 896)
+})
+
+const composerCss = (lineHeight: string): string => `
+body { margin: 0; }
+.composer { margin: 0 20px; position: relative; width: 340px; }
+.composer-input,
+.composer-highlighter {
+  border: 1px solid gray;
+  box-sizing: border-box;
+  font: 14px/${lineHeight} Arial, sans-serif;
+  padding: 8px;
+  width: 100%;
+}
+.composer-list { background: white; border: 1px solid gray; box-sizing: border-box; }
+`
+
+const classNames = {
+  input: 'composer-input',
+  highlighter: 'composer-highlighter',
+  suggestions: 'composer-list',
+}
+
+type ComposerProps = Partial<MentionsInputProps> & {
+  readonly initialValue?: string
+  readonly onChanged?: (change: MentionsInputChangeEvent) => void
+}
+
+const Composer = ({ initialValue = '', onChanged, ...props }: ComposerProps) => {
+  const [value, setValue] = useState(initialValue)
+
+  return (
+    <MentionsInput
+      aria-label="Composer"
+      className="composer"
+      classNames={classNames}
+      value={value}
+      onMentionsChange={(change) => {
+        onChanged?.(change)
+        setValue(change.value)
+      }}
+      {...props}
+    >
+      <Mention trigger="@" data={users} />
+    </MentionsInput>
+  )
+}
+
+const composer = () => page.getByRole('combobox', { name: 'Composer' })
+
+const slot = (name: string): HTMLElement => {
+  const element = document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+  if (element === null) {
+    throw new Error(`No ${name} slot is rendered`)
+  }
+  return element
+}
+
+const placedList = async (): Promise<DOMRect> => {
+  await expect.element(page.getByRole('option', { name: 'Alice' })).toBeVisible()
+  const suggestions = slot('suggestions')
+  await expect.poll(() => suggestions.style.top).not.toBe('')
+  return suggestions.getBoundingClientRect()
+}
+
+describe('suggestions with a max-width, in an input wider than that', () => {
+  it('open beside the caret, moved left only as far as the screen asks', async () => {
+    await page.viewport(380, 700)
+    addStylesheet(`${composerCss('22.75px')} .composer-list { max-width: 200px; }`)
+    await renderBrowser(<Composer />)
+
+    // Far enough along the line that a 200px list no longer fits to the right of the caret.
+    await userEvent.type(composer(), 'thanks for the review ok @')
+    const list = await placedList()
+    const caret = document.querySelector('[data-mentions-caret]')!.getBoundingClientRect()
+    const viewportWidth = document.documentElement.clientWidth
+
+    expect(list.width).toBe(200)
+    expect(list.right).toBeLessThanOrEqual(viewportWidth)
+    // The list has to move, but only by what it is too wide for: placed by the 340px of the
+    // input, it opened 158px to the left of the caret.
+    const needed = caret.left + 200 - viewportWidth
+    expect(needed).toBeGreaterThan(0)
+    expect(needed).toBeLessThan(40)
+    expect(caret.left - list.left).toBeCloseTo(needed, 0)
+  })
+})
+
+describe('suggestions opened above the caret', () => {
+  it.each(['22.75px', '40px'])('clear a line that is %s tall', async (lineHeight) => {
+    addStylesheet(composerCss(lineHeight))
+    await renderBrowser(
+      <div style={{ paddingTop: 300 }}>
+        <Composer suggestionsPlacement="above" />
+      </div>
+    )
+
+    await userEvent.type(composer(), '@')
+    const list = await placedList()
+    const input = slot('input').getBoundingClientRect()
+    // The first line starts below the input's border and padding.
+    const lineTop = input.top + 1 + 8
+
+    expect(list.bottom).toBeLessThanOrEqual(lineTop + 0.5)
+    expect(lineTop - list.bottom).toBeLessThan(2)
+  })
+})
+
+describe('a textarea that resizes itself up to a max-height', () => {
+  it('scrolls once its text no longer fits', async () => {
+    addStylesheet(`${composerCss('20px')} .composer-input { max-height: 80px; }`)
+    await renderBrowser(<Composer autoResize />)
+    const input = slot('input')
+
+    await userEvent.type(composer(), 'one{Enter}two')
+    // While the text fits, no scrollbar comes and goes as the height follows the text.
+    expect(getComputedStyle(input).overflowY).toBe('hidden')
+    expect(input.getBoundingClientRect().height).toBe(58)
+
+    await userEvent.type(composer(), '{Enter}three{Enter}four{Enter}five{Enter}six')
+    expect(input.getBoundingClientRect().height).toBe(80)
+    expect(input.scrollHeight).toBeGreaterThan(input.clientHeight)
+    // The textarea's own overflow again, with no `overflow: auto !important` from the app.
+    expect(input.style.overflowY).toBe('')
+    expect(getComputedStyle(input).overflowY).toBe('auto')
+    // The caret is at the end, and the browser has scrolled the last line into view.
+    expect(input.scrollTop).toBeGreaterThan(0)
+  })
+})
+
+describe('a textarea that does not resize itself', () => {
+  it('keeps the height and overflow that the app, or the resize handle, gave it', async () => {
+    addStylesheet(composerCss('20px'))
+    await renderBrowser(<Composer />)
+    const input = slot('input')
+    // What dragging the resize handle writes.
+    input.style.height = '150px'
+    input.style.overflowY = 'scroll'
+
+    await userEvent.type(composer(), 'hello @al')
+    await placedList()
+
+    expect(input.style.height).toBe('150px')
+    expect(input.style.overflowY).toBe('scroll')
+    expect(input.getBoundingClientRect().height).toBe(150)
+  })
+})
+
+describe('a server-rendered composer', () => {
+  it('keeps what was typed into it before React hydrated it', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const app = <Composer onChanged={(change) => changes.push(change)} />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    // Only the server's markup is on the page: this typing reaches no React handler.
+    await userEvent.type(composer(), 'hi @alice')
+    expect(changes).toHaveLength(0)
+
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes).toHaveLength(1)
+      expect(changes[0]).toMatchObject({ value: 'hi @alice', cause: { type: 'input' } })
+      await expect.element(composer()).toHaveValue('hi @alice')
+
+      // The owner's value has caught up, so later renders keep the text too.
+      await userEvent.type(composer(), '!')
+      await expect.element(composer()).toHaveValue('hi @alice!')
+      expect(changes).toHaveLength(2)
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+})
+
+describe('the accessibility tree', () => {
+  it('has the text of the input once', async () => {
+    addStylesheet(composerCss('20px'))
+    await renderBrowser(<Composer initialValue="hello @[Alice](alice) and welcome" />)
+    await expect.element(composer()).toHaveValue('hello Alice and welcome')
+    // The highlighter draws the same text behind the input, mention and all.
+    expect(slot('highlighter').textContent).toContain('hello Alice and welcome')
+
+    const text = await commands.accessibleText()
+
+    expect(text.map((run) => run.text).join('')).toBe('hello Alice and welcome')
+    expect(text.every((run) => run.within.includes('combobox'))).toBe(true)
+  })
+})
