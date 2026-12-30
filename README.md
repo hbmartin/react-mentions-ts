@@ -303,6 +303,8 @@ While a request is pending, the suggestions show three dots, and screen readers 
 </MentionsInput>
 ```
 
+What `renderLoading`, `renderEmpty` and `renderError` return is for display. A press on it moves focus out of the input, which closes the suggestions, so a button there does not get its click.
+
 Async providers can also return cursor pages. The first request receives `reason: 'query'` and `cursor: null`. When the overlay list scrolls near the bottom, the provider is called again with `reason: 'page'` and the previous `nextCursor`; returned `items` are appended to the active suggestions. `null` or `undefined` `nextCursor`, or `hasMore: false`, stops pagination. Providers should avoid duplicate ids within the same query.
 
 ```tsx

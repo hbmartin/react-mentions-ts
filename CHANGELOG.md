@@ -39,6 +39,7 @@ Types:
 Docs:
 
 - The README of `react-mentions-ts-core` lists the props itself. Both READMEs and the docs now cover `disabled`, `readOnly`, `onChange`, `onBlur`, `className`, `classNames`, `style` and `isLoading`, say why the React peer range skips some releases, and use `getByRole('combobox')` in the testing example, which is the input's role.
+- The docs say that what `renderLoading`, `renderEmpty` and `renderError` return is for display: a press on it closes the suggestions, so a button there does not get its click.
 
 ## 7.0.0-next.2
 

@@ -144,18 +144,20 @@ interface MentionSourceProps<Extra extends Record<string, unknown>> {
   renderSuggestion?: MentionRenderSuggestion<Extra> | null
   /**
    * Renders the message for a query with no suggestions, in place of the default one.
-   * `null` or `false` from it shows none.
+   * `null` or `false` from it shows none. For display: a press on it closes the suggestions.
    */
   renderEmpty?: MentionRenderEmpty | null
   /**
    * Renders the message for a `data` function that throws or rejects, in place of the
-   * default one. `null` or `false` from it shows none.
+   * default one. `null` or `false` from it shows none. For display: a press on it closes the
+   * suggestions.
    */
   renderError?: MentionRenderError | null
   /**
    * Renders what shows while suggestions load, in place of the dots. `null` or `false` from
    * it shows nothing. Screen readers get the "Loading suggestions" message either way. Not
-   * called for inline suggestions, which have no loading indicator.
+   * called for inline suggestions, which have no loading indicator. For display: a press on
+   * it closes the suggestions.
    */
   renderLoading?: MentionRenderLoading | null
   /**
