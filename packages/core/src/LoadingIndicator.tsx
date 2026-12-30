@@ -1,4 +1,5 @@
 import type { MouseEventHandler, ReactNode } from 'react'
+import { LOADING_SUGGESTIONS_MESSAGE } from './MentionsInputSelectors'
 import { visuallyHiddenStyle } from './structuralStyles'
 import { useEventCallback } from './utils/useEventCallback'
 
@@ -31,7 +32,7 @@ function LoadingIndicator({
   // Read out whatever shows, or doesn't, that the suggestions are loading.
   const status = (
     <span style={visuallyHiddenStyle} role="status" aria-live="polite">
-      Loading suggestions
+      {LOADING_SUGGESTIONS_MESSAGE}
     </span>
   )
   if (content === null || content === false) {

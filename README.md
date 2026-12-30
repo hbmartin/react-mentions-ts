@@ -294,7 +294,7 @@ const fetchUsers = async (query: string, { signal }: MentionSearchContext): Prom
 ;<Mention trigger="@" data={fetchUsers} debounceMs={150} maxSuggestions={8} />
 ```
 
-While a request is pending, the suggestions show three dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
+While a request is pending, the suggestions show three dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them; screen readers are told "Loading suggestions" there too. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
 
 ```tsx
 <MentionsInput value={value} onMentionsChange={({ value: nextValue }) => setValue(nextValue)}>
@@ -846,7 +846,7 @@ See [demo/src/examples/defaultStyle.ts](https://github.com/hbmartin/react-mentio
 
 - The input has `role="combobox"` with `aria-autocomplete="list"` (or `"inline"` when `suggestionsDisplay="inline"`, except while the caret is inside a mention stored as shown, where the list opens instead), `aria-haspopup="listbox"`, and `aria-expanded` reflecting whether suggestions are open.
 - The open suggestions overlay is a `role="listbox"` (labeled via `a11ySuggestionsListLabel`) whose focused `role="option"` is referenced by `aria-activedescendant`, so focus never leaves the input while navigating with the arrow keys.
-- Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`.
+- Inline autocomplete announces the current completion through a visually hidden live region referenced by `aria-describedby`. While a request is pending and there is no completion to show, the region says "Loading suggestions".
 - Remember to give the input an accessible name — pass `aria-label` or associate a `<label>` yourself.
 
 Expected screen-reader behavior: typing a trigger announces that a list is available; ArrowUp/ArrowDown announce each suggestion as it becomes active (via `aria-activedescendant`); Enter or Tab inserts the active suggestion, also with Shift or Alt held, except Shift+Tab, which moves focus back; Enter with Ctrl or ⌘ held inserts nothing and goes to your `onKeyDown`, for apps that send or save with it; Escape closes the list. The highlighter, which draws the mentions behind the input, repeats the input's text and is hidden from assistive technology with `aria-hidden`, so the text is read once.

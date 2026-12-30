@@ -311,7 +311,8 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     const inlineSuggestion = suggestionsQuery.inlineSuggestionDetails
     const announcement = getInlineSuggestionAnnouncement(
       inlineSuggestion,
-      suggestionsQuery.suggestionsStatusContent
+      suggestionsQuery.suggestionsStatusContent,
+      suggestionsQuery.isLoading
     )
 
     return (

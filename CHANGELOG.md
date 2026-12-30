@@ -13,6 +13,7 @@ Fixed:
 - With `autoResize` off, the textarea's inline `height` and `overflow-y` are left alone. Before, each render cleared them, so a height that an app set, or that a person set with the resize handle, did not last. A height that `autoResize` set is still cleared when `autoResize` is turned off.
 - Suggestions with a CSS `max-width` are placed by the width they are rendered at, as those with a `min-width` already were. Before, a 200px list in a 340px input on a 380px screen opened 158px to the left of the caret; it now opens beside it. A `max-width` given as a percentage is not read, as with `min-width`.
 - Suggestions that open above the caret clear its whole line. Before, they stood off by the font size, and so covered part of a line taller than that: 5px of a 22.75px line at 14px.
+- Inline suggestions tell screen readers "Loading suggestions" while a request is pending and there is no completion to show. Before, they were told "No inline suggestions available" until the answer came.
 
 Changed:
 
