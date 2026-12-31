@@ -46,7 +46,7 @@ function readJson(path) {
       `Could not parse ${relative(projectRoot, path)}: ${printParseErrorCode(first.error)} at offset ${first.offset}`
     )
   }
-  return config
+  return config ?? {}
 }
 
 function readJsonIfExists(path) {

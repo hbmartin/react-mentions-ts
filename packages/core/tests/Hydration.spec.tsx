@@ -1,7 +1,7 @@
 import React, { act } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
 import type {
   InputComponentProps,
@@ -289,6 +289,79 @@ describe('text typed before hydration', () => {
 
       expect(onMentionsChange).toHaveBeenCalledTimes(1)
       expect(control.value).toBe('')
+    })
+
+    it('keeps suggestions interactive when a focused input holds a mention query', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <React.StrictMode>
+          <Controlled changes={changes} />
+        </React.StrictMode>,
+        (input) => {
+          input.focus()
+          input.value = '@'
+          input.setSelectionRange(1, 1)
+        }
+      )
+
+      const options = screen.getAllByRole('option')
+      expect(options).toHaveLength(2)
+      expect(options[0]).toHaveAttribute('aria-selected', 'true')
+
+      fireEvent.keyDown(control, { key: 'ArrowDown' })
+      expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('resolves async suggestions when a focused input holds a mention query', async () => {
+      const asyncData = vi.fn(async (query: string) =>
+        data.filter((item) => item.display.toLowerCase().includes(query.toLowerCase()))
+      )
+      const AsyncControlled = () => {
+        const [value, setValue] = React.useState('')
+        return (
+          <MentionsInput
+            aria-label="Message"
+            value={value}
+            onMentionsChange={(change) => setValue(change.value)}
+          >
+            <Mention trigger="@" data={asyncData} />
+          </MentionsInput>
+        )
+      }
+
+      await hydrate(
+        <React.StrictMode>
+          <AsyncControlled />
+        </React.StrictMode>,
+        (input) => {
+          input.focus()
+          input.value = '@a'
+          input.setSelectionRange(2, 2)
+        }
+      )
+
+      expect(await screen.findByRole('option', { name: 'Ada Lovelace' })).toBeInTheDocument()
+    })
+
+    it('closes suggestions when a focused input holds a mention query and the app keeps the old value', async () => {
+      const onMentionsChange = vi.fn()
+      const { control } = await hydrate(
+        <React.StrictMode>
+          <MentionsInput value="" onMentionsChange={onMentionsChange}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        </React.StrictMode>,
+        (input) => {
+          input.focus()
+          input.value = '@a'
+          input.setSelectionRange(2, 2)
+        }
+      )
+
+      expect(onMentionsChange).toHaveBeenCalledTimes(1)
+      expect(control.value).toBe('')
+      expect(control).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('option')).not.toBeInTheDocument()
     })
   })
 

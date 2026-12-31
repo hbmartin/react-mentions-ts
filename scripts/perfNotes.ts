@@ -319,12 +319,14 @@ const tryShowPerfNote = (
   commit: string,
   notesRef: string
 ): string | null => {
-  const result = spawnSync('git', ['notes', `--ref=${notesRef}`, 'show', commit], {
+  const options = {
     // eslint-disable-next-line code-complete/enforce-meaningful-names -- child_process uses the standard cwd option name.
     cwd: repositoryRoot,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+    encoding: 'utf8' as const,
+    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+  }
+  // Intentionally resolves git from PATH: git notes are the canonical storage for perf metadata.
+  const result = spawnSync('git', ['notes', `--ref=${notesRef}`, 'show', commit], options) // NOSONAR
 
   if (result.error) {
     throw result.error

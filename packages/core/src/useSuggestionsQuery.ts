@@ -91,7 +91,9 @@ function renderStatus<Extra extends Fields>(
 
 export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => {
   const [sessions, setSessions] = useState<Suggestions<Extra>>(null)
-  const live = useRef<Suggestions<Extra>>(null)
+  // `undefined` marks that the unmount cleanup ran while sessions were open (e.g. Strict Mode
+  // double-invocation during hydration), so the next layout commit re-observes or closes them.
+  const live = useRef<Suggestions<Extra> | undefined>(null)
   const pending = useRef(new Map<Request, () => void>())
   const { config, props, owner } = args
   const projection = owner.frame.view
@@ -123,7 +125,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   const inlineSuggestionDetails = focused?.hint ?? null
 
   const dispatch = useEventCallback((action: Action<Extra>): void => {
-    const { next, effects } = transition(live.current, action)
+    const { next, effects } = transition(live.current ?? null, action)
     if (next === live.current) {
       return
     }
@@ -186,14 +188,18 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
     }
   })
   useLayoutEffect(() => {
-    if (live.current === sessions && (owner.carriedRefresh || (sessions && !valid))) {
+    const detached = live.current === undefined
+    if (
+      (detached && sessions) ||
+      (live.current === sessions && (owner.carriedRefresh || (sessions && !valid)))
+    ) {
       const actual = observeFrame(owner.committed.current)
       dispatch(
         actual && !owner.rejected
           ? {
               type: 'observe',
               context: actual,
-              reason: owner.carriedRefresh ? 'edit' : 'external',
+              reason: detached || owner.carriedRefresh ? 'edit' : 'external',
             }
           : { type: 'close' }
       )
@@ -201,7 +207,9 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
   })
   useLayoutEffect(
     () => () => {
-      live.current = null
+      if (live.current) {
+        live.current = undefined
+      }
       for (const cancel of pending.current.values()) {
         cancel()
       }
@@ -254,7 +262,7 @@ export const useSuggestionsQuery = <Extra extends Fields>(args: Args<Extra>) => 
       }
       // A hover can move focus between press and click. Validate the
       // actual row against the latest session, including the inline hint.
-      return accept(current, live.current, {
+      return accept(current, live.current ?? null, {
         queryInfo,
         result: item,
       })

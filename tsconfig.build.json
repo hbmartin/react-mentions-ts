@@ -6,5 +6,5 @@
   },
   // TypeScript 7 emits declarations only for the files of a project.
   "include": ["packages/*/src/**/*"],
-  "exclude": ["**/*.spec.ts", "**/*.spec.tsx"]
+  "exclude": ["**/*.spec.ts", "**/*.spec.tsx", "**/*.test.ts", "**/*.test.tsx"]
 }
