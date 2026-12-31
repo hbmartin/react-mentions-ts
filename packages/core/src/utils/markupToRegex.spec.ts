@@ -49,7 +49,9 @@ describe('#markupToRegex', () => {
     ['__display__](__id__)', String.raw`([^\]]+?)\]\(([^)]+?)\)`],
     // The same character opens and closes it.
     ['|__display__||__id__|', String.raw`\|([^|]+?)\|\|([^|]+?)\|`],
-    // The text after the first placeholder holds no second one: the repeated `__id__` is text.
+    // No second placeholder follows it (single-placeholder template or repeated placeholder).
+    ['{{__id__}}', String.raw`\{\{([^}]+?)\}\}`],
+    ['@[__id__]]', String.raw`@\[([^\]]+?)\]\]`],
     ['__id__:[__display__](__id__)', String.raw`([^:]+?):\[([^\]]+?)\]\(__id__\)`],
   ])('keeps the group of %s as it was', (markup, source) => {
     expect(markupToRegex(markup).source).toBe(source)

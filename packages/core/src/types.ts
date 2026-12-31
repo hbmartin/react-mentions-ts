@@ -282,11 +282,13 @@ export interface RejectedPick<Extra extends Record<string, unknown> = Record<str
   /** The suggestion that was picked, as `cause.choice` reports one that is inserted. */
   readonly choice: MentionChoice<Extra>
   /**
-   * Why nothing was inserted. `'serializer'`: the mention's serializer threw. `'id'` or
-   * `'display'`: that part reads back cut short, as an id that holds `)` or a display that
-   * holds `](` does in the default format. `'markup'`: what the pick inserts doesn't read
-   * back as that mention on its own, for another reason. `'context'`: it does on its own,
-   * but not where it lands, as `#news` doesn't right before `ice`.
+   * Why nothing was inserted. `'serializer'`: a serializer threw while inserting or parsing
+   * the pick. `'id'` or `'display'`: that part reads back cut short to a non-empty prefix, as
+   * an id that holds `)` (`a)b`) or a display that holds `](` (`a](b`) does in the default
+   * format. `'markup'`: what the pick inserts doesn't read back as that mention on its own,
+   * for another reason (including a leading delimiter such as `)b` or an unpaired `]`).
+   * `'context'`: it does on its own, but not where it lands, as `#news` doesn't right before
+   * `ice`.
    */
   readonly reason: 'serializer' | 'id' | 'display' | 'markup' | 'context'
   /** What the serializer threw, or a `TypeError` that names only the kind and the reason. */

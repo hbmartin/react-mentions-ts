@@ -189,10 +189,14 @@ describe('query sessions', () => {
     it.each([
       // `](` ends the display of the default format, and `)` its id.
       ['display', { id: '1', display: 'Ann](x' }, ': its display is cut short'],
+      ['display', { id: '1', display: 'Ann [x](y' }, ': its display is cut short'],
       ['id', { id: 'a)b', display: 'Ann' }, ': its id is cut short'],
-      // After its first `]`, a display leaves no `[` open.
-      ['markup', { id: '1', display: 'Ann] [x' }, ' on its own'],
-    ] as const)('says that the %s did not read back', (reason, item, ending) => {
+      // An unpaired `]`, an unclosed `[` alongside `]`, or a leading delimiter yields no prefix.
+      ['markup', { id: '1', display: 'Ops] West' }, ' on its own'],
+      ['markup', { id: '1', display: 'Ann [a] [x' }, ' on its own'],
+      ['markup', { id: ')b', display: 'Ann' }, ' on its own'],
+      ['markup', { id: '1', display: '](x' }, ' on its own'],
+    ] as const)('says that the %s did not read back for %j', (reason, item, ending) => {
       const result = pick('@a', item)
 
       expect(result).toEqual({
@@ -203,6 +207,27 @@ describe('query sessions', () => {
       })
       const { message } = (result as { error: TypeError }).error
       expect(message).toBe(`A "user" pick doesn't read back as that mention${ending}`)
+    })
+
+    it('reports markup when insert returns an out-of-bounds mention range', () => {
+      const base = createMarkupSerializer('@[__display__](__id__)')
+      const item = { id: '1', display: 'Ann' }
+      const result = pick('@a', item, {
+        serializer: {
+          ...base,
+          insert: (input) => {
+            const inserted = base.insert(input)
+            return { ...inserted, mention: { start: 0, end: inserted.markup.length + 1 } }
+          },
+        },
+      })
+
+      expect(result).toEqual({
+        type: 'rejected',
+        reason: 'unreadable-pick',
+        error: expect.any(TypeError),
+        pick: { kind: 'user', choice: item, reason: 'markup' },
+      })
     })
 
     it.each([
