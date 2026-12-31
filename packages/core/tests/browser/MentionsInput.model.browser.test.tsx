@@ -268,8 +268,11 @@ const checkLayout = (model: EditorModel, real: Real, fixture: Fixture): void => 
       Math.abs(offset.top) <= TOLERANCE,
       `overlay top off the caret line by ${JSON.stringify(offset)}`
     ).toBe(true)
-    expect(overlayRect.left).toBeLessThanOrEqual(caretRect.left + TOLERANCE)
-    expect(caretRect.left).toBeLessThanOrEqual(overlayRect.right + TOLERANCE)
+    // The fixture can be wider than the page, which puts the caret past the page's right edge.
+    // The overlay stays on the page, so it then ends at that edge instead of at the caret.
+    const caretLeft = Math.min(caretRect.left, document.documentElement.clientWidth)
+    expect(overlayRect.left).toBeLessThanOrEqual(caretLeft + TOLERANCE)
+    expect(caretLeft).toBeLessThanOrEqual(overlayRect.right + TOLERANCE)
   }
 }
 
