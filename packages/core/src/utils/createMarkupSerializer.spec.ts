@@ -308,6 +308,41 @@ describe('createMarkupSerializer', () => {
       ])
     })
 
+    it.each([
+      ['[[__display__]]__id__', '[[a [b] c]]1', 'a [b] c', '1'],
+      ['[[__display__]]__id__', '[[Price [USD]]]price', 'Price [USD]', 'price'],
+      ['[[__display__]]__id__!', '[[a [b] c]]1!', 'a [b] c', '1'],
+      ['[[__display__]]__id__!', '[[Price [USD]]]price!', 'Price [USD]', 'price'],
+      ['{{__display__}}__id__', '{{Price {USD}}}price', 'Price {USD}', 'price'],
+      ['((__id__))__display__', '((f(x)))Ada', 'Ada', 'f(x)'],
+      // As before: a name with no pair ends at the first two closing characters.
+      ['[[__display__]]__id__!', '[[Price [USD]]price!', 'Price [USD', 'price'],
+    ])(
+      'reads pairs in %s, where only closing characters end the text',
+      (markup, value, display, id) => {
+        expect(createMarkupSerializer(markup).findAll(value)).toEqual([
+          { markup: value, index: 0, id, display },
+        ])
+      }
+    )
+
+    // The limits README names. A template knows nothing of the others an input holds.
+    it.each([
+      ['[__display__] (email:__id__)', '[Draft [USD] @[Ada](user:1)] (email:2)'],
+      ['[__display__] email:__id__;', '[Draft [USD] @[Ada] user:1;] email:2;'],
+      ['[[__display__]](__id__)', '[[see #[news]]](x)'],
+    ])(
+      '%s takes in a mention of another form, unless its displayPattern has no brackets',
+      (markup, value) => {
+        expect(createMarkupSerializer(markup).findAll(value)).toMatchObject([
+          { index: 0, markup: value },
+        ])
+        expect(
+          createMarkupSerializer(markup, { displayPattern: /[^[\]]+/ }).findAll(value)
+        ).toEqual([])
+      }
+    )
+
     it('reads a template with a suffix, and its legacy form, the same way', () => {
       const serializer = createMarkupSerializer('@[__display__](__id__)|0')
 

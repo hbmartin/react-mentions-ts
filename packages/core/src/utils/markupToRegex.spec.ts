@@ -53,24 +53,22 @@ describe('#markupToRegex', () => {
     ['{{__id__}}', String.raw`\{\{([^}]+?)\}\}`],
     ['@[__id__]]', String.raw`@\[([^\]]+?)\]\]`],
     ['__id__:[__display__](__id__)', String.raw`([^:]+?):\[([^\]]+?)\]\(__id__\)`],
-    // Only repeated closing characters sit before the other placeholder.
-    ['[[__display__]]__id__!', String.raw`\[\[([^\]]+?)\]\]([^!]+?)!`],
   ])('keeps the group of %s as it was', (markup, source) => {
     expect(markupToRegex(markup).source).toBe(source)
   })
 
   it('builds the group between an opening text and the other placeholder from the template', () => {
-    // The group as it was, or a text with pairs, none followed by what follows the closing one.
+    // A text with pairs, none followed by what follows the closing one, or the group as it was.
     expect(markupToRegex('@[__display__](__id__)').source).toBe(
-      String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(([^)]+?)\)`
+      String.raw`@\[([^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*|[^\]]+?)\]\(([^)]+?)\)`
     )
     // A pair stops at the character after the closing one, whatever else ends the placeholder.
     expect(markupToRegex('[__display__](email:__id__)').source).toBe(
-      String.raw`\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(email:([^)]+?)\)`
+      String.raw`\[([^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*|[^\]]+?)\]\(email:([^)]+?)\)`
     )
     // Doubled closing characters are skipped so a pair can still end the placeholder text.
     expect(markupToRegex('[[__display__]](__id__)').source).toBe(
-      String.raw`\[\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\]\(([^)]+?)\)`
+      String.raw`\[\[([^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*|[^\]]+?)\]\]\(([^)]+?)\)`
     )
     expect(markupToRegex('[[__display__]](__id__)').exec('[[Price [USD]]](price)')?.[1]).toBe(
       'Price [USD]'
@@ -81,9 +79,14 @@ describe('#markupToRegex', () => {
     expect(markupToRegex('{{__display__}}(__id__)').exec('{{Price {USD}}}(price)')?.[1]).toBe(
       'Price {USD}'
     )
+    // With nothing but closing characters before the other placeholder, no character after a pair
+    // is refused, and a text that ends in a pair is read first.
+    expect(markupToRegex('[[__display__]]__id__!').source).toBe(
+      String.raw`\[\[([^\[\]]*\[[^\[\]]*\](?:[^\[\]]|\[[^\[\]]*\])*|[^\]]+?)\]\]([^!]+?)!`
+    )
     // Leading whitespace before the next token stays in the lookahead so prose pairs still match.
     expect(markupToRegex('@[__display__] (__id__)').source).toBe(
-      String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?! \()(?:[^\[\]]|\[[^\[\]]*\](?! \())*)\] \(([^)]+?)\)`
+      String.raw`@\[([^\[\]]*\[[^\[\]]*\](?! \()(?:[^\[\]]|\[[^\[\]]*\](?! \())*|[^\]]+?)\] \(([^)]+?)\)`
     )
     expect(markupToRegex('@[__display__] (__id__)').exec('@[a [b] c] (1)')?.[1]).toBe('a [b] c')
     expect(markupToRegex('[__display__] -> __id__').exec('[a [b] c] -> 1')?.[1]).toBe('a [b] c')

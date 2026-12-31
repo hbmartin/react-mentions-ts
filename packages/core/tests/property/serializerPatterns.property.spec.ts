@@ -176,6 +176,7 @@ const PAIRED_TEMPLATES = [
   '@[__display__](__id__)',
   '[[__display__]](__id__)',
   '[[__display__]](email:__id__)',
+  '[[__display__]]__id__!',
   '@[__display__] (__id__)',
   '[__display__] -> (__id__)',
 ]
