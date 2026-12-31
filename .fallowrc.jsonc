@@ -1,0 +1,426 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "4.1.0",
+  // Only this file configures the gate: nothing is inherited from outside the repository.
+  "sealed": true,
+  "failOnParseError": true,
+
+  // Apps use what these export, so their entry points count as used.
+  "publicPackages": ["react-mentions-ts", "react-mentions-ts-core"],
+  // Published as files that jscodeshift runs, so no module imports them.
+  "entry": ["packages/react-mentions-ts/codemods/*.cjs"],
+  "supportEntry": [
+    "demo/src/main.tsx",
+    "demo/src/bombadil/main.tsx",
+    "scripts/*.{mjs,ts}",
+    "bombadil/*.ts",
+  ],
+  // Design sketches that the v7 docs link to. Nothing runs them.
+  "ignorePatterns": ["docs/architecture/**"],
+
+  "rules": {
+    // Unused code
+    "unused-file": "error",
+    "unused-export": "error",
+    "unused-type": "error",
+    "unused-enum-member": "error",
+    "unused-class-member": "error",
+    "unused-protected-class-member": "error",
+    "unused-namespace-member": "error",
+    "unused-component-prop": "error",
+    "namespace-escape": "error",
+    "test-only-file": "error",
+    "test-only-export": "error",
+    "duplicate-export": "error",
+    "duplicate-export-alias": "error",
+    "deprecated-export-in-use": "error",
+
+    // Dependencies and packages. The catalog rules apply once pnpm-workspace.yaml has a catalog.
+    "unused-deps": "error",
+    "type-only-dependency": "error",
+    "test-only-dependency": "error",
+    "unlisted-dependency": "error",
+    "unlisted-binary": "error",
+    "unresolved-import": "error",
+    "missing-package-target": "error",
+    "unused-package-import": "error",
+    "unused-dependency-override": "error",
+    "misconfigured-dependency-override": "error",
+    "unused-catalog-entry": "error",
+    "empty-catalog-group": "error",
+    "unresolved-catalog-reference": "error",
+
+    // Architecture
+    "cycles": "error",
+    "boundaries": "error",
+    "prop-drilling": "error",
+    "thin-wrapper": "error",
+    "duplicate-prop-shape": "error",
+
+    // Duplication, complexity, tests and suppressions
+    "code-duplication": "error",
+    "high-cyclomatic-complexity": "error",
+    "high-cognitive-complexity": "error",
+    "low-signal-test": "error",
+    "suppressions": "error",
+
+    // Off: fixing these would export types that are internal on purpose.
+    "private-type-leak": "off",
+    // Off: at the coverage that Vitest requires, this only repeats the cyclomatic limit.
+    "high-crap-score": "off",
+    // Off: Vitest's coverage thresholds require more than an import from some test.
+    "coverage-gaps": "off",
+    // Off: this takes the private root's demo for production code. What the published packages
+    // import is checked by unlisted-dependency.
+    "dev-dependency-in-production": "off",
+    // Off: there are no rule packs.
+    "policy-violation": "off",
+    // The security rules stay unset, which is off: eslint-plugin-security runs in oxlint.
+  },
+  // An export for a test is fine while its own file uses it too.
+  "ignoreExportsUsedInFile": { "testOnlyExports": true },
+  // The other categories are guesses, which mistake helpers that assert for tests that don't.
+  "lowSignalTests": {
+    "categories": ["empty-test-body", "discarded-test-result", "duplicate-table-case"],
+  },
+  "overrides": [
+    {
+      // Tests may import the internals of any zone. No other zone may import a test.
+      "files": ["packages/*/tests/**", "**/*.spec.{ts,tsx}"],
+      "rules": { "boundary-violation": "off" },
+    },
+  ],
+
+  // A file belongs to the first zone that matches it, and may always import from its own.
+  "boundaries": {
+    "coverage": {
+      "requireAllFiles": true,
+      "allowUnmatched": [
+        "*.{ts,mjs}",
+        "docs/**",
+        "packages/*/styles/**",
+        "packages/react-mentions-ts/codemods/**",
+        "scripts/**",
+      ],
+    },
+    "zones": [
+      { "name": "tests", "patterns": ["packages/*/tests/**", "**/*.spec.{ts,tsx}"] },
+      {
+        "name": "core-types",
+        "patterns": ["packages/core/src/{types,storedTypes,MentionDefaultProps}.ts"],
+      },
+      { "name": "core-utils", "patterns": ["packages/core/src/utils/**"] },
+      { "name": "core-engine", "patterns": ["packages/core/src/engine/**"] },
+      {
+        "name": "core",
+        "patterns": ["packages/core/src/**"],
+        "publicFiles": ["packages/core/src/{index,markup}.ts"],
+      },
+      {
+        "name": "styled",
+        "patterns": ["packages/react-mentions-ts/src/**"],
+        "publicFiles": ["packages/react-mentions-ts/src/{index,markup}.ts"],
+      },
+      { "name": "demo", "patterns": ["demo/**"] },
+      { "name": "bombadil", "patterns": ["bombadil/**"] },
+    ],
+    "rules": [
+      { "from": "core-types", "allow": ["core-utils"] },
+      { "from": "core-utils", "allow": ["core-types"] },
+      { "from": "core-engine", "allow": ["core-types", "core-utils"] },
+      { "from": "core", "allow": ["core-types", "core-utils", "core-engine"] },
+      { "from": "styled", "allow": ["core"] },
+      { "from": "demo", "allow": ["core", "styled"] },
+      { "from": "bombadil", "allow": ["demo"] },
+    ],
+  },
+
+  "duplication": {
+    // Also finds copies whose names were changed.
+    "mode": "structural",
+    "threshold": 0,
+    // Each example is meant to be read, and copied, on its own.
+    "ignore": ["demo/src/examples/**"],
+  },
+
+  "health": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 15,
+    "failOnStaleThresholdOverride": "stale",
+    // The functions that were over the limits when fallow was added, each held at its complexity.
+    // When one gets simpler, lower or remove its ceiling: scripts/fallow-complexity.mjs, part of
+    // `pnpm fallow`, fails until then. Don't raise a ceiling or add one; simplify the code.
+    "thresholdOverrides": [
+      // Library
+      {
+        "files": ["packages/core/src/Highlighter.tsx"],
+        "functions": ["findCaret"],
+        "maxCognitive": 17,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/MentionsInputLayout.ts"],
+        "functions": ["areInlineSuggestionPositionsEqual"],
+        "maxCyclomatic": 24,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/MentionsInputLayout.ts"],
+        "functions": ["calculateSuggestionsPosition"],
+        "maxCyclomatic": 22,
+        "maxCognitive": 18,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/MentionsInputSelectors.ts"],
+        "functions": ["renderQueryStatus"],
+        "maxCognitive": 17,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/SuggestionsOverlay.tsx"],
+        "functions": ["SuggestionsOverlay"],
+        "maxCognitive": 18,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/adapter.ts"],
+        "functions": ["reconcile"],
+        "maxCyclomatic": 31,
+        "maxCognitive": 26,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/carryCaret.ts"],
+        "functions": ["carryCaret"],
+        "maxCognitive": 21,
+        "reason": "Feature-frozen (AGENTS.md)",
+      },
+      {
+        "files": ["packages/core/src/engine/carryCaret.ts"],
+        "functions": ["unitsOf"],
+        "maxCognitive": 16,
+        "reason": "Feature-frozen (AGENTS.md)",
+      },
+      {
+        "files": ["packages/core/src/engine/document.ts"],
+        "functions": ["boundary"],
+        "maxCognitive": 16,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/document.ts"],
+        "functions": ["mapPoint"],
+        "maxCognitive": 16,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/document.ts"],
+        "functions": ["resolveRange"],
+        "maxCyclomatic": 21,
+        "maxCognitive": 19,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/edits.ts"],
+        "functions": ["apply"],
+        "maxCyclomatic": 37,
+        "maxCognitive": 37,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/edits.ts"],
+        "functions": ["inferReplacement"],
+        "maxCyclomatic": 23,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/edits.ts"],
+        "functions": ["smallestChange"],
+        "maxCognitive": 22,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/suggestions.ts"],
+        "functions": ["present"],
+        "maxCognitive": 19,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/suggestions.ts"],
+        "functions": ["readQueries"],
+        "maxCyclomatic": 29,
+        "maxCognitive": 32,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/engine/suggestions.ts"],
+        "functions": ["transition"],
+        "maxCyclomatic": 48,
+        "maxCognitive": 80,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useCaretLayout.ts"],
+        "functions": ["flushPendingViewSync"],
+        "maxCognitive": 17,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useMentionsEditing.ts"],
+        "functions": ["commit"],
+        "maxCyclomatic": 33,
+        "maxCognitive": 32,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useMentionsEditing.ts"],
+        "functions": ["syncSelectionFromInput"],
+        "maxCyclomatic": 22,
+        "maxCognitive": 21,
+        "reason": "Predates the gate",
+      },
+      // Covers each unnamed function in the file: fallow finds a function by its name.
+      {
+        "files": ["packages/core/src/useOwnerBinding.ts"],
+        "functions": ["<arrow>"],
+        "maxCyclomatic": 45,
+        "maxCognitive": 22,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useSuggestionKeys.ts"],
+        "functions": ["handleKeyDown"],
+        "maxCyclomatic": 35,
+        "maxCognitive": 29,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useSuggestionsQuery.ts"],
+        "functions": ["renderStatus"],
+        "maxCognitive": 28,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/useSuggestionsQuery.ts"],
+        "functions": ["useSuggestionsQuery"],
+        "maxCyclomatic": 22,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/utils/createMarkupSerializer.ts"],
+        "functions": ["findAll"],
+        "maxCognitive": 17,
+        "reason": "Predates the gate",
+      },
+      // Codemods
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["collectLexicalStmt"],
+        "maxCyclomatic": 25,
+        "maxCognitive": 19,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["collectTypeStmt"],
+        "maxCyclomatic": 23,
+        "maxCognitive": 20,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["collectVars"],
+        "maxCyclomatic": 26,
+        "maxCognitive": 17,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["lookup"],
+        "maxCyclomatic": 27,
+        "maxCognitive": 38,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["migrate"],
+        "maxCyclomatic": 67,
+        "maxCognitive": 107,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/react-mentions-ts/codemods/v7.cjs"],
+        "functions": ["planWriterTemplates"],
+        "maxCyclomatic": 21,
+        "maxCognitive": 40,
+        "reason": "Predates the gate",
+      },
+      // Tests
+      {
+        "files": ["packages/core/src/engine/suggestions.spec.ts"],
+        "functions": ["it(\"replays seeded page races across provide...\")"],
+        "maxCognitive": 30,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/src/mentionsClipboard.spec.ts"],
+        "functions": ["it(\"trusts the markup of every copy and cut,...\")"],
+        "maxCognitive": 22,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/EditorSequence.spec.ts"],
+        "functions": ["it(\"agrees after every step of seeded mixed...\")"],
+        "maxCognitive": 22,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/browser/MentionsInput.model.browser.test.tsx"],
+        "functions": ["checkLayout"],
+        "maxCognitive": 19,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/property/carryCaret.property.spec.ts"],
+        "functions": ["assertSoundCarry"],
+        "maxCyclomatic": 34,
+        "maxCognitive": 24,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/property/mapPlainTextIndex.property.spec.ts"],
+        "functions": ["expectedIndex"],
+        "maxCognitive": 19,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/property/model/harness.tsx"],
+        "functions": ["checkInvariants"],
+        "maxCognitive": 18,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["packages/core/tests/property/queryState.property.spec.ts"],
+        "functions": ["run"],
+        "maxCyclomatic": 27,
+        "maxCognitive": 34,
+        "reason": "Predates the gate",
+      },
+      // Scripts
+      {
+        "files": ["scripts/bombadil-run.mjs"],
+        "functions": ["main"],
+        "maxCyclomatic": 22,
+        "maxCognitive": 28,
+        "reason": "Predates the gate",
+      },
+      {
+        "files": ["scripts/perfNotes.ts"],
+        "functions": ["runPerfNotesCli"],
+        "maxCognitive": 16,
+        "reason": "Predates the gate",
+      },
+    ],
+  },
+}

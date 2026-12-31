@@ -140,7 +140,7 @@ const childrenCase = (label: string, children: ReadonlyArray<ChildSpec>): Config
  * One to three `Mention` children through the real `readConfigFromChildren`
  * pipeline: trigger-derived templates, with `|N` suffixes when triggers repeat.
  */
-export const childrenConfig: fc.Arbitrary<ConfigCase> = fc
+const childrenConfig: fc.Arbitrary<ConfigCase> = fc
   .array(
     fc.record({
       trigger: fc.constantFrom(...TRIGGERS),
