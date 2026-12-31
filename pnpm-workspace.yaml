@@ -11,9 +11,3 @@ allowBuilds:
   unrs-resolver: true
 
 minimumReleaseAge: 1440
-
-minimumReleaseAgeExclude:
-  - '@emnapi/runtime@1.11.2'
-
-overrides:
-  '@emnapi/runtime': 1.11.2
