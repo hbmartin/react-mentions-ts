@@ -13,7 +13,6 @@ For each dependency alert:
 
 Current accepted tooling-only alerts:
 
-| Package                   | Scope                     | Rationale                                                                                                                                                              |
-| ------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oxfmt@0.57.0`            | root dev formatter        | Latest published release; used only by `pnpm fmt`; not included in `files` or runtime imports. Revisit when a newer release is available or when migrating formatters. |
-| `node-exports-info@1.6.2` | transitive dev dependency | Low-adoption signal only, pulled by `eslint-plugin-react`; replacing the lint plugin would remove useful analysis without reducing published runtime risk.             |
+| Package        | Scope              | Rationale                                                                                                                                                              |
+| -------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxfmt@0.57.0` | root dev formatter | Latest published release; used only by `pnpm fmt`; not included in `files` or runtime imports. Revisit when a newer release is available or when migrating formatters. |

@@ -14,8 +14,8 @@ import { mentionPillClass, multilineMentionsClassNames } from './mentionsClassNa
 const STRUCTURAL_CHARS = /[\\[\]()]/g
 const ESCAPE_SEQUENCE = /\\([\\[\]()])/g
 
-const escapePart = (value: string) => value.replace(STRUCTURAL_CHARS, (char) => `\\${char}`)
-const unescapePart = (value: string) => value.replace(ESCAPE_SEQUENCE, '$1')
+const escapePart = (value: string) => value.replaceAll(STRUCTURAL_CHARS, (char) => `\\${char}`)
+const unescapePart = (value: string) => value.replaceAll(ESCAPE_SEQUENCE, '$1')
 
 // Matches @[display](id) where display and id may contain escaped \ [ ] ( ).
 const PAREN_AWARE_PATTERN = /@\[((?:\\[\\[\]()]|[^\\\]])+)\]\(((?:\\[\\[\]()]|[^\\)])+)\)/g

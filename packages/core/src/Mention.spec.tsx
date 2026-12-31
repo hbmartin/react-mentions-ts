@@ -18,7 +18,11 @@ describe('Mention', () => {
     const chip = container.firstElementChild as HTMLElement
     expect(chip).toHaveClass('chip')
     // The app's look applies; anything that would move the text out of line does not.
-    expect(chip).toHaveStyle({ background: 'yellow', color: 'rgba(0, 0, 0, 0)', padding: '0px' })
+    expect(chip).toHaveStyle({
+      backgroundColor: 'rgb(255, 255, 0)',
+      color: 'rgba(0, 0, 0, 0)',
+      padding: '0px',
+    })
     expect(chip.style.display).toBe('inline')
     expect(chip.style.fontFamily).toBe('inherit')
   })

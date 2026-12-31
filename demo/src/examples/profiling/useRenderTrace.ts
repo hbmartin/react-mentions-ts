@@ -6,8 +6,8 @@ export const isProfilingConsoleEnabled =
 
 export function useRenderTrace(label: string): number {
   const renderCount = useRef(0)
-  renderCount.current += 1
-  const currentCount = renderCount.current
+  // eslint-disable-next-line react/refs -- it counts renders, so it has to count while rendering.
+  const currentCount = ++renderCount.current
 
   useEffect(() => {
     if (!isProfilingConsoleEnabled) {

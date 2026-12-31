@@ -3,7 +3,7 @@
 ![NPM Version](https://img.shields.io/npm/v/react-mentions-ts?label=styled&labelColor=%2362BAF3&color=%23222222)
 ![NPM Version](https://img.shields.io/npm/v/react-mentions-ts-core?label=core&labelColor=%23777777&color=%23222222)
 [![Coverage Status](https://coveralls.io/repos/github/hbmartin/react-mentions-ts/badge.svg?branch=master)](https://coveralls.io/github/hbmartin/react-mentions-ts?branch=master)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6-blue?logo=typescript)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-blue?logo=react)](https://reactjs.org/)
 [![Context7](https://img.shields.io/badge/[]-Context7-059669)](https://context7.com/hbmartin/react-mentions-ts)
 
@@ -979,7 +979,7 @@ If your app does not use Tailwind, switch the import to [`react-mentions-ts-core
 
 ## Contributing
 
-Pull requests, bug reports, and feature suggestions are welcome. See [CONTRIBUTING.md](https://github.com/hbmartin/react-mentions-ts/blob/master/CONTRIBUTING.md) for development setup (Node 22+, Corepack, `pnpm install`), test instructions, and the PR checklist. All contributors are expected to follow the [Code of Conduct](https://github.com/hbmartin/react-mentions-ts/blob/master/CODE_OF_CONDUCT.md).
+Pull requests, bug reports, and feature suggestions are welcome. See [CONTRIBUTING.md](https://github.com/hbmartin/react-mentions-ts/blob/master/CONTRIBUTING.md) for development setup (Node 24.15+, Corepack, `pnpm install`), test instructions, and the PR checklist. All contributors are expected to follow the [Code of Conduct](https://github.com/hbmartin/react-mentions-ts/blob/master/CODE_OF_CONDUCT.md).
 
 ## License
 

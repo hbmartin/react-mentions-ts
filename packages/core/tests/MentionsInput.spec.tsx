@@ -20,6 +20,7 @@ import { useMentionValueSnapshot } from '../src/useMentionValueSnapshot'
 import { useMentionsEditing } from '../src/useMentionsEditing'
 import { useMentionsInputState } from '../src/MentionsInputState'
 import { useSuggestionsQuery } from '../src/useSuggestionsQuery'
+import { restoreRealTimers } from './realTimers'
 import type {
   InputComponentProps,
   InputElement,
@@ -3933,13 +3934,13 @@ describe('MentionsInput', () => {
         expect.objectContaining({ signal: expect.any(Object) })
       )
 
-      vi.useRealTimers()
+      restoreRealTimers()
 
       await waitFor(() => {
         expect(screen.getAllByRole('option', { hidden: true })).toHaveLength(2)
       })
     } finally {
-      vi.useRealTimers()
+      restoreRealTimers()
     }
   })
 

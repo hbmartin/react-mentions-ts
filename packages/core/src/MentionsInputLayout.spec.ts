@@ -19,6 +19,27 @@ import {
   type MeasurementKey,
 } from './MentionsInputLayout'
 
+// Browsers compute no style for an element outside the document, and nor does jsdom. A shadow root
+// puts these in it without giving them a parent element, which the layout would measure.
+let page: ShadowRoot
+const attached = <Tag extends keyof HTMLElementTagNameMap>(
+  tag: Tag
+): HTMLElementTagNameMap[Tag] => {
+  const element = document.createElement(tag)
+  page.append(element)
+  return element
+}
+
+beforeEach(() => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  page = host.attachShadow({ mode: 'open' })
+})
+
+afterEach(() => {
+  page.host.remove()
+})
+
 describe('MentionsInputLayout', () => {
   it('invalidates queued placement when the frame, portal, content, mode or either DOM node changes', () => {
     const element = () => document.createElement('div')
@@ -197,9 +218,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('calculates fixed suggestions positioning when rendered in a portal', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
 
     highlighter.style.fontSize = '18px'
     suggestions.style.marginLeft = '0px'
@@ -241,9 +262,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('anchors non-portal suggestions to the control edge in left anchor mode', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
 
     highlighter.style.fontSize = '16px'
 
@@ -286,9 +307,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('places non-portal suggestions above the caret when its offset creates enough viewport space', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
     const originalInnerHeight = globalThis.innerHeight
     const originalClientHeight = document.documentElement.clientHeight
 
@@ -346,9 +367,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('places portal suggestions above the caret when the viewport is constrained', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
     const originalInnerHeight = globalThis.innerHeight
     const originalInnerWidth = globalThis.innerWidth
     const originalClientHeight = document.documentElement.clientHeight
@@ -420,9 +441,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('uses the portal host document viewport when the portal host belongs to another document', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
     const portalDocument = document.implementation.createHTMLDocument('portal')
     const originalInnerHeight = globalThis.innerHeight
     const originalInnerWidth = globalThis.innerWidth
@@ -503,9 +524,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('supports explicit above placement in a portal and prefers laid-out document client dimensions over window inner dimensions', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
     const originalInnerHeight = globalThis.innerHeight
     const originalInnerWidth = globalThis.innerWidth
     const originalClientHeight = document.documentElement.clientHeight
@@ -608,10 +629,10 @@ describe('MentionsInputLayout', () => {
   it("ends a list above the caret at the top of the caret's line", () => {
     // jsdom keeps an element's first computed style, so each case lays out its own.
     const topAbove = (lineHeight: string, textHeight: number) => {
-      const highlighter = document.createElement('div')
-      const suggestions = document.createElement('div')
-      const text = document.createElement('span')
-      const marker = document.createElement('span')
+      const highlighter = attached('div')
+      const suggestions = attached('div')
+      const text = attached('span')
+      const marker = attached('span')
       marker.dataset.mentionsCaret = ''
       highlighter.append(text, marker)
       highlighter.style.fontSize = '14px'
@@ -630,7 +651,7 @@ describe('MentionsInputLayout', () => {
         resolvedPortalHost: null,
         suggestions,
         highlighter,
-        container: document.createElement('div'),
+        container: attached('div'),
       })?.top
     }
 
@@ -647,9 +668,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('clamps portal suggestions with document dimensions when they exceed window dimensions', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
     const originalInnerHeight = globalThis.innerHeight
     const originalInnerWidth = globalThis.innerWidth
     const originalClientHeight = document.documentElement.clientHeight
@@ -721,9 +742,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('calculates inline suggestion offsets from the caret marker', () => {
-    const control = document.createElement('div')
-    const highlighter = document.createElement('div')
-    const caret = document.createElement('span')
+    const control = attached('div')
+    const highlighter = attached('div')
+    const caret = attached('span')
 
     caret.dataset.mentionsCaret = 'true'
     highlighter.append(caret)
@@ -762,10 +783,10 @@ describe('MentionsInputLayout', () => {
   })
 
   it('aligns inline suggestion top with the current text line', () => {
-    const control = document.createElement('div')
-    const highlighter = document.createElement('div')
-    const previousText = document.createElement('span')
-    const caret = document.createElement('span')
+    const control = attached('div')
+    const highlighter = attached('div')
+    const previousText = attached('span')
+    const caret = attached('span')
 
     caret.dataset.mentionsCaret = 'true'
     highlighter.append(previousText, caret)
@@ -809,10 +830,10 @@ describe('MentionsInputLayout', () => {
   })
 
   it('uses the last inline client rect when preceding text wraps', () => {
-    const control = document.createElement('div')
-    const highlighter = document.createElement('div')
-    const previousText = document.createElement('span')
-    const caret = document.createElement('span')
+    const control = attached('div')
+    const highlighter = attached('div')
+    const previousText = attached('span')
+    const caret = attached('span')
     const firstLineRect = {
       left: 20,
       top: 20,
@@ -878,10 +899,10 @@ describe('MentionsInputLayout', () => {
   })
 
   it('carries input typography metrics from the synced highlighter to inline suggestions', () => {
-    const control = document.createElement('div')
-    const highlighter = document.createElement('div')
-    const previousText = document.createElement('span')
-    const caret = document.createElement('span')
+    const control = attached('div')
+    const highlighter = attached('div')
+    const previousText = attached('span')
+    const caret = attached('span')
 
     highlighter.style.fontFamily = 'Inter, sans-serif'
     highlighter.style.fontSize = '16px'
@@ -944,11 +965,12 @@ describe('MentionsInputLayout', () => {
   })
 
   it('positions inline suggestions from the control padding edge', () => {
-    const control = document.createElement('div')
-    const highlighter = document.createElement('div')
-    const previousText = document.createElement('span')
-    const caret = document.createElement('span')
+    const control = attached('div')
+    const highlighter = attached('div')
+    const previousText = attached('span')
+    const caret = attached('span')
 
+    control.style.borderStyle = 'solid'
     control.style.borderLeftWidth = '2px'
     control.style.borderTopWidth = '3px'
     caret.dataset.mentionsCaret = 'true'
@@ -1284,9 +1306,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('measures the caret inside a bordered highlighter', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
 
     Object.defineProperty(highlighter, 'getBoundingClientRect', {
       value: () => ({ left: 100, top: 50, right: 0, bottom: 0, width: 0, height: 0 }),
@@ -1333,7 +1355,7 @@ describe('MentionsInputLayout', () => {
       }
     }
     const listWithMinimum = (minWidth = '', maxWidth = ''): HTMLDivElement => {
-      const suggestions = document.createElement('div')
+      const suggestions = attached('div')
       suggestions.style.minWidth = minWidth
       suggestions.style.maxWidth = maxWidth
       return suggestions
@@ -1360,8 +1382,8 @@ describe('MentionsInputLayout', () => {
       })
 
     it('stays at the caret when the container scrolls', () => {
-      const highlighter = document.createElement('div')
-      const container = document.createElement('div')
+      const highlighter = attached('div')
+      const container = attached('div')
       lay(
         container,
         { left: 90, top: 40, width: 400, height: 300 },
@@ -1393,8 +1415,8 @@ describe('MentionsInputLayout', () => {
     })
 
     it("places the list in the container's own pixels under a scaled ancestor", () => {
-      const highlighter = document.createElement('div')
-      const container = document.createElement('div')
+      const highlighter = attached('div')
+      const container = attached('div')
       // scale(2): the container's 12px border is 24 screen pixels.
       lay(
         container,
@@ -1423,9 +1445,9 @@ describe('MentionsInputLayout', () => {
     })
 
     it('keeps the input width in caret mode inside a wider control', () => {
-      const control = document.createElement('div')
-      const highlighter = document.createElement('div')
-      const container = document.createElement('div')
+      const control = attached('div')
+      const highlighter = attached('div')
+      const container = attached('div')
       control.append(highlighter)
       lay(container, { left: 0, top: 0, width: 900, height: 100 }, { offsetWidth: 900 })
       lay(control, { left: 0, top: 0, width: 900, height: 100 }, { offsetWidth: 900 })
@@ -1451,9 +1473,9 @@ describe('MentionsInputLayout', () => {
       // narrower of the two. The input is 340px wide, in a viewport 40px wider than it.
       const viewportWidth = window.innerWidth
       const inputAt = (left: number) => {
-        const control = document.createElement('div')
-        const highlighter = document.createElement('div')
-        const container = document.createElement('div')
+        const control = attached('div')
+        const highlighter = attached('div')
+        const container = attached('div')
         control.append(highlighter)
         const box = { left, top: 0, width: 340, height: 40 }
         lay(control, box, { offsetWidth: 340 })
@@ -1462,37 +1484,37 @@ describe('MentionsInputLayout', () => {
         return [highlighter, container] as const
       }
       // As a 340px input on a 380px screen: there is 20px beside it.
-      const narrowScreen = inputAt(viewportWidth - 360)
+      const narrowScreen = () => inputAt(viewportWidth - 360)
       const caret = { caretLeft: 178 }
       const caretOnScreen = viewportWidth - 360 + 178
 
       it('opens a portaled list that fits beside the caret there', () => {
         // Placed by the input's 340px, the list starts 158px before the caret.
-        expect(place(...narrowScreen, { portal: true, ...caret })).toMatchObject({
+        expect(place(...narrowScreen(), { portal: true, ...caret })).toMatchObject({
           left: caretOnScreen - 158,
           width: 340,
         })
         // It is 200px wide on screen, so it only has to move 18px to stay in view.
-        expect(place(...narrowScreen, { portal: true, maxWidth: '200px', ...caret })).toMatchObject(
-          {
-            left: caretOnScreen - 18,
-            width: 340,
-          }
-        )
+        expect(
+          place(...narrowScreen(), { portal: true, maxWidth: '200px', ...caret })
+        ).toMatchObject({
+          left: caretOnScreen - 18,
+          width: 340,
+        })
         // Where it fits whole, it starts at the caret.
         expect(
-          place(...narrowScreen, { portal: true, maxWidth: '200px', caretLeft: 60 })
+          place(...narrowScreen(), { portal: true, maxWidth: '200px', caretLeft: 60 })
         ).toMatchObject({ left: viewportWidth - 360 + 60, width: 340 })
       })
 
       it('ends an inline list at the edge of its container only when it would pass it', () => {
-        expect(place(...narrowScreen, { ...caret })).toEqual({ right: 0, top: 20, width: 340 })
-        expect(place(...narrowScreen, { maxWidth: '200px', ...caret })).toEqual({
+        expect(place(...narrowScreen(), { ...caret })).toEqual({ right: 0, top: 20, width: 340 })
+        expect(place(...narrowScreen(), { maxWidth: '200px', ...caret })).toEqual({
           right: 0,
           top: 20,
           width: 340,
         })
-        expect(place(...narrowScreen, { maxWidth: '200px', caretLeft: 60 })).toEqual({
+        expect(place(...narrowScreen(), { maxWidth: '200px', caretLeft: 60 })).toEqual({
           left: 60,
           top: 20,
           width: 340,
@@ -1501,12 +1523,12 @@ describe('MentionsInputLayout', () => {
 
       it('lets a minimum win over a smaller maximum, as CSS does', () => {
         expect(
-          place(...narrowScreen, { portal: true, minWidth: '300px', maxWidth: '200px', ...caret })
+          place(...narrowScreen(), { portal: true, minWidth: '300px', maxWidth: '200px', ...caret })
         ).toMatchObject({ left: viewportWidth - 300 })
       })
 
       it('adds padding and borders to a content-box maximum', () => {
-        const [highlighter, container] = narrowScreen
+        const [highlighter, container] = narrowScreen()
         const suggestions = listWithMinimum('', '180px')
         suggestions.style.padding = '0 8px'
         suggestions.style.border = '2px solid'
@@ -1526,7 +1548,7 @@ describe('MentionsInputLayout', () => {
       it('places a list by the width it is given when its maximum is not in pixels', () => {
         for (const nonPixel of ['none', '50%', 'fit-content', '0px']) {
           expect(
-            place(...narrowScreen, { portal: true, maxWidth: nonPixel, ...caret })
+            place(...narrowScreen(), { portal: true, maxWidth: nonPixel, ...caret })
           ).toMatchObject({ left: caretOnScreen - 158 })
         }
       })
@@ -1536,9 +1558,9 @@ describe('MentionsInputLayout', () => {
       // CSS lets a minimum win over the width the list is given, so the list is placed by
       // the wider of the two. The input is 200px wide and the caret is 30px into it.
       const inputAt = (left: number, containerWidth = 200) => {
-        const control = document.createElement('div')
-        const highlighter = document.createElement('div')
-        const container = document.createElement('div')
+        const control = attached('div')
+        const highlighter = attached('div')
+        const container = attached('div')
         control.append(highlighter)
         lay(control, { left, top: 0, width: 200, height: 40 }, { offsetWidth: 200 })
         lay(
@@ -1694,8 +1716,8 @@ describe('MentionsInputLayout', () => {
       })
 
       it('scales an inline list minimum width under a scaled container', () => {
-        const highlighter = document.createElement('div')
-        const container = document.createElement('div')
+        const highlighter = attached('div')
+        const container = attached('div')
         // scale(2): 300 layout px container is 600 screen px; 280 layout px minWidth is 560 screen px.
         lay(
           container,
@@ -1718,11 +1740,12 @@ describe('MentionsInputLayout', () => {
       it('accounts for horizontal padding and borders on a content-box minimum width, and not on border-box', () => {
         const atRightEdge = inputAt(viewportWidth - 220)
         const makeStyledList = (boxSizing: string) => {
-          const suggestions = document.createElement('div')
+          const suggestions = attached('div')
           suggestions.style.minWidth = '256px'
           suggestions.style.boxSizing = boxSizing
           suggestions.style.paddingLeft = '8px'
           suggestions.style.paddingRight = '8px'
+          suggestions.style.borderStyle = 'solid'
           suggestions.style.borderLeftWidth = '1px'
           suggestions.style.borderRightWidth = '1px'
           return suggestions
@@ -1763,7 +1786,7 @@ describe('MentionsInputLayout', () => {
 
       it('applies portaled CSS margins after clamping visual edges to the viewport', () => {
         const atRightEdge = inputAt(viewportWidth - 220)
-        const suggestions = document.createElement('div')
+        const suggestions = attached('div')
         suggestions.style.minWidth = '256px'
         suggestions.style.marginLeft = '8px'
         suggestions.style.marginTop = '6px'
@@ -1791,8 +1814,8 @@ describe('MentionsInputLayout', () => {
       })
 
       it('uses the container padding-box clientWidth when available for inline overflow checks', () => {
-        const highlighter = document.createElement('div')
-        const container = document.createElement('div')
+        const highlighter = attached('div')
+        const container = attached('div')
         // 300px border-box with 10px borders -> 280px padding-box (clientWidth).
         lay(
           container,
@@ -1843,9 +1866,9 @@ describe('MentionsInputLayout', () => {
         root: { left: number; width: number } = control,
         minWidth = ''
       ) => {
-        const controlElement = document.createElement('div')
-        const highlighter = document.createElement('div')
-        const container = document.createElement('div')
+        const controlElement = attached('div')
+        const highlighter = attached('div')
+        const container = attached('div')
         controlElement.append(highlighter)
         for (const [element, { left, width }] of [
           [controlElement, control],
@@ -1916,7 +1939,7 @@ describe('MentionsInputLayout', () => {
     // the box's offset size.
     const placeInProbedHost = (scale: number, offsetSize = 100, minWidth = '') => {
       const host = document.createElement('div')
-      const highlighter = document.createElement('div')
+      const highlighter = attached('div')
       document.body.append(host)
       const append = host.append.bind(host)
       vi.spyOn(host, 'append').mockImplementation((...nodes) => {
@@ -1947,7 +1970,7 @@ describe('MentionsInputLayout', () => {
           resolvedPortalHost: host,
           suggestions: listWithMinimum(minWidth),
           highlighter,
-          container: document.createElement('div'),
+          container: attached('div'),
         })
       } finally {
         // The probe is gone again.
@@ -2013,8 +2036,8 @@ describe('MentionsInputLayout', () => {
           anchorMode: 'caret',
           resolvedPortalHost: host,
           suggestions,
-          highlighter: document.createElement('div'),
-          container: document.createElement('div'),
+          highlighter: attached('div'),
+          container: attached('div'),
         })
       } finally {
         host.remove()
@@ -2025,8 +2048,8 @@ describe('MentionsInputLayout', () => {
     })
 
     it('measures the caret line in screen pixels when placing a list above it', () => {
-      const highlighter = document.createElement('div')
-      const suggestions = document.createElement('div')
+      const highlighter = attached('div')
+      const suggestions = attached('div')
       highlighter.style.fontSize = '16px'
       lay(
         highlighter,
@@ -2048,15 +2071,15 @@ describe('MentionsInputLayout', () => {
           resolvedPortalHost: document.body,
           suggestions,
           highlighter,
-          container: document.createElement('div'),
+          container: attached('div'),
         })
       ).toMatchObject({ top: 108 - 50 })
     })
 
     it('pins the list to the control edge in left anchor mode, past the input margin', () => {
-      const control = document.createElement('div')
-      const highlighter = document.createElement('div')
-      const container = document.createElement('div')
+      const control = attached('div')
+      const highlighter = attached('div')
+      const container = attached('div')
       control.append(highlighter)
       lay(container, { left: 50, top: 10, width: 300, height: 100 }, { offsetWidth: 300 })
       lay(control, { left: 50, top: 10, width: 300, height: 100 }, { offsetWidth: 300 })
@@ -2099,9 +2122,9 @@ describe('MentionsInputLayout', () => {
   })
 
   it('anchors non-portal suggestions to the right edge when the popup would overflow', () => {
-    const highlighter = document.createElement('div')
-    const suggestions = document.createElement('div')
-    const container = document.createElement('div')
+    const highlighter = attached('div')
+    const suggestions = attached('div')
+    const container = attached('div')
 
     highlighter.style.fontSize = '16px'
     Object.defineProperty(highlighter, 'getBoundingClientRect', {
@@ -2223,7 +2246,7 @@ describe('MentionsInputLayout', () => {
   })
 
   it('creates textarea resize patches and ignores non-textareas', () => {
-    const textarea = document.createElement('textarea')
+    const textarea = attached('textarea')
     Object.defineProperty(textarea, 'scrollHeight', { value: 32, configurable: true })
 
     const patch = getTextareaResizePatch(textarea, {
@@ -2265,7 +2288,7 @@ describe('MentionsInputLayout', () => {
   })
 
   it('leaves the overflow of an auto-resized textarea alone once the text passes its maximum height', () => {
-    const textarea = document.createElement('textarea')
+    const textarea = attached('textarea')
     const originalGetComputedStyle = globalThis.getComputedStyle
     const resizeWith = (maxHeight: string | undefined, scrollHeight: number) => {
       Object.defineProperty(textarea, 'scrollHeight', { value: scrollHeight, configurable: true })
@@ -2299,7 +2322,7 @@ describe('MentionsInputLayout', () => {
   })
 
   it('takes back only its own height for single-line inputs and ignores blank border widths', () => {
-    const textarea = document.createElement('textarea')
+    const textarea = attached('textarea')
     const originalGetComputedStyle = globalThis.getComputedStyle
 
     Object.defineProperty(textarea, 'scrollHeight', { value: 30, configurable: true })
@@ -2346,7 +2369,7 @@ describe('MentionsInputLayout', () => {
   })
 
   it('adds numeric border widths and treats invalid border widths as zero during auto-resize', () => {
-    const textarea = document.createElement('textarea')
+    const textarea = attached('textarea')
     const originalGetComputedStyle = globalThis.getComputedStyle
 
     Object.defineProperty(textarea, 'scrollHeight', { value: 30, configurable: true })

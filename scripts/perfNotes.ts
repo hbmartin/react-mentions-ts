@@ -319,7 +319,6 @@ const tryShowPerfNote = (
   commit: string,
   notesRef: string
 ): string | null => {
-  // eslint-disable-next-line sonarjs/no-os-command-from-path -- git notes are the canonical storage for perf metadata in this repository.
   const result = spawnSync('git', ['notes', `--ref=${notesRef}`, 'show', commit], {
     // eslint-disable-next-line code-complete/enforce-meaningful-names -- child_process uses the standard cwd option name.
     cwd: repositoryRoot,

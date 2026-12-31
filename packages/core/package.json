@@ -90,15 +90,15 @@
   },
   "homepage": "https://github.com/hbmartin/react-mentions-ts",
   "devDependencies": {
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "peerDependencies": {
     "react": ">=19.0.3 <19.1.0 || >=19.1.4 <19.2.0 || >=19.2.3",
     "react-dom": ">=19.0.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=24.0.0"
   },
   "publishConfig": {
     "access": "public"

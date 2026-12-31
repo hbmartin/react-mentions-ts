@@ -2,6 +2,19 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.4
+
+Not yet published.
+
+Fixed:
+
+- Text typed into a server-rendered input before React hydrates it is reported once in Strict Mode with React 19.3. That version runs layout effects twice in a root it hydrates, in development only, so `onMentionsChange` was called twice with the same change. Production builds were not affected.
+
+Changed:
+
+- **Migration:** both packages now need Node 24 or later, for installing them and for code that runs on a server. Before, they needed 22.12. On an older Node, npm warns and Yarn 1 refuses to install.
+- An app's bundle gains about 29.6 kB gzipped from the core's `MentionsInput` and `Mention`, up from 29.5 kB in 7.0.0-next.3. The increase comes from the newer bundler that builds the packages. The figure for `react-mentions-ts` stays at about 31.1 kB.
+
 ## 7.0.0-next.3
 
 The fourth beta of 7.0.0 answers the first report from an app that built on the beta: five bugs, and changes to the keys, the props, the types and the packaging.
