@@ -67,6 +67,7 @@ describe('readTrace', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'bombadil-trace-'))
     try {
       const file = path.join(directory, 'cut.bin')
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- in this test's own directory.
       writeFileSync(file, Buffer.from('424d42445452430001000200f94600c5', 'hex'))
       const reader = path.resolve('node_modules/@antithesishq/bombadil/bin/bombadil.js')
       const result = spawnSync(process.execPath, [reader, 'trace', file], {

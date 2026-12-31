@@ -5,7 +5,9 @@
     "correctness": "error"
   },
   "options": {
-    "typeAware": true
+    "typeAware": true,
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
   },
   "env": {
     "builtin": true
@@ -1253,7 +1255,7 @@
         "vitest/no-import-node-test": "error",
         "vitest/no-interpolation-in-snapshots": "error",
         "vitest/no-mocks-import": "error",
-        "vitest/no-standalone-expect": "error",
+        "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["it.runIf"] }],
         "vitest/no-unneeded-async-expect-function": "error",
         "vitest/prefer-called-exactly-once-with": "error",
         "vitest/require-mock-type-parameters": "off",

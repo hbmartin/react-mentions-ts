@@ -4,6 +4,7 @@ import { defineConfig } from 'tsdown'
 // Both packages build with this config, each from its own directory.
 export default defineConfig({
   // Without this, paths resolve against this file's directory.
+  // eslint-disable-next-line code-complete/enforce-meaningful-names -- tsdown's name for it.
   cwd: process.cwd(),
   // `markup` is what reads and writes the stored text, for code that runs without React.
   entry: ['src/index.ts', 'src/markup.ts'],

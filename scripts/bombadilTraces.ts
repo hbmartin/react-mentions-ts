@@ -2,8 +2,8 @@
 // whether a run's traces make its result one to trust. Kept apart so that tests reach it.
 
 /** The checkout whose harness page this is (demo/vite.config.ts names it), or null. */
-export const checkoutOf = (html: string): string | null => {
-  const marker = /<meta name="bombadil-checkout" content="([^"]*)"/.exec(html)?.[1]
+export const checkoutOf = (page: string): string | null => {
+  const marker = /<meta name="bombadil-checkout" content="([^"]*)"/.exec(page)?.[1]
   try {
     return marker === undefined ? null : decodeURIComponent(marker)
   } catch {
@@ -47,15 +47,16 @@ export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResul
   return {
     violated: [...names].toSorted((left, right) => left.localeCompare(right)),
     // After an action that no state followed, the line names that action first.
+    // eslint-disable-next-line security/detect-unsafe-regex -- it backs up once over a line at most.
     runError: /^end\s(?:.*\s)?the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
     incomplete:
-      failure !== null
-        ? `the reader failed: ${failure}${detail === '' ? '' : ` (${detail})`}`
-        : stderr.includes('trace was not finished')
+      failure === null
+        ? stderr.includes('trace was not finished')
           ? 'it was cut off before its end'
           : /^#\d+\s/m.test(stdout)
             ? null
-            : 'it holds no state',
+            : 'it holds no state'
+        : `the reader failed: ${failure}${detail === '' ? '' : ` (${detail})`}`,
   }
 }
 
@@ -123,7 +124,7 @@ export const runFailure = (
   if (status === 2 && traces.every(({ violated }) => violated.length === 0)) {
     return 'Bombadil reported a violation, but no trace names one'
   }
-  if (status === 1 && !traces.some(stopped)) {
+  if (status === 1 && !traces.some((trace) => stopped(trace))) {
     return 'Bombadil exited with 1, so the run itself failed (its errors are above)'
   }
   return [0, 1, 2].includes(status) ? null : `Bombadil exited with ${status}`
