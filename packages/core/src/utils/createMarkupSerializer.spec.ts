@@ -225,6 +225,28 @@ describe('createMarkupSerializer', () => {
       expect(read(value)).toEqual(expected)
     })
 
+    it('takes in no mention of a template that ends its display the same way', () => {
+      const person = createMarkupSerializer('@[__display__](user:__id__)')
+      const email = createMarkupSerializer('[__display__](email:__id__)')
+      const mention = '@[John Doe](user:johndoe)'
+
+      // A stray `[Draft [USD] ` before a person, and what ends an email after.
+      for (const value of [
+        `[Draft [USD] ${mention}](email:joe@smoe.com)`,
+        `[Draft [USD] see ${mention} and [more]](email:joe@smoe.com)`,
+      ]) {
+        expect(email.findAll(value)).toEqual([])
+        expect(person.findAll(value)).toEqual([
+          { markup: mention, index: value.indexOf(mention), id: 'johndoe', display: 'John Doe' },
+        ])
+      }
+      expect(email.findAll('[Fees [USD]](email:fees@smoe.com)')).toMatchObject([
+        { index: 0, id: 'fees@smoe.com', display: 'Fees [USD]' },
+      ])
+      // So a pair is followed by no `(`, even where more than `](` ends the display.
+      expect(email.findAll(email.insert({ id: 'a@b.co', display: 'f[x](y)' }).markup)).toEqual([])
+    })
+
     it('reads a template with a suffix, and its legacy form, the same way', () => {
       const serializer = createMarkupSerializer('@[__display__](__id__)|0')
 

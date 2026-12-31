@@ -165,6 +165,12 @@ const pairedDisplay = fc
   .map(([head, pair, rest]) => head + pair + rest.join(''))
   .filter((display) => !display.includes(']('))
 
+/** Two templates that an input can hold side by side, with the same brackets. */
+const SAME_BRACKETS = [
+  ['@[__display__](__id__)', '#[__display__](__id__)'],
+  ['@[__display__](user:__id__)', '[__display__](email:__id__)'],
+]
+
 /** Text with brackets, opening texts and line breaks of its own, in which no `](` stands. */
 const strayText = letters('[]()@# ab\n', 8).map((text) => text.replaceAll('](', '] ('))
 
@@ -207,17 +213,46 @@ describe('createMarkupSerializer without a pattern', () => {
     }
   )
 
-  test.prop([strayText, fc.constantFrom('@', '#'), pairedDisplay, letters('([@# ab1', 4)])(
+  test.prop([
+    fc.constantFrom(...SAME_BRACKETS),
+    fc.boolean(),
+    strayText,
+    pairedDisplay,
+    // No `[`, which would open an email mention of its own before the `](email:1)` below.
+    letters('(@# ab1', 4),
+    fc.constantFrom('', '](1)', '](user:1)', '](email:1)'),
+  ])(
     'a mention whose display holds pairs is read as itself after any text without ](',
-    (before, opening, display, id) => {
-      const own = createMarkupSerializer(`${opening}[__display__](__id__)`)
-      const other = createMarkupSerializer(`${opening === '@' ? '#' : '@'}[__display__](__id__)`)
+    (templates, isFirst, before, display, id, after) => {
+      const [own, other] = (isFirst ? templates : templates.toReversed()).map((markup) =>
+        createMarkupSerializer(markup)
+      )
       const { markup } = own.insert({ id, display })
-      const value = before + markup
+      const value = before + markup + after
 
-      // Whatever stray `@[x]` or `#[x` the text holds, neither kind takes the mention in.
+      // Whatever stray `@[x]` or `#[x` the text holds, and whatever ends a display after it,
+      // neither template takes the mention in.
       expect(own.findAll(value)).toEqual([{ markup, index: before.length, id, display }])
       expect(other.findAll(value)).toEqual([])
+    }
+  )
+
+  test.prop([
+    fc.boolean(),
+    strayText,
+    fc.oneof(letters(WITHOUT_CLOSE), pairedDisplay),
+    letters('(@# ab1', 4),
+    fc.constantFrom('', '](user:1)', '](email:1)'),
+  ])(
+    'a template takes in no mention of one that ends its display the same way',
+    (isFirst, before, display, id, after) => {
+      const templates = SAME_BRACKETS[1]
+      const [own, other] = (isFirst ? templates : templates.toReversed()).map((markup) =>
+        createMarkupSerializer(markup)
+      )
+
+      // `[Draft [USD] ` before a person and `](email:1)` after make no email of the three.
+      expect(other.findAll(before + own.insert({ id, display }).markup + after)).toEqual([])
     }
   )
 
