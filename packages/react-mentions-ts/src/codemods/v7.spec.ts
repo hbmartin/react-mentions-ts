@@ -1569,6 +1569,11 @@ describe('the import of createMarkupSerializer', () => {
       '{\n  Mention,\n  MentionsInput\n}',
       '{\n  Mention,\n  MentionsInput,\n  createMarkupSerializer\n}',
     ],
+    [
+      'a line for each name, indented with tabs',
+      '{\n\tMention,\n\tMentionsInput\n}',
+      '{\n\tMention,\n\tMentionsInput,\n\tcreateMarkupSerializer\n}',
+    ],
   ])('joins the names the file imports from the library, with %s', (_name, before, after) => {
     const tag = before.includes(' as M') ? element.replace('<Mention', '<M') : element
     const { output } = run(`import ${before} from 'react-mentions-ts'\n${tag}\n`)
@@ -1631,6 +1636,77 @@ describe('the import of createMarkupSerializer', () => {
     expect(output).toContain(
       `import { Mention, createMarkupSerializer as make } from 'react-mentions-ts'\nconst mentionSerializer1 = make("#__id__")\n`
     )
+  })
+})
+
+describe('indentation and a byte order mark', () => {
+  const imports = (names: string) => `import { ${names} } from 'react-mentions-ts'`
+  const declared = [
+    'const mentionSerializer1 = createMarkupSerializer("#__id__")',
+    'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }',
+  ]
+
+  it.each([
+    ['tabs', '\t', '\t\t'],
+    ['tabs after spaces', ' \t ', '\t  \t'],
+    ['spaces', '  ', '    '],
+  ])('edits a file indented with %s where each edit belongs', (_name, one, two) => {
+    const component = (mention: string[]) => [
+      'function Editor() {',
+      `${one}return (`,
+      `${two}<Box>`,
+      ...mention.map((line) => `${two}${one}${line}`),
+      `${two}</Box>`,
+      `${one})`,
+      '}',
+      '',
+    ]
+    const { output } = run(
+      [
+        imports('Mention'),
+        ...component(['<Mention', `${one}trigger="#"`, `${one}markup="#__id__"`, '/>']),
+      ].join('\n')
+    )
+
+    expect(output).toBe(
+      [
+        imports('Mention, createMarkupSerializer'),
+        ...declared,
+        '',
+        ...component(['<Mention definition={mentionDefinition1}', `${one}trigger="#"`, '/>']),
+      ].join('\n')
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('keeps a byte order mark, and edits after it, in a file in %s', (_name, eol) => {
+    const element = (props: string) => `const a = <Box><Mention ${props} /></Box>`
+    const { output } = run(
+      [`\uFEFF${imports('Mention')}`, element('trigger="#" markup="#__id__"'), ''].join(eol)
+    )
+
+    expect(output).toBe(
+      [
+        `\uFEFF${imports('Mention, createMarkupSerializer')}`,
+        ...declared,
+        '',
+        element('definition={mentionDefinition1} trigger="#"'),
+        '',
+      ].join(eol)
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('declares below a byte order mark in a file that opens with other code', () => {
+    const { output } = run(
+      `\uFEFFconst boot = 1\n${imports('Mention')}\nconst a = <Box><Mention trigger="#" markup="#__id__" /></Box>\n`
+    )
+
+    expect(output!.startsWith(`\uFEFF${declared.join('\n')}\nconst boot = 1\n`)).toBe(true)
+    expect(run(output!).output).toBeUndefined()
   })
 })
 
