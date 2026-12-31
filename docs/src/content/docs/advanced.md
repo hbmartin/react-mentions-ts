@@ -148,7 +148,15 @@ const serializer = createMarkupSerializer(':__id__')
 
 A placeholder followed by a character in the template matches everything up to that character: `__id__` in `@[__display__](__id__)` is read up to the first `)`, so an id can't hold one.
 
-A placeholder that stands between an opening text and a closing text of two or more characters before the other placeholder, with distinct opening and closing characters (the character right before and the one right after it, as `[` and `]` between `@[` and `](` in `@[__display__](__id__)`, or `[[` and `]](`), may hold those two characters in pairs: `Price [USD]`, `items[0]` and `a [b] c [d]` are read whole. Once such a name holds a `]`, each `[` and `]` in it belongs to a pair with no bracket inside, so `a] b`, `[[x]]` and `a [b] [c` can't be stored. Nor can a pair be followed by what follows the closing bracket in the template (such as `(` in `](` or `](user:`, or ` (` in `] (`). Those limits keep a stray `@[x]` in the text, or a sibling `Mention` whose display ends the same way, from taking in a mention beside it. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
+A placeholder that stands between `[` and `](` before the other placeholder, as `__display__` does in `@[__display__](__id__)` or `[__display__](email:__id__)`, may hold `[` and `]` in pairs: `Price [USD]`, `items[0]` and `a [b] c [d]` are read whole. Once such a name holds a `]`, each `[` and `]` in it belongs to a pair with no bracket inside, and no pair is followed by `(`, so `a] b`, `[[x]]`, `a [b] [c` and `f[x](y)` can't be stored. Those limits keep a stray `@[x]` in the text from taking in a mention beside it that is stored as `[name](`, of this `Mention` or another. A mention stored in another form, such as `#[__id__]`, can still be taken in where the text around it completes the template, as in `@[see #[news]](x)`. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
+
+Any other template, such as `[[__display__]](__id__)` or `@[__display__] (__id__)`, reads a name up to the first closing character, so it can't store `Price [USD]`. To let it hold pairs, pass a `displayPattern`:
+
+```ts
+createMarkupSerializer('[[__display__]](__id__)', {
+  displayPattern: /(?:[^[\]]|\[[^[\]]*\])+/,
+})
+```
 
 A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
 

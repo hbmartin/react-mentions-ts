@@ -259,53 +259,51 @@ describe('createMarkupSerializer', () => {
       expect(email.findAll(email.insert({ id: 'a@b.co', display: 'f[x](y)' }).markup)).toEqual([])
     })
 
-    it('reads pairs in templates with doubled closing characters or space-prefixed separators', () => {
-      const doubled = createMarkupSerializer('[[__display__]](email:__id__)')
-      expect(doubled.findAll('[[Price [USD]]](email:fees@smoe.com)')).toEqual([
-        {
-          markup: '[[Price [USD]]](email:fees@smoe.com)',
-          index: 0,
-          id: 'fees@smoe.com',
-          display: 'Price [USD]',
-        },
-      ])
-      expect(doubled.findAll('[[items[0]]](email:fees@smoe.com)')).toMatchObject([
-        { index: 0, id: 'fees@smoe.com', display: 'items[0]' },
-      ])
-      // Doubled delimiters still refuse unpaired brackets and a pair followed by `(` from another template.
-      expect(doubled.findAll('[[a] b]](email:fees@smoe.com)')).toEqual([])
-      expect(doubled.findAll('[[a [b]] c]](email:fees@smoe.com)')).toEqual([])
-      expect(
-        doubled.findAll('[[Draft [USD] @[John Doe](user:johndoe)]](email:joe@smoe.com)')
-      ).toEqual([])
+    it.each([
+      ['[[__display__]](__id__)', '[[Price [USD]]](price)'],
+      ['[[__display__]](__id__)', '[[a [b] c]](1)'],
+      ['[[__display__]]__id__!', '[[a [b] c]]1!'],
+      ['@[__display__] (__id__)', '@[Price [USD]] (price)'],
+      ['@[__display__] (__id__)', '@[a [b] c] (1)'],
+      ['{{__display__}}(__id__)', '{{Price {USD}}}(price)'],
+    ])('reads no pairs in %s, unless a displayPattern allows them: %s', (markup, value) => {
+      expect(createMarkupSerializer(markup).findAll(value)).toEqual([])
 
-      const doubledBoth = createMarkupSerializer('[[__display__]][[__id__]]')
-      expect(doubledBoth.findAll('[[Price [USD]]][[price]]')).toMatchObject([
-        { index: 0, id: 'price', display: 'Price [USD]' },
+      // The pattern README gives, for the brackets of the template. Its two parts share no first
+      // character, so there is one way to read a text.
+      const displayPattern = markup.startsWith('{')
+        ? // eslint-disable-next-line security/detect-unsafe-regex
+          /(?:[^{}]|\{[^{}]*\})+/
+        : // eslint-disable-next-line security/detect-unsafe-regex
+          /(?:[^[\]]|\[[^[\]]*\])+/
+      expect(createMarkupSerializer(markup, { displayPattern }).findAll(value)).toMatchObject([
+        { index: 0, markup: value },
       ])
+    })
 
-      const braces = createMarkupSerializer('{{__display__}}(__id__)')
-      expect(braces.findAll('{{Price {USD}}}(price)')).toMatchObject([
-        { index: 0, id: 'price', display: 'Price {USD}' },
-      ])
+    it.each([
+      // Other text after the same bracket.
+      [
+        '@[__display__](user:__id__)',
+        '[__display__] (email:__id__)',
+        '@[Ada](user:1)',
+        ['[Draft [USD] ', '] (email:2)'],
+      ],
+      [
+        '@[__display__] user:__id__;',
+        '[__display__] email:__id__;',
+        '@[Ada] user:1;',
+        ['[Draft [USD] ', '] email:2;'],
+      ],
+      // A mention that ends with the bracket itself.
+      ['#[__id__]', '[[__display__]](__id__)', '#[news]', ['[[see ', ']](x)']],
+    ])('keeps a mention of %s that text of %s surrounds', (own, other, markup, [before, after]) => {
+      const value = before + markup + after
 
-      const spacedEmail = createMarkupSerializer('[__display__] (email:__id__)')
-      expect(spacedEmail.findAll('[Fees [USD] net] (email:fees@smoe.com)')).toMatchObject([
-        { index: 0, id: 'fees@smoe.com', display: 'Fees [USD] net' },
+      expect(createMarkupSerializer(own).findAll(value)).toMatchObject([
+        { markup, index: before.length },
       ])
-      expect(
-        spacedEmail.findAll('[Draft [USD] @[John Doe] (user:johndoe)] (email:joe@smoe.com)')
-      ).toEqual([])
-
-      const arrow = createMarkupSerializer('[__display__] -> __id__')
-      expect(arrow.findAll('[a [b] c] -> 1')).toMatchObject([
-        { index: 0, id: '1', display: 'a [b] c' },
-      ])
-
-      const spaceOnly = createMarkupSerializer('[__display__] __id__')
-      expect(spaceOnly.findAll('[Price [USD]] 1')).toMatchObject([
-        { index: 0, id: '1', display: 'Price [USD]' },
-      ])
+      expect(createMarkupSerializer(other).findAll(value)).toEqual([])
     })
 
     it('reads a template with a suffix, and its legacy form, the same way', () => {

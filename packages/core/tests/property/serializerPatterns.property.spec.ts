@@ -169,15 +169,16 @@ const pairedDisplay = fc
 const SAME_BRACKETS = [
   ['@[__display__](__id__)', '#[__display__](__id__)'],
   ['@[__display__](user:__id__)', '[__display__](email:__id__)'],
-  ['@[__display__](user:__id__)', '[[__display__]](email:__id__)'],
 ]
 
-const PAIRED_TEMPLATES = [
-  '@[__display__](__id__)',
-  '[[__display__]](__id__)',
-  '[[__display__]](email:__id__)',
-  '@[__display__] (__id__)',
-  '[__display__] -> (__id__)',
+const PAIRED_TEMPLATES = ['@[__display__](__id__)', '[__display__](email:__id__)']
+
+/** Templates that read no pairs, each with the pattern it had before any template read them. */
+const TEMPLATES_WITHOUT_PAIRS: ReadonlyArray<readonly [markup: string, former: RegExp]> = [
+  ['[[__display__]](__id__)', /\[\[([^\]]+?)\]\]\(([^)]+?)\)/gu],
+  ['[[__display__]]__id__!', /\[\[([^\]]+?)\]\]([^!]+?)!/gu],
+  ['@[__display__] (__id__)', /@\[([^\]]+?)\] \(([^)]+?)\)/gu],
+  ['[__display__] -> __id__!', /\[([^\]]+?)\] -> ([^!]+?)!/gu],
 ]
 
 /** Text with brackets, opening texts and line breaks of its own, in which no `](` stands. */
@@ -244,9 +245,6 @@ describe('createMarkupSerializer without a pattern', () => {
   ])(
     'a display that holds [ and ] in pairs round-trips',
     (template, display, id, before, after) => {
-      // Space-prefixed separators forbid `] (` or `] -` after a pair.
-      fc.pre(!template.includes('] (') || !display.includes('] ('))
-      fc.pre(!template.includes(' -> ') || !display.includes('] -'))
       const serializer = createMarkupSerializer(template)
       const { markup } = serializer.insert({ id, display })
 
@@ -317,6 +315,27 @@ describe('createMarkupSerializer without a pattern', () => {
           })
         )
       }
+    }
+  )
+
+  test.prop([
+    fc.constantFrom(...TEMPLATES_WITHOUT_PAIRS),
+    fc.array(fc.oneof(strayText, fc.constantFrom('[[', ']](1)', ']]1!', '] (1)', '] -> 1!')), {
+      maxLength: 8,
+    }),
+  ])(
+    'a template without ]( after its name reads every value as it did before a display could hold ]',
+    ([markup, former], parts) => {
+      const value = parts.join('')
+
+      expect(createMarkupSerializer(markup).findAll(value)).toEqual(
+        Array.from(value.matchAll(former), (match) => ({
+          markup: match[0],
+          index: match.index,
+          id: match[2],
+          display: match[1],
+        }))
+      )
     }
   )
 
