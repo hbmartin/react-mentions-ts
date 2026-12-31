@@ -141,7 +141,7 @@ describe('createMarkupSerializer', () => {
     })
   })
 
-  describe('a display that holds the closing character', () => {
+  describe('a display that holds its opening and closing characters', () => {
     const people = createMarkupSerializer('@[__display__](__id__)')
     const topics = createMarkupSerializer('#[__display__](__id__)')
     // What each value reads as: the kind, where it starts, the display and the id.
@@ -153,16 +153,17 @@ describe('createMarkupSerializer', () => {
 
     it.each([
       ['Price [USD]', 'price'],
-      ['a] b', 'id'],
-      [']', '1'],
-      ['x]', '1'],
-      [']x', '1'],
-      ['[[x]]', '1'],
-      ['a [b] c] d', '1'],
+      ['items[0]', 'id'],
+      ['[x]', '1'],
+      ['[]', '1'],
+      ['a [b] c [d]', '1'],
       ['Rate (%)', 'rate'],
-      ['Line\nbreak]', 'id'],
-      // Up to its first `]` a display is read as before, so it may hold the opening text.
+      ['Line\n[break\nhere]', 'id'],
+      // A display may hold the opening text, in a pair or before one.
+      ['a @[b] c', '1'],
       ['a@[b] c', '1'],
+      // As before: with no `]`, a display holds any number of `[`.
+      ['a [b [c', '1'],
     ])('reads %j back from what insert writes', (display, id) => {
       const { markup } = people.insert({ id, display })
 
@@ -174,13 +175,20 @@ describe('createMarkupSerializer', () => {
     })
 
     it.each([
-      // `](` ends a display wherever it stands.
+      // `](` ends a display wherever it stands, after a pair too.
       ['a](b', '1', ['@0 a b](1']],
-      // After the first `]`, a `[` is closed before the next one, and none stays open.
-      ['a] [b', '1', []],
-      ['a] [b [c]', '1', []],
-      // After the first `]` a display holds no opening text: this reads as the mention it ends on.
-      ['a] @[b', '1', ['@5 b 1']],
+      ['a [b](c', '1', ['@0 a [b c](1']],
+      ['a [b] c](d', '1', ['@0 a [b] c d](1']],
+      // A `]` closes a `[` of the display.
+      ['a] b', '1', []],
+      [']', '1', []],
+      ['x]', '1', []],
+      [']x', '1', []],
+      ['a [b] c] d', '1', []],
+      // Pairs are one level deep, and a display with pairs leaves no `[` open.
+      ['[[x]]', '1', []],
+      ['a [b [c]', '1', []],
+      ['a [b] [c', '1', []],
     ])('does not read %j back', (display, id, expected) => {
       expect(read(people.insert({ id, display }).markup)).toEqual(expected)
     })
@@ -192,23 +200,29 @@ describe('createMarkupSerializer', () => {
       ['#[x] @[Bob](2)', ['@5 Bob 2']],
       ['@[a] #[T](1)', ['#5 T 1']],
       ['@[a] #[T [u](1)', ['#5 T [u 1']],
+      ['@[x [y] @[Bob](2) [z]](9)', ['@8 Bob 2']],
+      ['@[A](1)@[B [x]](2)', ['@0 A 1', '@7 B [x] 2']],
+      // It takes in no mention whose display holds pairs: that mention's own `[` would stay open.
       ['@[x] @[Price [USD]](price)', ['@5 Price [USD] price']],
       ['#[x] @[Price [USD]](price)', ['@5 Price [USD] price']],
-      ['@[A](1)@[B [x]](2)', ['@0 A 1', '@7 B [x] 2']],
+      ['@[note] #[Ops [West]](ops)', ['#8 Ops [West] ops']],
+      ['@[note #[Ops [West]](ops)', ['#7 Ops [West] ops']],
+      ['@[note [x] #[Ops [West]](ops)', ['#11 Ops [West] ops']],
+      // A `]` that closes nothing ends no display and is part of none.
+      ['@[a] b](id)', []],
+      ['@[note] #[Ops] West](ops)', []],
+      ['@[a] b](x @[C](1)', ['@10 C 1']],
       // As before: without a `]` of its own, a stray opening text takes in the next mention.
       ['@[x see @[Bob](2)', ['@0 x see @[Bob 2']],
       ['@[a@[b](1)', ['@0 a@[b 1']],
       ['@[a[b](1)', ['@0 a[b 1']],
       ['@[a](b](c)', ['@0 a b](c']],
+      // And an id runs to the first `)`, through a mention that starts later.
+      ['@[a](x @[C](1)', ['@0 a x @[C](1']],
+      ['@[a [b] c](x @[C](1)', ['@0 a [b] c x @[C](1']],
       ['@[](1)', []],
     ])('reads %j as %j', (value, expected) => {
       expect(read(value)).toEqual(expected)
-    })
-
-    it('reads a mention that starts earlier before one that starts later, through its id', () => {
-      // The one case where what was a mention is no longer one: a stray `@[`, a `]` and a `](`
-      // stand before it, with no `)` in between.
-      expect(read('@[a] b](x @[C](1)')).toEqual(['@0 a] b x @[C](1'])
     })
 
     it('reads a template with a suffix, and its legacy form, the same way', () => {
@@ -237,6 +251,9 @@ describe('createMarkupSerializer', () => {
       ['closed pairs', `@[${'[x]'.repeat(66_000)}`],
       ['opening characters', `@[]${'['.repeat(200_000)}`],
       ['a pair left open again and again', `@[] [${'a'.repeat(50)}`.repeat(4000)],
+      ['displays with a pair that nothing ends', '@[a [b] '.repeat(25_000)],
+      ['pairs after each opening text', '@[[x]y[z] '.repeat(20_000)],
+      ['a pair and a closing character before what ends a display', '@[[x]]](y '.repeat(20_000)],
     ])('reads 200 kB of %s in time that grows with the text', (_name, value) => {
       const start = performance.now()
 

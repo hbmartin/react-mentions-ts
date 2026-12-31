@@ -67,7 +67,7 @@ The kind of these mentions is the trigger, `'@'`. See [`createPlainTextSerialize
 
 ### Names and ids with `]` or `)`
 
-With the default format `@[__display__](__id__)`, a name can hold `]`, as in `Price [USD]`, but not `](`, and an id can't hold `)`. Picking a suggestion that can't be stored inserts nothing, and `onRejectedPick` tells your app which part failed. To store other names and ids, pass a `displayPattern` or an `idPattern` to `createMarkupSerializer`; in a pattern, write `[\s\S]` where a line break may stand, as `.` matches none. See [`createMarkupSerializer`](https://github.com/hbmartin/react-mentions-ts#createmarkupserializer) and [Picks that can't be stored](https://github.com/hbmartin/react-mentions-ts#picks-that-cant-be-stored).
+With the default format `@[__display__](__id__)`, a name can hold `[` and `]` in pairs, as in `Price [USD]`, but not `](` or a `]` that closes no `[`, and an id can't hold `)`. Picking a suggestion that can't be stored inserts nothing, and `onRejectedPick` tells your app which part failed. To store other names and ids, pass a `displayPattern` or an `idPattern` to `createMarkupSerializer`; in a pattern, write `[\s\S]` where a line break may stand, as `.` matches none. See [`createMarkupSerializer`](https://github.com/hbmartin/react-mentions-ts#createmarkupserializer) and [Picks that can't be stored](https://github.com/hbmartin/react-mentions-ts#picks-that-cant-be-stored).
 
 ### Without React
 

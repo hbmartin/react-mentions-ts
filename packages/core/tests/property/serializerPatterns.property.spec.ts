@@ -146,26 +146,27 @@ describe('createMarkupSerializer with a pattern', () => {
 })
 
 // Contract (README "createMarkupSerializer"): without a pattern, a display between an opening
-// text and the id, as in `@[__display__](__id__)`, runs up to `](`. Up to its first `]` it is
-// read as it always was. From there on it holds no opening text (`@[`), and each `[` is closed
-// before the next one.
-const BEFORE_FIRST_CLOSE = '[()@# ab\n'
-const AFTER_FIRST_CLOSE = fc.oneof(
-  letters('()@# ab\n', 3),
-  letters('()@ ab', 3).map((inner) => `[${inner}]`),
-  fc.constantFrom('[]', ']')
+// text and the id, as in `@[__display__](__id__)`, runs up to `](`. It holds no `]`, as it
+// always did, or it holds `[` and `]` in pairs, one level deep, with no `(` right after a pair.
+const WITHOUT_CLOSE = '[()@# ab\n'
+const WITHOUT_BRACKETS = '()@# ab\n'
+const PAIR = fc.oneof(
+  letters(WITHOUT_BRACKETS, 3).map((inner) => `[${inner}]`),
+  fc.constant('[]')
 )
 
-/** A display the default format reads back: one that an app's free-text names can hold. */
-const bracketedDisplay = fc
+/** A display with pairs that the default format reads back, as an app's free-text names can be. */
+const pairedDisplay = fc
   .tuple(
-    fc.oneof(fc.constant(''), letters(BEFORE_FIRST_CLOSE)),
-    fc.array(AFTER_FIRST_CLOSE, { maxLength: 4 })
+    fc.oneof(fc.constant(''), letters(WITHOUT_BRACKETS)),
+    PAIR,
+    fc.array(fc.oneof(letters(WITHOUT_BRACKETS, 3), PAIR), { maxLength: 4 })
   )
-  .map(([head, rest]) => `${head}]${rest.join('')}`)
-  .filter(
-    (display) => !display.includes('](') && !display.slice(display.indexOf(']')).includes('@[')
-  )
+  .map(([head, pair, rest]) => head + pair + rest.join(''))
+  .filter((display) => !display.includes(']('))
+
+/** Text with brackets, opening texts and line breaks of its own, in which no `](` stands. */
+const strayText = letters('[]()@# ab\n', 8).map((text) => text.replaceAll('](', '] ('))
 
 /** What the default format's pattern was before a display could hold `]`. */
 const formerDefaultPattern = (opening: string): RegExp =>
@@ -178,9 +179,9 @@ const formerDefaultPattern = (opening: string): RegExp =>
 const valueOfFormerMentions = fc
   .array(
     fc.oneof(
-      letters('[]()@# ab\n', 6).map((text) => text.replaceAll('](', '] (')),
+      strayText,
       fc
-        .tuple(fc.constantFrom('@', '#'), letters(BEFORE_FIRST_CLOSE), letters('([@# ab1', 4))
+        .tuple(fc.constantFrom('@', '#'), letters(WITHOUT_CLOSE), letters('([@# ab1', 4))
         .map(([opening, display, id]) => `${opening}[${display}](${id})`)
     ),
     { maxLength: 8 }
@@ -194,8 +195,8 @@ const valueOfFormerMentions = fc
   )
 
 describe('createMarkupSerializer without a pattern', () => {
-  test.prop([bracketedDisplay, letters('([@# ab1]', 4), SAFE_TEXT, SAFE_TEXT])(
-    'a display that holds ] round-trips',
+  test.prop([pairedDisplay, letters('([@# ab1]', 4), SAFE_TEXT, SAFE_TEXT])(
+    'a display that holds [ and ] in pairs round-trips',
     (display, id, before, after) => {
       const serializer = createMarkupSerializer('@[__display__](__id__)')
       const { markup } = serializer.insert({ id, display })
@@ -203,6 +204,20 @@ describe('createMarkupSerializer without a pattern', () => {
       expect(serializer.findAll(`${before} ${markup} ${after}`)).toEqual([
         { markup, index: before.length + 1, id, display },
       ])
+    }
+  )
+
+  test.prop([strayText, fc.constantFrom('@', '#'), pairedDisplay, letters('([@# ab1', 4)])(
+    'a mention whose display holds pairs is read as itself after any text without ](',
+    (before, opening, display, id) => {
+      const own = createMarkupSerializer(`${opening}[__display__](__id__)`)
+      const other = createMarkupSerializer(`${opening === '@' ? '#' : '@'}[__display__](__id__)`)
+      const { markup } = own.insert({ id, display })
+      const value = before + markup
+
+      // Whatever stray `@[x]` or `#[x` the text holds, neither kind takes the mention in.
+      expect(own.findAll(value)).toEqual([{ markup, index: before.length, id, display }])
+      expect(other.findAll(value)).toEqual([])
     }
   )
 
