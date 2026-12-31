@@ -19,7 +19,9 @@ const matchesEmptyString = (source: string): boolean =>
 const toPlaceholderGroup = (name: string, pattern: RegExp): string => {
   if (UNSUPPORTED_PATTERN_FLAGS.test(pattern.flags)) {
     throw new Error(
-      `${name} must not use the i, m, s or v flags (got /${pattern.source}/${pattern.flags}); spell the variants out in the pattern instead, such as [\\s\\S] for a . that matches line breaks.`
+      `${name} must not use the i, m, s or v flags (got /${pattern.source}/${pattern.flags}); spell the variants out in the pattern instead${
+        pattern.flags.includes('s') ? ', such as [\\s\\S] for a . that matches line breaks' : ''
+      }.`
     )
   }
 

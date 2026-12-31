@@ -44,7 +44,7 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   // with pairs takes in no mention, of this template or of another that ends its text the
   // same way, as `](user:` and `](email:` do: no pair is followed by the character after the
   // closing one, and no opening character stays open, as that mention's own would.
-  const plain = `[^${escapeRegexClass(open)}${escapeRegexClass(close)}]`
+  const plain = `[^${escapeRegexClass(open + close)}]`
   const pair = `${escapeRegex(open)}${plain}*${escapeRegex(close)}(?!${escapeRegex(next)})`
 
   return `(${upToClose}+?|${plain}*${pair}(?:${plain}|${pair})*)`
@@ -65,17 +65,20 @@ const markupToRegex = (
     displayPattern?: string
   } = {}
 ): RegExp => {
-  const groups: Record<string, string | undefined> = {
-    [PLACEHOLDERS.display]: displayPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.display),
-    [PLACEHOLDERS.id]: idPattern ?? getPlaceholderGroup(markup, PLACEHOLDERS.id),
+  const groups: Record<string, string | null | undefined> = {
+    [PLACEHOLDERS.display]: displayPattern,
+    [PLACEHOLDERS.id]: idPattern,
   }
 
   // One pass over the template, so a pattern that contains a placeholder's text is not
   // itself replaced. Only the first of each placeholder becomes a group.
   const source = escapeRegex(markup).replaceAll(PLACEHOLDER_PATTERN, (placeholder) => {
     const group = groups[placeholder]
-    groups[placeholder] = undefined
-    return group ?? placeholder
+    if (group === null) {
+      return placeholder
+    }
+    groups[placeholder] = null
+    return group ?? getPlaceholderGroup(markup, placeholder)
   })
 
   return createInternalRegExp(source, 'u')
