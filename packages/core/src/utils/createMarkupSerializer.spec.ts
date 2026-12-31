@@ -391,7 +391,7 @@ describe('createMarkupSerializer', () => {
         const start = performance.now()
 
         expect(doubled.findAll(value)).toEqual([])
-        // About 2 ms on a laptop.
+        // It takes about 2 ms.
         expect(performance.now() - start).toBeLessThan(500)
       })
     })
