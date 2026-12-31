@@ -400,8 +400,8 @@ export interface MentionsInputProps<
   /**
    * Where the suggestions render. By default that is the body of the input's document. An
    * element or a document puts them there, and `null` leaves them inside the input's own
-   * container. A function is called each time the suggestions render or are placed, so it
-   * can return an element that mounts after the input, such as `() => dialogRef.current`.
+   * container. A function is called each time the suggestions render, so it can return an
+   * element that mounts after the input, such as `() => dialogRef.current`.
    */
   suggestionsPortalHost?: SuggestionsPortalHost | (() => SuggestionsPortalHost | undefined)
   /**
