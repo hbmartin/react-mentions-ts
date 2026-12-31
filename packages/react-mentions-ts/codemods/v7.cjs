@@ -967,9 +967,26 @@ module.exports = function migrate(file, api, options = {}) {
   ).concat(placed.get(top) ?? [])
   if (declarations.length) {
     if (constants.size && !local('createMarkupSerializer') && !options.factoryInScope) {
-      declarations.unshift(
-        'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
-      )
+      // The factory joins the names that the file already imports from the library, after
+      // the last one: on a line of its own where that one has its own. Imports are hoisted,
+      // so this also serves the declarations above an import that comes later in the file.
+      const last = imports
+        .filter((node) => node.source.value === library.source.value && node.importKind !== 'type')
+        .flatMap((node) => node.specifiers)
+        .findLast((specifier) => specifier.type === 'ImportSpecifier')
+      if (last) {
+        const margin = /\n([\t ]*)$/u.exec(source.slice(0, last.start))
+        edits.push([
+          last.end,
+          last.end,
+          ',' + (margin ? eol + margin[1] : ' ') + 'createMarkupSerializer',
+        ])
+      } else {
+        // An import with no braces, such as a namespace, gets a line of its own.
+        declarations.unshift(
+          'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
+        )
+      }
     }
     if (above) {
       // The block takes the indentation of what it goes above.

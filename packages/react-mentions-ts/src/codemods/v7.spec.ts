@@ -344,7 +344,7 @@ describe('a stable definition', () => {
       }`)
     // The constants go below the imports that open the file; the later import stays.
     expect(output).toContain(
-      `import { Mention } from 'react-mentions-ts'\nimport { createMarkupSerializer } from "react-mentions-ts"\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n`
+      `import { Mention, createMarkupSerializer } from 'react-mentions-ts'\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n`
     )
     expect(output).toContain(`const preview = Editor()\n      import './setup'\n`)
     expect(run(output!).output).toBeUndefined()
@@ -361,7 +361,8 @@ describe('a stable definition', () => {
       import { Mention } from 'react-mentions-ts'
       const a = <Box><Mention trigger="#" markup="#__id__"/></Box>`)
     expect(output).toContain(
-      `'use client';\n      // A header.\n      import { createMarkupSerializer } from "react-mentions-ts"\n      const mentionSerializer1 = createMarkupSerializer("#__id__")\n      const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }${end}\n      ${statement}\n      import { Mention } from 'react-mentions-ts'`
+      // The import further down is hoisted, so it serves the constants above it.
+      `'use client';\n      // A header.\n      const mentionSerializer1 = createMarkupSerializer("#__id__")\n      const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }${end}\n      ${statement}\n      import { Mention, createMarkupSerializer } from 'react-mentions-ts'`
     )
     expect(run(output!).output).toBeUndefined()
   })
@@ -483,7 +484,7 @@ describe('a stable definition', () => {
 const a = <Box><Mention trigger="#" markup="#__id__" /></Box>`)
       expect(report).not.toHaveBeenCalled()
       expect(output).toContain(
-        `import { Mention } from 'react-mentions-ts' ${comment}\nimport { createMarkupSerializer } from "react-mentions-ts"\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n\nconst a = <Box><Mention definition={mentionDefinition1} trigger="#"`
+        `import { Mention, createMarkupSerializer } from 'react-mentions-ts' ${comment}\nconst mentionSerializer1 = createMarkupSerializer("#__id__")\nconst mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n\nconst a = <Box><Mention definition={mentionDefinition1} trigger="#"`
       )
       expect(run(output!).output).toBeUndefined()
     }
@@ -1540,12 +1541,106 @@ describe('names of a block', () => {
   })
 })
 
+describe('the import of createMarkupSerializer', () => {
+  const element = 'const a = <Box><Mention trigger="#" markup="#__id__" /></Box>'
+  const declared = 'const mentionSerializer1 = createMarkupSerializer("#__id__")'
+
+  it.each([
+    ['one name', '{ Mention }', '{ Mention, createMarkupSerializer }'],
+    ['a trailing comma', '{ Mention, }', '{ Mention, createMarkupSerializer, }'],
+    ['an alias', '{ Mention as M }', '{ Mention as M, createMarkupSerializer }'],
+    [
+      'a type among them',
+      '{ Mention, type MentionsInputProps }',
+      '{ Mention, type MentionsInputProps, createMarkupSerializer }',
+    ],
+    [
+      'a default beside them',
+      'Styles, { Mention, MentionsInput }',
+      'Styles, { Mention, MentionsInput, createMarkupSerializer }',
+    ],
+    [
+      'a line for each name',
+      '{\n  Mention,\n  MentionsInput,\n}',
+      '{\n  Mention,\n  MentionsInput,\n  createMarkupSerializer,\n}',
+    ],
+    [
+      'a line for each name and no trailing comma',
+      '{\n  Mention,\n  MentionsInput\n}',
+      '{\n  Mention,\n  MentionsInput,\n  createMarkupSerializer\n}',
+    ],
+  ])('joins the names the file imports from the library, with %s', (_name, before, after) => {
+    const tag = before.includes(' as M') ? element.replace('<Mention', '<M') : element
+    const { output } = run(`import ${before} from 'react-mentions-ts'\n${tag}\n`)
+
+    expect(output).toContain(`import ${after} from 'react-mentions-ts'\n${declared}\n`)
+    expect(output!.match(/createMarkupSerializer/gu)).toHaveLength(2)
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('joins the last of several imports from the library, and no type-only one', () => {
+    const { output } = run(
+      [
+        "import { Mention } from 'react-mentions-ts'",
+        "import { MentionsInput } from 'react-mentions-ts'",
+        "import type { MentionsInputProps } from 'react-mentions-ts'",
+        element,
+      ].join('\n')
+    )
+
+    expect(output).toContain(
+      [
+        "import { Mention } from 'react-mentions-ts'",
+        "import { MentionsInput, createMarkupSerializer } from 'react-mentions-ts'",
+        "import type { MentionsInputProps } from 'react-mentions-ts'",
+        declared,
+      ].join('\n')
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('keeps the line endings of a list with a line for each name', () => {
+    const { output } = run(
+      `import {\r\n  Mention,\r\n  MentionsInput,\r\n} from 'react-mentions-ts'\r\n${element}\r\n`
+    )
+
+    expect(output).toContain(
+      `import {\r\n  Mention,\r\n  MentionsInput,\r\n  createMarkupSerializer,\r\n} from 'react-mentions-ts'\r\n${declared}\r\n`
+    )
+    expect(output).not.toMatch(/(?<!\r)\n/u)
+  })
+
+  it('gets a line of its own when the file imports no name from the library', () => {
+    const options = { component: 'Mention' }
+    const { output } = run(
+      `import * as Mentions from 'react-mentions-ts'\nconst { Mention } = Mentions\n${element}\n`,
+      options
+    )
+
+    expect(output).toContain(
+      `import * as Mentions from 'react-mentions-ts'\nimport { createMarkupSerializer } from "react-mentions-ts"\n${declared}\n`
+    )
+    expect(run(output!, options).output).toBeUndefined()
+  })
+
+  it('is left alone when the file already imports it', () => {
+    const { output } = run(
+      `import { Mention, createMarkupSerializer as make } from 'react-mentions-ts'\n${element}\n`
+    )
+
+    expect(output).toContain(
+      `import { Mention, createMarkupSerializer as make } from 'react-mentions-ts'\nconst mentionSerializer1 = make("#__id__")\n`
+    )
+  })
+})
+
 describe('line endings', () => {
   it('changes none of the text it does not migrate', () => {
-    const before = `import { Mention } from 'react-mentions-ts'\n`
+    const imports = (names: string) => `import { ${names} } from 'react-mentions-ts'\n`
+    const before = imports('Mention, createMarkupSerializer')
     const after = `const b = <Box><Mention trigger="a\nb" /></Box>\r\nconst c = 1\n`
     const { output } = run(
-      `${before}const a = <Box><Mention trigger="#" markup="#__id__" /></Box>\r\n${after}`
+      `${imports('Mention')}const a = <Box><Mention trigger="#" markup="#__id__" /></Box>\r\n${after}`
     )
     expect(output!.startsWith(before)).toBe(true)
     expect(
@@ -1565,8 +1660,7 @@ describe('line endings', () => {
     const topOut = run(topMixed).output!
     expect(topOut).toBe(
       "import React from 'react'\n" +
-        "import { Mention } from 'react-mentions-ts'\r\n" +
-        'import { createMarkupSerializer } from "react-mentions-ts"\n' +
+        "import { Mention, createMarkupSerializer } from 'react-mentions-ts'\r\n" +
         'const mentionSerializer1 = createMarkupSerializer("#__id__")\n' +
         'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }\n\n' +
         'const a = <Box><Mention definition={mentionDefinition1} trigger="#" /></Box>\r\n'
@@ -1621,7 +1715,7 @@ describe('line endings', () => {
     const crOut = run(crOnly).output!
     expect(crOut).not.toContain('\n')
     expect(crOut).toContain(
-      "import { Mention } from 'react-mentions-ts'\rimport { createMarkupSerializer }"
+      "import { Mention, createMarkupSerializer } from 'react-mentions-ts'\rconst mentionSerializer1"
     )
     expect(run(crOut).output).toBeUndefined()
   })
@@ -1634,12 +1728,12 @@ describe('line endings', () => {
     'joins no added line with a stray CR above the imports of a file in %s',
     (_name, header, eol) => {
       const element = (props: string) => `const a = <Box><Mention ${props} /></Box>${eol}`
-      const imports = `${header}import { Mention } from 'react-mentions-ts'${eol}`
-      const { output } = run(imports + element('trigger="#" markup="#__id__"'))
+      const imports = (names: string) =>
+        `${header}import { ${names} } from 'react-mentions-ts'${eol}`
+      const { output } = run(imports('Mention') + element('trigger="#" markup="#__id__"'))
       expect(output).toBe(
         [
-          `${imports}import { createMarkupSerializer } from "react-mentions-ts"`,
-          'const mentionSerializer1 = createMarkupSerializer("#__id__")',
+          `${imports('Mention, createMarkupSerializer')}const mentionSerializer1 = createMarkupSerializer("#__id__")`,
           'const mentionDefinition1 = { kind: "#", serializer: mentionSerializer1 }',
           '',
           element('definition={mentionDefinition1} trigger="#"'),
