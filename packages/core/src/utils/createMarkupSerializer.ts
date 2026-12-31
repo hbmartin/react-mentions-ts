@@ -12,10 +12,16 @@ interface MarkupSerializerOptions {
    * contain capturing groups. Defaults to everything up to the character that follows the
    * placeholder in the markup, or, when nothing follows it, to one word in any script: letters,
    * combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and
-   * the zero-width non-joiner and joiner.
+   * the zero-width non-joiner and joiner. A placeholder that stands between an opening text
+   * and the other placeholder, as the display in `@[__display__](__id__)`, runs up to all of
+   * the text between the two (`](`), so it may hold a `]`, as in `Price [USD]`. From its
+   * first `]` on it holds no `@[`, and each `[` is closed before the next one.
    */
   readonly idPattern?: RegExp
-  /** What a display may contain; same rules and default as `idPattern`. */
+  /**
+   * What a display may contain; same rules and default as `idPattern`. The default takes
+   * line breaks, which `.` does not: write `[\s\S]` for any character.
+   */
   readonly displayPattern?: RegExp
 }
 

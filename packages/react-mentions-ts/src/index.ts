@@ -41,5 +41,6 @@ export type {
   MentionSerializerMatch,
   MentionSelection,
   MentionSelectionState,
+  RejectedPick,
   SlotClassName,
 } from 'react-mentions-ts-core'

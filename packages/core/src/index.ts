@@ -36,6 +36,7 @@ export type {
   MentionSerializerMatch,
   MentionSelection,
   MentionSelectionState,
+  RejectedPick,
   SlotClassName,
 } from './types'
 export { default as createMarkupSerializer } from './utils/createMarkupSerializer'

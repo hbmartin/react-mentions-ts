@@ -1138,7 +1138,7 @@ describe('MentionsInput', () => {
       singleLine?: boolean
       inputRef?: React.Ref<MentionsInputHandle>
       children: MentionsInputProps['children']
-    } & Pick<MentionsInputProps, 'rejectedPickKey' | 'onKeyDown'>) => {
+    } & Pick<MentionsInputProps, 'rejectedPickKey' | 'onKeyDown' | 'onRejectedPick'>) => {
       const [value, setValue] = React.useState(initialValue)
       return (
         <MentionsInput
@@ -1241,6 +1241,193 @@ describe('MentionsInput', () => {
         })
         expect(textarea.value).toBe('hi @a')
         expect(onMentionsChange).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    describe('onRejectedPick', () => {
+      it('gets a pick that does not read back, and nothing is reported', async () => {
+        const onMentionsChange = vi.fn()
+        const onRejectedPick = vi.fn()
+        const reportError = vi.fn()
+        vi.stubGlobal('reportError', reportError)
+        try {
+          render(
+            <PickInput
+              initialValue="hi @An"
+              onMentionsChange={onMentionsChange}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention trigger="@" data={[{ id: 'a)b', display: 'Ann', team: 'west' }]} />
+            </PickInput>
+          )
+
+          const textarea = await pickFirstAt(6)
+          await waitFor(() => {
+            expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
+          })
+          expect(textarea.value).toBe('hi @An')
+          expect(onMentionsChange).not.toHaveBeenCalled()
+          expect(reportError).not.toHaveBeenCalled()
+          expect(onRejectedPick).toHaveBeenCalledOnce()
+          expect(onRejectedPick).toHaveBeenCalledWith({
+            kind: '@',
+            choice: { id: 'a)b', display: 'Ann', team: 'west' },
+            reason: 'id',
+            error: expect.any(TypeError),
+          })
+          // The kind and the reason only, as without the callback.
+          const { message } = (onRejectedPick.mock.calls[0][0] as { error: TypeError }).error
+          expect(message).toBe(`A "@" pick doesn't read back as that mention: its id is cut short`)
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+
+      it('gets what the serializer threw for the pick', async () => {
+        const onRejectedPick = vi.fn()
+        const reportError = vi.fn()
+        vi.stubGlobal('reportError', reportError)
+        try {
+          render(
+            <PickInput
+              initialValue="hi @a"
+              onMentionsChange={vi.fn()}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention
+                definition={{
+                  kind: 'handle',
+                  serializer: createPlainTextSerializer('@', { idPattern: /a|a-b/ }),
+                }}
+                trigger="@"
+                data={() => [{ id: 'a-b', display: 'A-B' }]}
+              />
+            </PickInput>
+          )
+
+          await pickFirstAt(5)
+          await waitFor(() => {
+            expect(onRejectedPick).toHaveBeenCalledOnce()
+          })
+          expect(onRejectedPick).toHaveBeenCalledWith({
+            kind: 'handle',
+            choice: { id: 'a-b', display: 'A-B' },
+            reason: 'serializer',
+            error: expect.any(TypeError),
+          })
+          expect(reportError).not.toHaveBeenCalled()
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+
+      it('can change the text, and the list it opens stays open', async () => {
+        const inputRef = React.createRef<MentionsInputHandle>()
+        const onRejectedPick = vi.fn(() => {
+          inputRef.current?.insertText(' @b')
+        })
+        vi.stubGlobal('reportError', vi.fn())
+        try {
+          render(
+            <PickInput
+              initialValue="hi @a"
+              inputRef={inputRef}
+              onMentionsChange={vi.fn()}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention
+                trigger="@"
+                data={(query: string) =>
+                  query === 'a' ? [{ id: 'a)b', display: 'Ann' }] : [{ id: 'bo', display: 'Bo' }]
+                }
+              />
+            </PickInput>
+          )
+
+          const textarea = await pickFirstAt(5)
+          await waitFor(() => {
+            expect(textarea.value).toBe('hi @a @b')
+          })
+          await waitFor(() => {
+            expect(
+              screen.getAllByRole('option', { hidden: true }).map((option) => option.textContent)
+            ).toEqual(['Bo'])
+          })
+          expect(onRejectedPick).toHaveBeenCalledOnce()
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+
+      it('leaves a serializer that throws while typing to reportError', () => {
+        const base = createMarkupSerializer('@[__display__](__id__)')
+        const serializer: MentionSerializer = {
+          ...base,
+          findAll: (value) => {
+            if (value.includes('boom')) {
+              throw new RangeError('boom')
+            }
+            return base.findAll(value)
+          },
+        }
+        const onRejectedPick = vi.fn()
+        const reportError = vi.fn()
+        vi.stubGlobal('reportError', reportError)
+        try {
+          render(
+            <PickInput initialValue="hi" onMentionsChange={vi.fn()} onRejectedPick={onRejectedPick}>
+              <Mention definition={{ kind: '@', serializer }} trigger="@" data={[]} />
+            </PickInput>
+          )
+
+          const textarea = screen.getByRole<HTMLTextAreaElement>('combobox')
+          fireEvent.change(textarea, {
+            target: { value: 'hi boom', selectionStart: 7, selectionEnd: 7 },
+          })
+
+          expect(reportError).toHaveBeenCalledOnce()
+          expect(reportError).toHaveBeenCalledWith(expect.any(RangeError))
+          expect(onRejectedPick).not.toHaveBeenCalled()
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+    })
+
+    it('picks a name that holds ] with the default format, and shows a saved one', async () => {
+      const onMentionsChange = vi.fn()
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        const { unmount } = render(
+          <PickInput initialValue="@Pri" onMentionsChange={onMentionsChange}>
+            <Mention trigger="@" data={[{ id: 'price', display: 'Price [USD]' }]} />
+          </PickInput>
+        )
+
+        const textarea = await pickFirstAt(4)
+        await waitFor(() => {
+          expect(textarea.value).toBe('Price [USD]')
+        })
+        expect(reportError).not.toHaveBeenCalled()
+        expect(onMentionsChange).toHaveBeenCalledOnce()
+        expect(onMentionsChange.mock.calls[0][0]).toMatchObject({
+          value: '@[Price [USD]](price)',
+          cause: { type: 'pick', mention: { id: 'price', display: 'Price [USD]' } },
+        })
+        unmount()
+
+        render(
+          <PickInput
+            initialValue="Sum of @[Price [USD]](price)"
+            onMentionsChange={onMentionsChange}
+          >
+            <Mention trigger="@" data={[]} />
+          </PickInput>
+        )
+        expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Sum of Price [USD]')
       } finally {
         vi.unstubAllGlobals()
       }

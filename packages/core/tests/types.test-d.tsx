@@ -17,6 +17,7 @@ import type {
   MentionDefinition,
   MentionsInputChangeEvent,
   MentionsInputChangeHandler,
+  RejectedPick,
 } from 'react-mentions-ts-core'
 
 const people = [{ id: 'ada', display: 'Ada' }]
@@ -162,6 +163,40 @@ describe('what a pick reports', () => {
       expectTypeOf(choice?.team).toEqualTypeOf<unknown>()
     }
     assertType(plain)
+  })
+})
+
+describe('what a refused pick reports', () => {
+  type Person = { team: string }
+
+  it('carries the choice with the fields of the data, the kind, the reason and the error', () => {
+    assertType(
+      <MentionsInput<Person>
+        onRejectedPick={(pick) => {
+          expectTypeOf(pick).toEqualTypeOf<RejectedPick<Person>>()
+          expectTypeOf(pick.kind).toEqualTypeOf<string>()
+          expectTypeOf(pick.choice.team).toEqualTypeOf<string>()
+          expectTypeOf(pick.choice.id).toEqualTypeOf<string | number>()
+          expectTypeOf(pick.choice.display).toEqualTypeOf<string>()
+          expectTypeOf(pick.reason).toEqualTypeOf<
+            'serializer' | 'id' | 'display' | 'markup' | 'context'
+          >()
+          expectTypeOf(pick.error).toEqualTypeOf<unknown>()
+          // @ts-expect-error The ranges of the list's match are not part of the item.
+          assertType(pick.choice.highlights)
+        }}
+      >
+        <Mention<Person> data={[{ id: 1, team: 'core' }]} />
+      </MentionsInput>
+    )
+  })
+
+  it('knows only the id and display of an item with no type', () => {
+    const plain = (pick: RejectedPick) => {
+      expectTypeOf(pick.choice.id).toEqualTypeOf<string | number>()
+      expectTypeOf(pick.choice.team).toEqualTypeOf<unknown>()
+    }
+    assertType(<MentionsInput onRejectedPick={plain}>{<Mention data={people} />}</MentionsInput>)
   })
 })
 

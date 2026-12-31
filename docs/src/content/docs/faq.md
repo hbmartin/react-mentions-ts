@@ -19,9 +19,9 @@ In Next.js App Router, add `'use client'` to any file that imports `MentionsInpu
 
 Three rules: (1) do not include the global `/g` flag — the internal clone shares `lastIndex` and will skip matches; (2) anchor with `$` so it only matches at the cursor position; (3) expose exactly two capture groups — the first for trigger + query (e.g. `@mention`), the second for the query alone (e.g. `mention`). If you just need spaces or accent-insensitivity, use [`makeTriggerRegex`](../advanced/#maketriggerregex) instead of rolling your own.
 
-## Mention IDs containing `)` or `]` corrupt my markup
+## Can a name or an id hold `]` or `)`?
 
-The default template `@[__display__](__id__)` uses `)` as a terminator. Either switch to a template that can't collide with your IDs, or implement a custom `MentionSerializer` that encodes reserved characters. See [Custom serializer for IDs containing `)`](../advanced/#custom-serializer-for-ids-containing-).
+With the default template `@[__display__](__id__)`, a name can hold `]`, as in `Price [USD]`, and `(` or `)`. It can't hold `](`; nor, after its first `]`, `@[` or a `[` with no `]` before the next `[`, as in `a] [b`. An id can hold `]`, and is read up to the first `)`, so it can't hold one. Picking a suggestion whose name or id can't be stored inserts nothing, rather than store markup that reads back as something else; pass [`onRejectedPick`](../advanced/#picks-that-cant-be-stored) to be told, and to tell the person. To store such names and ids, pass a `displayPattern` or an `idPattern` to [`createMarkupSerializer`](../advanced/#createmarkupserializer), switch to a template that can't collide with them, or write a `MentionSerializer` that encodes the reserved characters, as in [Custom serializer for IDs containing `)`](../advanced/#custom-serializer-for-ids-containing-).
 
 ## Async requests aren't cancelling
 

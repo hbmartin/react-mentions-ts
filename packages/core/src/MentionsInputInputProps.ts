@@ -17,6 +17,7 @@ const HANDLED_PROPS: Array<keyof MentionsInputProps> = [
   'onSelect',
   'onMentionBlur',
   'onMentionsChange',
+  'onRejectedPick',
   'onMentionSelectionChange',
   'onBlur',
   'onChange',

@@ -80,6 +80,8 @@ Both packages require Node 24 or later (`engines.node: ">=24.0.0"`), for install
 
 Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. This README describes `react-mentions-ts`.
 
+The two are published together, and `react-mentions-ts` depends on the core at exactly its own version. If your package manager holds new releases back for a time, as pnpm's `minimumReleaseAge` does, a fresh release of `react-mentions-ts` installs only once both packages have passed that age, or with both names in the rule's exceptions (`minimumReleaseAgeExclude` in pnpm).
+
 ## Quick Start
 
 ### Basic usage
@@ -194,6 +196,7 @@ The `MentionsInput` component supports the following props:
 | inputComponent             | React component                                           | undefined        | Allows the use of a custom input component                                                                                                                                                                                                                                      |
 | suggestionsDisplay         | `'overlay' \| 'inline'`                                   | `'overlay'`      | Choose between the traditional suggestions overlay and inline autocomplete hints                                                                                                                                                                                                |
 | rejectedPickKey            | `'consume' \| 'native'`                                   | `'consume'`      | What Enter, Tab or inline ArrowRight does when its pick can't be stored. `'native'`, or a modifier key held, lets the key act as with no list open. The list stays closed until the text or caret changes                                                                       |
+| onRejectedPick             | function (pick: RejectedPick)                             | `undefined`      | Called when a pick inserts nothing because it can't be stored, with `{ kind, choice, reason, error }`. With it set, the error does not go to `reportError`. See [Picks that can't be stored](#picks-that-cant-be-stored)                                                        |
 | spellCheck                 | boolean                                                   | the browser's    | Controls browser spell checking on the underlying input. Not set by default, so the browser decides; pass `false` to turn it off                                                                                                                                                |
 | className                  | string                                                    | `undefined`      | Class of the root element                                                                                                                                                                                                                                                       |
 | classNames                 | `MentionsInputClassNames`                                 | `undefined`      | A class for each inner slot, such as the input, the highlighter and the suggestions; see [CSS Class Names](#css-class-names)                                                                                                                                                    |
@@ -513,7 +516,13 @@ serializer.findAll('Hello :wave and :smile')
 // ]
 ```
 
-A placeholder followed by a character in the template (`__id__` in `@[__display__](__id__)`) matches everything up to that character. A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids. For anything else, such as ids with symbols (`:+1`), pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
+A placeholder followed by a character in the template matches everything up to that character: `__id__` in `@[__display__](__id__)` is read up to the first `)`, so an id can't hold one.
+
+A placeholder that stands between an opening text and a closing text of two or more characters, as `__display__` does between `@[` and `](`, may hold the first character of the closing text: `Price [USD]` and `a] b` are read whole. Three things still can't be in such a name: the whole closing text `](`, and, after its first `]`, the opening text `@[` or a `[` with no `]` before the next `[`. Those limits keep a stray `@[x]` in the text from taking in a mention that follows it. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
+
+A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
+
+For anything else, such as ids with symbols (`:+1`) or names with `](` in them, pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. Without the `s` flag a `.` matches no line break, so a pattern such as `/.+?/` skips a name that holds one: write `[\s\S]` where any character may stand. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
 
 ```ts
 createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
@@ -544,7 +553,7 @@ usernames.findAll('thanks @alice, mail bob@example.com')
 
 The definition leaves its `kind` out, so the kind is the trigger, `'@'`. Saved text has no trigger to go by: give `MentionsText` and `parseMentionsMarkup` the kind too, as in `{ kind: '@', serializer: usernames }`.
 
-A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`. Picking a suggestion with such an id inserts nothing, and the error goes to `reportError` (the console, and `window.onerror`). It is the error the serializer threw, unchanged: a message can quote the id and the display, as this one does, so what it says, and what your error handler does with it, is up to your app. With any serializer, a pick whose markup doesn't read back as that mention where it lands, such as `#news` running into the `ice` after it, inserts nothing either, and `reportError` gets a `TypeError` that names only the mention's kind. Either way, the Enter, Tab or inline ArrowRight that made the pick does nothing else. With `rejectedPickKey="native"`, or with Shift, Ctrl, Alt or Cmd held, it does what it would with no list open instead, such as add a line break or submit the form.
+A mention starts at the start of the text, after white space, or after an opening bracket or quote, as in `(@alice)`; so `bob@example.com` and `bob+@example.com` stay text. Without `idPattern`, an id is a word in any script: letters, combining marks (the vowel signs in `@नीरा`, or `@café` written with a combining accent), Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner. `insert` throws for an id that doesn't read back as the same mention, rather than store one that reads back as another: `john doe` reads back as `john`, and with `idPattern: /a|a-b/`, `a-b` reads back as `a`. Picking a suggestion with such an id inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
 
 Mentions stored this way are edited as ordinary text; see [Mentions stored as shown](#mentions-stored-as-shown).
 
@@ -557,6 +566,43 @@ A mention whose stored text is exactly what the input shows, such as a plain-tex
 - The caret can sit inside one, and Backspace removes one character. Picking a suggestion with the caret inside one (`@al|ice`) replaces the whole mention. With `suggestionsDisplay="inline"`, the caret inside one shows the suggestions list rather than a hint, which would cover the rest of the mention.
 - Typing and deleting characters report `cause.type === 'input'` with no atomic removal. Picking reports `cause.type === 'pick'`.
 - While the caret is inside one, the highlighter draws it as plain text, so its classes and `data-mention-selection` are not applied until the caret leaves. `onMentionSelectionChange` still reports it as `inside`.
+
+### Picks that can't be stored
+
+A pick inserts nothing when its mention can't be stored, rather than store text that reads back as another mention or as none:
+
+- the serializer's `insert` throws, as [`createPlainTextSerializer`](#createplaintextserializer) does for the id `john doe`;
+- the markup doesn't read back as that mention on its own: in the default format, an id that holds `)` reads back cut short, and so does a display that holds `](`;
+- the markup reads back on its own but not where it lands, as `#news` doesn't right before `ice`.
+
+The Enter, Tab or inline ArrowRight that made the pick does nothing else. With [`rejectedPickKey="native"`](#mentionsinput-props), or with Shift, Ctrl, Alt or Cmd held, it does what it would with no list open instead, such as add a line break or submit the form. The list stays closed until the text or the caret changes.
+
+By default the error goes to `reportError` (the console, and `window.onerror`). It is what the serializer threw, unchanged, or a `TypeError` that names the mention's kind and what failed, and quotes no value. An error that a serializer throws can quote the id and the display, as the plain-text serializer's does, so what it says, and what your error handler does with it, is up to your app.
+
+To tell the person instead, pass `onRejectedPick`. With it set, nothing goes to `reportError` for a pick:
+
+```tsx
+<MentionsInput
+  value={value}
+  onMentionsChange={(change) => setValue(change.value)}
+  onRejectedPick={({ choice, reason }) =>
+    setNotice(`${choice.display} can't be mentioned here (${reason})`)
+  }
+>
+  <Mention trigger="@" data={users} />
+</MentionsInput>
+```
+
+It is called with `{ kind, choice, reason, error }`: the kind of the `Mention`, the suggestion that was picked, why, and the error that `reportError` would have got.
+
+| `reason`            | What happened                                                               |
+| ------------------- | --------------------------------------------------------------------------- |
+| `'serializer'`      | The serializer's `insert` threw                                             |
+| `'id'`, `'display'` | That part reads back cut short                                              |
+| `'markup'`          | The markup doesn't read back as that mention on its own, for another reason |
+| `'context'`         | The markup reads back on its own, but not where it lands                    |
+
+A serializer that throws while a person types or pastes, with no pick, still reports to `reportError`. The type of the argument is exported as `RejectedPick`.
 
 ### `MentionSerializer` Interface
 
@@ -891,8 +937,8 @@ In Next.js App Router, add `'use client'` to any file that imports `MentionsInpu
 **My custom `trigger` RegExp isn't matching.**
 Supply a definition. Anchor the match to the caret with `$`, capture the replacement in group 1 and the search query in group 2. Triggers see visible text after the last atomic mention.
 
-**Mention IDs containing `)` or `]` corrupt my markup.**
-The default template `@[__display__](__id__)` uses `)` as a terminator. Either switch to a template that can't collide with your IDs, or implement a custom `MentionSerializer` that encodes reserved characters. See [Custom serializer for IDs containing `)`](#custom-serializer-for-ids-containing-).
+**Can a name or an id hold `]` or `)`?**
+With the default template `@[__display__](__id__)`, a name can hold `]`, as in `Price [USD]`, and `(` or `)`. It can't hold `](`; nor, after its first `]`, `@[` or a `[` with no `]` before the next `[`, as in `a] [b`. An id can hold `]`, and is read up to the first `)`, so it can't hold one. Picking a suggestion whose name or id can't be stored inserts nothing, rather than store markup that reads back as something else; pass [`onRejectedPick`](#picks-that-cant-be-stored) to be told, and to tell the person. To store such names and ids, pass a `displayPattern` or an `idPattern` to [`createMarkupSerializer`](#createmarkupserializer), switch to a template that can't collide with them, or write a `MentionSerializer` that encodes the reserved characters, as in [Custom serializer for IDs containing `)`](#custom-serializer-for-ids-containing-).
 
 **Async requests aren't cancelling.**
 You must forward the `signal` from `MentionSearchContext` into `fetch` (or your HTTP client's equivalent). Without it, stale responses will race and overwrite the active query's results.

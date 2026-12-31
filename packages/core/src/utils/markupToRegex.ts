@@ -14,14 +14,41 @@ export const DEFAULT_TRAILING_PLACEHOLDER_PATTERN = `${WORD_CHARACTER_CLASS}+`
 const PLACEHOLDER_PATTERN = /__(?:display|id)__/g
 
 const getPlaceholderGroup = (markup: string, placeholder: string): string => {
-  const rest = markup.slice(markup.indexOf(placeholder) + placeholder.length)
+  const start = markup.indexOf(placeholder)
+  const rest = markup.slice(start + placeholder.length)
   const nextCodePoint = rest.codePointAt(0)
 
   if (nextCodePoint === undefined) {
     return `(${DEFAULT_TRAILING_PLACEHOLDER_PATTERN})`
   }
 
-  return `([^${escapeRegexClass(String.fromCodePoint(nextCodePoint))}]+?)`
+  // Everything up to the character that follows the placeholder.
+  const close = String.fromCodePoint(nextCodePoint)
+  const upToClose = `[^${escapeRegexClass(close)}]`
+  const opener = markup.slice(0, start)
+  // Its last code point, not the second half of an emoji.
+  const open = /[\s\S]$/u.exec(opener)?.[0]
+  const other = placeholder === PLACEHOLDERS.display ? PLACEHOLDERS.id : PLACEHOLDERS.display
+  const otherStart = rest.indexOf(other)
+  // What ends the placeholder after `close`, up to the other placeholder: the `(` of `](`.
+  const tail = rest.slice(close.length, Math.max(otherStart, 0))
+
+  if (open === undefined || open === close || tail === '' || opener.includes(other)) {
+    return `(${upToClose}+?)`
+  }
+
+  // Between an opening text and the other placeholder, as the display in
+  // `@[__display__](__id__)`, the closing character can be part of the text when the rest
+  // of what ends the placeholder doesn't follow it: `Price [USD]` and `a] b` are displays.
+  // Up to its first closing character the text is read as above, so a text that was read
+  // before reads the same. From there on it holds no opening text (`@[`), and an opening
+  // character (`[`) is closed before the next one: the mentions after a stray `@[x]` or
+  // `#[x]` stay mentions, and a failed read stops at the next opening text.
+  const closing = `${escapeRegex(close)}(?!${escapeRegex(tail)})`
+  const plain = `[^${escapeRegexClass(open)}${escapeRegexClass(close)}]`
+  const more = `(?!${escapeRegex(opener)})(?:${plain}|(?:${escapeRegex(open)}${plain}*)?${closing})`
+
+  return `((?!${escapeRegex(close + tail)})${upToClose}*?(?:${closing}(?:${more})*)?)`
 }
 
 /**

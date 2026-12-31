@@ -21,9 +21,41 @@ describe('#markupToRegex', () => {
     expect(id).toEqual('1')
   })
 
-  it('should only should stop matching the placeholder group once we hit the char after the placeholder in the markup', () => {
+  it('reads the closing character as text when the rest of what ends the placeholder does not follow it', () => {
     const regex = markupToRegex('@[__display__](foo:__id__)')
-    expect(regex.exec('Hi @[Foo], how are you ](foo:1)')).toEqual(null)
+
+    const [mention, display, id] = regex.exec('Hi @[Foo], how are you ](foo:1)') ?? []
+
+    expect(mention).toEqual('@[Foo], how are you ](foo:1)')
+    expect(display).toEqual('Foo], how are you ')
+    expect(id).toEqual('1')
+  })
+
+  it('stops at the closing character when it alone ends the placeholder', () => {
+    expect(markupToRegex('<@__id__|__display__>').source).toBe(String.raw`<@([^|]+?)\|([^>]+?)>`)
+    expect(markupToRegex('[tag id=__id__ /]').source).toBe(String.raw`\[tag id=([^ ]+?) \/\]`)
+    // The id of the default format ends at `)`, as before.
+    expect(markupToRegex('@[__display__](__id__)').source).toMatch(/\\\]\\\(\(\[\^\)\]\+\?\)\\\)$/)
+  })
+
+  it.each([
+    // Nothing opens the first placeholder, so no opening text could end a failed read.
+    ['__display__](__id__)', String.raw`([^\]]+?)\]\(([^)]+?)\)`],
+    // The same character opens and closes it.
+    ['|__display__||__id__|', String.raw`\|([^|]+?)\|\|([^|]+?)\|`],
+    // The text after the first placeholder holds no second one: the repeated `__id__` is text.
+    ['__id__:[__display__](__id__)', String.raw`([^:]+?):\[([^\]]+?)\]\(__id__\)`],
+  ])('keeps the group of %s as it was', (markup, source) => {
+    expect(markupToRegex(markup).source).toBe(source)
+  })
+
+  it('builds the group between an opening text and the other placeholder from the template', () => {
+    expect(markupToRegex('@[__display__](__id__)').source).toBe(
+      String.raw`@\[((?!\]\()[^\]]*?(?:\](?!\()(?:(?!@\[)(?:[^\[\]]|(?:\[[^\[\]]*)?\](?!\()))*)?)\]\(([^)]+?)\)`
+    )
+    // An id that comes first is read the same way, and so are characters outside the BMP.
+    expect(markupToRegex('(__id__)[__display__]').exec('(a)b)[Ada]')?.[1]).toBe('a)b')
+    expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a] b]😀(1)')?.[1]).toBe('a] b')
   })
 
   it('should parse regex that doesn\'t use "display"', () => {

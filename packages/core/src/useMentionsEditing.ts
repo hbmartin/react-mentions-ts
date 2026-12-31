@@ -150,7 +150,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           dismiss()
         }
         if (reported(result.reason)) {
-          ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
+          // An app that takes refused picks has handled this one: nothing is reported.
+          if (result.pick && props.onRejectedPick) {
+            props.onRejectedPick({ ...result.pick, error: result.error })
+          } else {
+            ;(globalThis as { reportError?: (error: unknown) => void }).reportError?.(result.error)
+          }
         }
         return false
       }
