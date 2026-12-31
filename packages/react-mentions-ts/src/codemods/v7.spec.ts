@@ -1628,6 +1628,70 @@ describe('the import of createMarkupSerializer', () => {
     expect(run(output!, options).output).toBeUndefined()
   })
 
+  it('skips a separate inline-type-only import in favor of a value import', () => {
+    const { output } = run(
+      [
+        "import { Mention } from 'react-mentions-ts'",
+        "import { type MentionsInputProps } from 'react-mentions-ts'",
+        element,
+      ].join('\n')
+    )
+
+    expect(output).toContain(
+      [
+        "import { Mention, createMarkupSerializer } from 'react-mentions-ts'",
+        "import { type MentionsInputProps } from 'react-mentions-ts'",
+        declared,
+      ].join('\n')
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('joins a multiline value import that ends with an inline type specifier', () => {
+    const { output } = run(
+      [
+        'import {',
+        '  Mention,',
+        '  type MentionsInputProps,',
+        "} from 'react-mentions-ts'",
+        element,
+      ].join('\n')
+    )
+
+    expect(output).toContain(
+      [
+        'import {',
+        '  Mention,',
+        '  type MentionsInputProps,',
+        '  createMarkupSerializer,',
+        "} from 'react-mentions-ts'",
+        declared,
+      ].join('\n')
+    )
+    expect(run(output!).output).toBeUndefined()
+  })
+
+  it('gets a line of its own when the file only has an inline-type-only import from the library', () => {
+    const options = { component: 'Mention' }
+    const { output } = run(
+      [
+        "import { type MentionsInputProps } from 'react-mentions-ts'",
+        'declare const Mention: unknown',
+        element,
+      ].join('\n'),
+      options
+    )
+
+    expect(output).toContain(
+      [
+        "import { type MentionsInputProps } from 'react-mentions-ts'",
+        'import { createMarkupSerializer } from "react-mentions-ts"',
+        declared,
+      ].join('\n')
+    )
+    expect(run(output!, options).output).toBeUndefined()
+  })
+
   it('is left alone when the file already imports it', () => {
     const { output } = run(
       `import { Mention, createMarkupSerializer as make } from 'react-mentions-ts'\n${element}\n`

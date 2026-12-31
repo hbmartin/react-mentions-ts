@@ -148,7 +148,7 @@ const serializer = createMarkupSerializer(':__id__')
 
 A placeholder followed by a character in the template matches everything up to that character: `__id__` in `@[__display__](__id__)` is read up to the first `)`, so an id can't hold one.
 
-A placeholder that stands between an opening text and a closing text of two or more characters, as `__display__` does between `@[` and `](`, may hold its two brackets in pairs: `Price [USD]`, `items[0]` and `a [b] c [d]` are read whole. Once such a name holds a `]`, each `[` and `]` in it belongs to a pair with no bracket inside, so `a] b`, `[[x]]` and `a [b] [c` can't be stored. Nor can a name with `](`, also where more than that ends the name, as in `@[__display__](user:__id__)`. Those limits keep a stray `@[x]` in the text, or the `#[x]` of another `Mention`, from taking in a mention beside it. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
+A placeholder that stands between an opening text and a closing text of two or more characters before the other placeholder, as `__display__` does between `@[` and `](` in `@[__display__](__id__)`, may hold its two brackets in pairs: `Price [USD]`, `items[0]` and `a [b] c [d]` are read whole. Once such a name holds a `]`, each `[` and `]` in it belongs to a pair with no bracket inside, so `a] b`, `[[x]]` and `a [b] [c` can't be stored. Nor can a name with `](`, also where more than that ends the name, as in `@[__display__](user:__id__)`. Those limits keep a stray `@[x]` in the text, or the `#[x]` of another `Mention`, from taking in a mention beside it. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
 
 A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
 
@@ -169,7 +169,7 @@ Keep the serializer stable and pass it in the definition.
 
 A pick inserts nothing when its mention can't be stored, rather than store text that reads back as another mention or as none:
 
-- the serializer's `insert` throws, as [`createPlainTextSerializer`](https://github.com/hbmartin/react-mentions-ts#createplaintextserializer) does for the id `john doe`;
+- a serializer throws while inserting or parsing the pick, as [`createPlainTextSerializer`](https://github.com/hbmartin/react-mentions-ts#createplaintextserializer) does for the id `john doe`;
 - the markup doesn't read back as that mention on its own: in the default format, an id that holds `)` reads back cut short, and so does a display that holds `](`, and a display with a `]` that closes no `[`, as in `a] b`, isn't read at all;
 - the markup reads back on its own but not where it lands, as `#news` doesn't right before `ice`.
 
@@ -193,12 +193,12 @@ To tell the person instead, pass `onRejectedPick`. With it set, nothing goes to 
 
 It is called with `{ kind, choice, reason, error }`: the kind of the `Mention`, the suggestion that was picked, why, and the error that `reportError` would have got.
 
-| `reason`            | What happened                                                               |
-| ------------------- | --------------------------------------------------------------------------- |
-| `'serializer'`      | The serializer's `insert` threw                                             |
-| `'id'`, `'display'` | That part reads back cut short                                              |
-| `'markup'`          | The markup doesn't read back as that mention on its own, for another reason |
-| `'context'`         | The markup reads back on its own, but not where it lands                    |
+| `reason`            | What happened                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `'serializer'`      | A serializer threw while inserting or parsing the pick                                                              |
+| `'id'`, `'display'` | That part reads back cut short (a non-empty prefix of the given value)                                              |
+| `'markup'`          | The markup doesn't read back as that mention on its own (for example, a leading delimiter or another parse failure) |
+| `'context'`         | The markup reads back on its own, but not where it lands                                                            |
 
 A serializer that throws while a person types or pastes, with no pick, still reports to `reportError`. The type of the argument is exported as `RejectedPick`.
 

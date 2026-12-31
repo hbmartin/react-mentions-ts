@@ -2,6 +2,19 @@
 // Migrate static Mention definitions without changing persisted markup. A trigger or markup
 // held in a const of the same file is read from there, and each definition becomes a module
 // constant below the imports.
+const findLastValueImportSpecifier = (imports, sourceValue) =>
+  imports
+    .filter(
+      (node) =>
+        node.source.value === sourceValue &&
+        node.importKind !== 'type' &&
+        node.specifiers.some(
+          (specifier) => specifier.type === 'ImportSpecifier' && specifier.importKind !== 'type'
+        )
+    )
+    .flatMap((node) => node.specifiers)
+    .findLast((specifier) => specifier.type === 'ImportSpecifier')
+
 module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
   // recast normalizes line endings to LF before assigning AST offsets, so the edits are found
@@ -977,10 +990,7 @@ module.exports = function migrate(file, api, options = {}) {
       // The factory joins the names that the file already imports from the library, after
       // the last one: on a line of its own where that one has its own. Imports are hoisted,
       // so this also serves the declarations above an import that comes later in the file.
-      const last = imports
-        .filter((node) => node.source.value === library.source.value && node.importKind !== 'type')
-        .flatMap((node) => node.specifiers)
-        .findLast((specifier) => specifier.type === 'ImportSpecifier')
+      const last = findLastValueImportSpecifier(imports, library.source.value)
       if (last) {
         const margin = /\n([\t ]*)$/u.exec(source.slice(0, last.start))
         edits.push([

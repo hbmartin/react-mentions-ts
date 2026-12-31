@@ -8,7 +8,7 @@ For each dependency alert:
 
 1. Run `pnpm why <package>` from the root workspace.
 2. Run `pnpm --dir docs why <package>` when the alert is in the docs lockfile.
-3. Prefer an update, override, or replacement that keeps `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm dupes` passing.
+3. Prefer an update, override, or replacement that keeps `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm fallow` passing.
 4. If no safer update exists, document why the package is dev/docs-only and why replacing it would be broader than the alert risk.
 
 Current accepted tooling-only alerts:

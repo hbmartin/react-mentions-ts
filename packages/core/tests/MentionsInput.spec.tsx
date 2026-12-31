@@ -1394,6 +1394,72 @@ describe('MentionsInput', () => {
           vi.unstubAllGlobals()
         }
       })
+
+      it('calls onRejectedPick when picking a suggestion by mouse click and does not leak the prop to the input', async () => {
+        const onMentionsChange = vi.fn()
+        const onRejectedPick = vi.fn()
+        const reportError = vi.fn()
+        vi.stubGlobal('reportError', reportError)
+        try {
+          render(
+            <PickInput
+              initialValue="hi @Ops"
+              onMentionsChange={onMentionsChange}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention trigger="@" data={[{ id: 'ops', display: 'Ops] West' }]} />
+            </PickInput>
+          )
+
+          const textarea = await openAt(7)
+          expect(textarea).not.toHaveAttribute('onrejectedpick')
+          const option = screen.getByRole('option', { hidden: true })
+          fireEvent.click(option)
+
+          await waitFor(() => {
+            expect(onRejectedPick).toHaveBeenCalledOnce()
+          })
+          expect(onRejectedPick).toHaveBeenCalledWith({
+            kind: '@',
+            choice: { id: 'ops', display: 'Ops] West' },
+            reason: 'markup',
+            error: expect.any(TypeError),
+          })
+          expect(textarea.value).toBe('hi @Ops')
+          expect(onMentionsChange).not.toHaveBeenCalled()
+          expect(reportError).not.toHaveBeenCalled()
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+
+      it('forwards the key to onKeyDown when paired with rejectedPickKey="native"', async () => {
+        const onRejectedPick = vi.fn()
+        const onKeyDown = vi.fn()
+        vi.stubGlobal('reportError', vi.fn())
+        try {
+          render(
+            <PickInput
+              initialValue="hi @An"
+              rejectedPickKey="native"
+              onKeyDown={onKeyDown}
+              onMentionsChange={vi.fn()}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention trigger="@" data={[{ id: 'a)b', display: 'Ann' }]} />
+            </PickInput>
+          )
+
+          await pickFirstAt(6)
+          await waitFor(() => {
+            expect(onRejectedPick).toHaveBeenCalledOnce()
+          })
+          expect(onKeyDown).toHaveBeenCalledOnce()
+          expect(onKeyDown.mock.calls[0][0].defaultPrevented).toBe(false)
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
     })
 
     it('picks a name that holds ] with the default format, and shows a saved one', async () => {

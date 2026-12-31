@@ -13,7 +13,7 @@ export const checkoutOf = (page: string): string | null => {
 }
 
 /** How `bombadil trace` ended, and what it printed. */
-export interface ReaderResult {
+interface ReaderResult {
   readonly status: number | null
   readonly signal: string | null
   readonly error?: Error
@@ -21,7 +21,7 @@ export interface ReaderResult {
   readonly stderr: string
 }
 
-export interface TraceReport {
+interface TraceReport {
   /** The names of the properties the run violated. */
   readonly violated: readonly string[]
   /** The error that ended the run, if one did. */

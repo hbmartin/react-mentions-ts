@@ -321,7 +321,9 @@ describe('createMarkupSerializer', () => {
     })
 
     it('rejects flags it cannot honour', () => {
-      expect(() => createMarkupSerializer('@__id__', { idPattern: /[a-z]+/i })).toThrow(/flags/)
+      expect(() => createMarkupSerializer('@__id__', { idPattern: /[a-z]+/i })).toThrow(
+        String.raw`idPattern must not use the i, m, s or v flags (got /[a-z]+/i); spell the variants out in the pattern instead.`
+      )
       expect(() =>
         createMarkupSerializer('@[__display__](__id__)', { displayPattern: /.+?/s })
       ).toThrow(

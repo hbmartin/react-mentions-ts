@@ -1,5 +1,5 @@
 import { Mention, MentionsInput, MentionsText } from 'react-mentions-ts'
-import type { MentionsInputChangeHandler } from 'react-mentions-ts'
+import type { MentionsInputChangeHandler, RejectedPick } from 'react-mentions-ts'
 
 const teams = [{ id: 'ops', display: 'Ops' }]
 
@@ -32,7 +32,7 @@ describe('the styled package public types', () => {
     )
   })
 
-  it('threads custom item fields through MentionsInput onMentionsChange picks', () => {
+  it('threads custom item fields through MentionsInput onMentionsChange and onRejectedPick', () => {
     type Person = { team: string }
     interface Member extends Record<string, unknown> {
       team: string
@@ -51,8 +51,14 @@ describe('the styled package public types', () => {
         expectTypeOf(change.cause.choice.display).toEqualTypeOf<string>()
       }
     }
+    const onRejected = (pick: RejectedPick<Person>) => {
+      expectTypeOf(pick.choice.team).toEqualTypeOf<string>()
+      expectTypeOf(pick.reason).toEqualTypeOf<
+        'id' | 'display' | 'markup' | 'context' | 'serializer'
+      >()
+    }
     assertType(
-      <MentionsInput<Person> value="" onMentionsChange={onPersonChange}>
+      <MentionsInput<Person> value="" onMentionsChange={onPersonChange} onRejectedPick={onRejected}>
         <Mention<Person> data={[{ id: 1, team: 'core' }]} />
       </MentionsInput>
     )

@@ -1,10 +1,4 @@
-import {
-  choiceOf,
-  currentRow,
-  getSuggestionData,
-  type Context,
-  type Suggestions,
-} from './suggestions'
+import { choiceOf, currentRow, type Context, type Suggestions } from './suggestions'
 import type {
   QueryInfo,
   SuggestionDataItem,
@@ -456,11 +450,11 @@ const UNREADABLE = {
   display: ': its display is cut short',
   markup: ' on its own',
   context: ' where it lands',
-}
+} satisfies Record<Exclude<RejectedPick['reason'], 'serializer'>, string>
 
 // Read as the start of what was given, and no more: the format ended it early.
 const cutShort = (read: string | null | undefined, given: string): boolean =>
-  Boolean(read) && read !== given && given.startsWith(read as string)
+  typeof read === 'string' && read.length > 0 && read !== given && given.startsWith(read)
 
 // Why a pick doesn't read back where it lands, from reading what it inserted on its own.
 const unreadable = (
@@ -499,15 +493,14 @@ export function accept<Extra extends Record<string, unknown>>(
   let choice: MentionChoice<Extra> | undefined
   try {
     // The serializer gets the id and display alone; the app gets the item it supplied.
-    const data = getSuggestionData(row.result)
     choice = choiceOf(row.result)
-    const insertion = child.serializer.insert(data)
+    const insertion = child.serializer.insert({ id: choice.id, display: choice.display })
     const text = child.appendSpaceOnAdd === true ? `${insertion.markup} ` : insertion.markup
     const result = apply(before, target, text, { type: 'pick', choice, kind, insertion })
     if (result.type !== 'rejected' || result.reason !== 'unreadable-pick') {
       return result
     }
-    const reason = unreadable(child.serializer, insertion, data.display)
+    const reason = unreadable(child.serializer, insertion, choice.display)
     return {
       ...result,
       // Only the kind and the reason: the markup, id and display can hold what the person

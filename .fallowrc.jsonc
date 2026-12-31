@@ -12,8 +12,10 @@
   "supportEntry": [
     "demo/src/main.tsx",
     "demo/src/bombadil/main.tsx",
-    "scripts/*.{mjs,ts}",
-    "bombadil/*.ts",
+    "scripts/*.mjs",
+    // Loaded dynamically via import() in scripts/bombadil-run.mjs.
+    "scripts/bombadilTraces.ts",
+    "bombadil/*.spec.ts",
   ],
   // Design sketches that the v7 docs link to. Nothing runs them.
   "ignorePatterns": ["docs/architecture/**"],
@@ -28,6 +30,7 @@
     "unused-protected-class-member": "error",
     "unused-namespace-member": "error",
     "unused-component-prop": "error",
+    "unrendered-component": "error",
     "namespace-escape": "error",
     "test-only-file": "error",
     "test-only-export": "error",
@@ -66,6 +69,12 @@
 
     // Off: fixing these would export types that are internal on purpose.
     "private-type-leak": "off",
+    // Off: optional props on public library components are intentionally omitted by internal callers.
+    "absent-component-prop": "off",
+    // Off: public library helpers and test harnesses intentionally accept configurable parameters.
+    "constant-parameter": "off",
+    // Off: no physical file-length limit is enforced (maxFileLines stays 0).
+    "long-file": "off",
     // Off: at the coverage that Vitest requires, this only repeats the cyclomatic limit.
     "high-crap-score": "off",
     // Off: Vitest's coverage thresholds require more than an import from some test.
@@ -76,6 +85,7 @@
     // Off: there are no rule packs.
     "policy-violation": "off",
     // The security rules stay unset, which is off: eslint-plugin-security runs in oxlint.
+    // The CSS health rules (css-*) only run with `fallow health --css`, which is not enabled here.
   },
   // An export for a test is fine while its own file uses it too.
   "ignoreExportsUsedInFile": { "testOnlyExports": true },
@@ -88,6 +98,11 @@
       // Tests may import the internals of any zone. No other zone may import a test.
       "files": ["packages/*/tests/**", "**/*.spec.{ts,tsx}"],
       "rules": { "boundary-violation": "off" },
+    },
+    {
+      // Bombadil harness helpers are imported only by bombadil/*.spec.ts (test-side).
+      "files": ["bombadil/{mount,page}.ts"],
+      "rules": { "test-only-export": "off", "test-only-file": "off" },
     },
   ],
 
@@ -125,7 +140,6 @@
       { "name": "bombadil", "patterns": ["bombadil/**"] },
     ],
     "rules": [
-      { "from": "core-types", "allow": ["core-utils"] },
       { "from": "core-utils", "allow": ["core-types"] },
       { "from": "core-engine", "allow": ["core-types", "core-utils"] },
       { "from": "core", "allow": ["core-types", "core-utils", "core-engine"] },
@@ -147,6 +161,7 @@
     "maxCyclomatic": 20,
     "maxCognitive": 15,
     "failOnStaleThresholdOverride": "stale",
+    "inlineThresholdOverrides": false,
     // The functions that were over the limits when fallow was added, each held at its complexity.
     // When one gets simpler, lower or remove its ceiling: scripts/fallow-complexity.mjs, part of
     // `pnpm fallow`, fails until then. Don't raise a ceiling or add one; simplify the code.
@@ -280,10 +295,9 @@
         "maxCognitive": 21,
         "reason": "Predates the gate",
       },
-      // Covers each unnamed function in the file: fallow finds a function by its name.
       {
         "files": ["packages/core/src/useOwnerBinding.ts"],
-        "functions": ["<arrow>"],
+        "functions": ["syncOwnerBinding"],
         "maxCyclomatic": 45,
         "maxCognitive": 22,
         "reason": "Predates the gate",
