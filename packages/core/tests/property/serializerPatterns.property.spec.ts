@@ -213,26 +213,30 @@ const valueOfFormerMentions = fc
     )
   )
 
-const multipleTriggersConfig = readConfigFromChildren([
-  createElement(Mention, {
-    key: 'user',
-    trigger: '@',
-    data: [],
-    definition: {
-      kind: 'user',
-      serializer: createMarkupSerializer('@[__display__](user:__id__)'),
-    },
-  }) as ReactElement<MentionComponentProps>,
-  createElement(Mention, {
-    key: 'email',
-    trigger: /[a-z]+/,
-    data: [],
-    definition: {
-      kind: 'email',
-      serializer: createMarkupSerializer('[__display__](email:__id__)'),
-    },
-  }) as ReactElement<MentionComponentProps>,
-])
+const createUserEmailConfig = (emailMarkup: string) =>
+  readConfigFromChildren([
+    createElement(Mention, {
+      key: 'user',
+      trigger: '@',
+      data: [],
+      definition: {
+        kind: 'user',
+        serializer: createMarkupSerializer('@[__display__](user:__id__)'),
+      },
+    }) as ReactElement<MentionComponentProps>,
+    createElement(Mention, {
+      key: 'email',
+      trigger: /[a-z]+/,
+      data: [],
+      definition: {
+        kind: 'email',
+        serializer: createMarkupSerializer(emailMarkup),
+      },
+    }) as ReactElement<MentionComponentProps>,
+  ])
+
+const multipleTriggersConfig = createUserEmailConfig('[__display__](email:__id__)')
+const mixedSpacingConfig = createUserEmailConfig('[__display__] (email:__id__)')
 
 describe('createMarkupSerializer without a pattern', () => {
   test.prop([
@@ -244,9 +248,30 @@ describe('createMarkupSerializer without a pattern', () => {
   ])(
     'a display that holds [ and ] in pairs round-trips',
     (template, display, id, before, after) => {
-      // Space-prefixed separators forbid `] (` or `] -` after a pair.
+      // Space-prefixed separators forbid `] (` or `] -` (and `](` / `]-`) after a pair.
       fc.pre(!template.includes('] (') || !display.includes('] ('))
-      fc.pre(!template.includes(' -> ') || !display.includes('] -'))
+      fc.pre(!template.includes(' -> ') || (!display.includes('] -') && !display.includes(']-')))
+      const serializer = createMarkupSerializer(template)
+      const { markup } = serializer.insert({ id, display })
+
+      expect(serializer.findAll(`${before} ${markup} ${after}`)).toEqual([
+        { markup, index: before.length + 1, id, display },
+      ])
+    }
+  )
+
+  test.prop([
+    fc.constantFrom('[[__display__]]__id__', '{{__display__}}__id__'),
+    pairedDisplay,
+    letters('ab1', 4),
+    SAFE_TEXT,
+    SAFE_TEXT,
+  ])(
+    'a display with paired brackets round-trips in a repeated-close-only template',
+    (template, rawDisplay, id, before, after) => {
+      const display = template.startsWith('{')
+        ? rawDisplay.replaceAll('[', '{').replaceAll(']', '}')
+        : rawDisplay
       const serializer = createMarkupSerializer(template)
       const { markup } = serializer.insert({ id, display })
 
@@ -317,6 +342,30 @@ describe('createMarkupSerializer without a pattern', () => {
           })
         )
       }
+    }
+  )
+
+  test.prop([
+    strayText,
+    fc.oneof(letters(WITHOUT_CLOSE), pairedDisplay),
+    letters('([@# ab1]', 4),
+    strayText,
+    fc.constantFrom('', '] (email:1)'),
+  ])(
+    'a spaced email template takes in no unspaced user mention',
+    (before, display, id, middle, after) => {
+      // Avoid `] (` in stray prefixes, which is itself the spaced email template's closer.
+      const cleanBefore = before.replaceAll('] (', ']  (')
+      const { markup } = mixedSpacingConfig[0].serializer.insert({ id, display })
+      const start = cleanBefore.length
+      const end = start + markup.length
+      const { occurrences } = parse(cleanBefore + markup + middle + after, mixedSpacingConfig)
+
+      expect(
+        occurrences.filter(
+          (item) => item.kind === 'email' && item.stored.start < end && item.stored.end > start
+        )
+      ).toEqual([])
     }
   )
 
