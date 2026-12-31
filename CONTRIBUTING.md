@@ -6,7 +6,7 @@ This project is made possible by contributors like you, and we welcome any contr
 ## Environment
 
 - Ensure you have Node 22 or later.
-- Enable [Corepack](https://nodejs.org/api/corepack.html) and activate the pnpm version pinned by this repository with `corepack enable && corepack install`.
+- Enable [Corepack](https://nodejs.org/api/corepack.html) and activate the pnpm version pinned by this repository with `corepack enable && corepack install`. pnpm 12 needs Corepack 0.34.5 or later (check with `corepack --version`); update an older one with `npm install -g corepack@latest`.
 - Run `pnpm install` to install all needed dev dependencies.
 
 ## Layout
