@@ -79,16 +79,30 @@ describe('#markupToRegex', () => {
     expect(markupToRegex('{{__display__}}(__id__)').exec('{{Price {USD}}}(price)')?.[1]).toBe(
       'Price {USD}'
     )
-    // With nothing but closing characters before the other placeholder, no character after a pair
-    // is refused, and a text that ends in a pair is read first.
+    // Repeated-close-only separators keep paired brackets with no extra lookahead.
     expect(markupToRegex('[[__display__]]__id__!').source).toBe(
       String.raw`\[\[([^\[\]]*\[[^\[\]]*\](?:[^\[\]]|\[[^\[\]]*\])*|[^\]]+?)\]\]([^!]+?)!`
     )
-    // Leading whitespace before the next token stays in the lookahead so prose pairs still match.
+    expect(markupToRegex('[[__display__]]__id__!').exec('[[Price [USD] net]]price!')?.[1]).toBe(
+      'Price [USD] net'
+    )
+    expect(markupToRegex('[[__display__]]__id__!').exec('[[a [b] c]]1!')?.[1]).toBe('a [b] c')
+    expect(markupToRegex('[[__display__]]__id__').exec('[[Price [USD]]]price')?.[1]).toBe(
+      'Price [USD]'
+    )
+    expect(markupToRegex('{{__display__}}__id__').exec('{{Price {USD}}}price')?.[1]).toBe(
+      'Price {USD}'
+    )
+    // Leading whitespace before the next token is optional in the lookahead, so spaced templates
+    // still read prose pairs (`a [b] c`) without accepting an unspaced `](` from a sibling format.
     expect(markupToRegex('@[__display__] (__id__)').source).toBe(
-      String.raw`@\[([^\[\]]*\[[^\[\]]*\](?! \()(?:[^\[\]]|\[[^\[\]]*\](?! \())*|[^\]]+?)\] \(([^)]+?)\)`
+      String.raw`@\[([^\[\]]*\[[^\[\]]*\](?!(?: )?\()(?:[^\[\]]|\[[^\[\]]*\](?!(?: )?\())*|[^\]]+?)\] \(([^)]+?)\)`
     )
     expect(markupToRegex('@[__display__] (__id__)').exec('@[a [b] c] (1)')?.[1]).toBe('a [b] c')
+    expect(markupToRegex('@[__display__] (__id__)').exec('@[Price [USD]\n(note)] (1)')?.[1]).toBe(
+      'Price [USD]\n(note)'
+    )
+    expect(markupToRegex('@[__display__] (__id__)').exec('@[f[x](y)] (1)')).toBeNull()
     expect(markupToRegex('[__display__] -> __id__').exec('[a [b] c] -> 1')?.[1]).toBe('a [b] c')
     // An id that comes first is read the same way, and so are characters outside the BMP.
     expect(markupToRegex('(__id__)[__display__]').exec('(f(x))[Ada]')?.[1]).toBe('f(x)')
@@ -101,6 +115,9 @@ describe('#markupToRegex', () => {
     )
     expect(markupToRegex('😀__display__😁(__id__)').exec('😀a 😀b😁 c😁(1)')?.[1]).toBe('a 😀b😁 c')
     expect(markupToRegex('😀__display__😁😁(__id__)').exec('😀a 😀b😁😁😁(1)')?.[1]).toBe('a 😀b😁')
+    expect(markupToRegex('😀__display__😁😁(__id__)').exec('😀a 😀b😁 c😁😁(1)')?.[1]).toBe(
+      'a 😀b😁 c'
+    )
   })
 
   it('should parse regex that doesn\'t use "display"', () => {

@@ -296,6 +296,20 @@ describe('createMarkupSerializer', () => {
       expect(
         spacedEmail.findAll('[Draft [USD] @[John Doe] (user:johndoe)] (email:joe@smoe.com)')
       ).toEqual([])
+      // A spaced template also takes in no unspaced sibling mention.
+      expect(
+        spacedEmail.findAll('Note: [Draft [USD] @[John Doe](user:johndoe)] (email:joe@smoe.com)')
+      ).toEqual([])
+
+      const repeatedCloseDelimited = createMarkupSerializer('[[__display__]]__id__!')
+      expect(repeatedCloseDelimited.findAll('[[Price [USD] net]]price!')).toMatchObject([
+        { index: 0, id: 'price', display: 'Price [USD] net' },
+      ])
+
+      const repeatedCloseWord = createMarkupSerializer('[[__display__]]__id__')
+      expect(repeatedCloseWord.findAll('[[Price [USD]]]price')).toMatchObject([
+        { index: 0, id: 'price', display: 'Price [USD]' },
+      ])
 
       const arrow = createMarkupSerializer('[__display__] -> __id__')
       expect(arrow.findAll('[a [b] c] -> 1')).toMatchObject([
@@ -328,7 +342,7 @@ describe('createMarkupSerializer', () => {
 
     // The limits README names. A template knows nothing of the others an input holds.
     it.each([
-      ['[__display__] (email:__id__)', '[Draft [USD] @[Ada](user:1)] (email:2)'],
+      ['[__display__](email:__id__)', '[Draft [USD] @[Ada] (user:1)](email:2)'],
       ['[__display__] email:__id__;', '[Draft [USD] @[Ada] user:1;] email:2;'],
       ['[[__display__]](__id__)', '[[see #[news]]](x)'],
     ])(

@@ -15,48 +15,58 @@ const PLACEHOLDER_PATTERN = /__(?:display|id)__/g
 
 const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   const start = markup.indexOf(placeholder)
-  const end = start + placeholder.length
-  const close = /^[\s\S]/u.exec(markup.slice(end))?.[0]
+  const rest = markup.slice(start + placeholder.length)
+  const close = /^[\s\S]/u.exec(rest)?.[0]
 
   if (close === undefined) {
     return `(${DEFAULT_TRAILING_PLACEHOLDER_PATTERN})`
   }
 
   // Everything up to the character that follows the placeholder.
-  const upToClose = `[^${escapeRegexClass(close)}]+?`
+  const upToClose = `[^${escapeRegexClass(close)}]`
+  const opener = markup.slice(0, start)
   // Its last code point, not the second half of an emoji.
-  const open = /[\s\S]$/u.exec(markup.slice(0, start))?.[0]
+  const open = /[\s\S]$/u.exec(opener)?.[0]
   const other = placeholder === PLACEHOLDERS.display ? PLACEHOLDERS.id : PLACEHOLDERS.display
-  // The text before the other placeholder, or none when that one doesn't follow.
-  const separator = markup.slice(end, Math.max(markup.indexOf(other), 0))
+  const otherStart = rest.indexOf(other)
 
-  if (open === undefined || open === close || separator.length <= close.length) {
-    return `(${upToClose})`
+  if (
+    open === undefined ||
+    open === close ||
+    otherStart <= close.length ||
+    opener.includes(other)
+  ) {
+    return `(${upToClose}+?)`
   }
 
-  // What follows `close` in the separator, skipping repeated `close` characters (so doubled
-  // delimiters like `]]` in `[[__display__]](__id__)` don't forbid a pair at the end of the
-  // text) and keeping leading spaces before the next character (so `] (` forbids `] (` rather
-  // than any `] `). It is empty where only closing characters end the text, as in
-  // `[[__display__]]__id__`: a pair can then stand before anything.
+  // What follows repeated `close` characters before the other placeholder:
+  // - empty (`[[__display__]]__id__`): omit the lookahead, since a bare `close` already ends
+  //   the paired branch;
+  // - leading whitespace before a token (`] (` or `] (email:`): forbid optional whitespace
+  //   before that token (`(?: )?\(`), so a spaced template still reads prose pairs (`a [b] c`)
+  //   without swallowing an unspaced sibling mention;
+  // - otherwise: forbid the exact first token (e.g. `(` in `](` or `](email:`, or spaces).
   const escapedClose = escapeRegex(close)
-  const next = separator.replace(
-    createInternalRegExp(String.raw`^${escapedClose}+(\s*\S?)[\s\S]*`, 'u'),
-    '$1'
-  )
+  const afterClose = rest
+    .slice(0, otherStart)
+    .replace(createInternalRegExp(`^${escapedClose}+`, 'u'), '')
+  const next = /^\s*\S|^\s+/u.exec(afterClose)?.[0]
+  const guard =
+    next === undefined ? '' : `(?!${escapeRegex(next).replace(/^(\s+)(?=\S)/u, '(?:$1)?')})`
 
   // Between an opening text and the other placeholder, as the display in
   // `@[__display__](__id__)`, the text can hold its opening and closing characters in pairs,
-  // one level deep: `Price [USD]` and `items[0]` are displays. A text with pairs takes in no
-  // mention, of this template or of another that ends its text the same way, as `](user:` and
-  // `](email:` do: no pair is followed by `next`, and no opening character stays open, as that
-  // mention's own would. Texts without a closing character read as above.
+  // one level deep: `Price [USD]` and `items[0]` are displays. A text with no closing
+  // character is read as above, so what was read before reads the same. A text
+  // with pairs takes in no mention, of this template or of another that ends its text the
+  // same way, as `](user:` and `](email:` do: no pair is followed by `guard`, and no
+  // opening character stays open, as that mention's own would.
   const plain = `[^${escapeRegexClass(open + close)}]`
-  const pair = `${escapeRegex(open)}${plain}*${escapedClose}${next && `(?!${escapeRegex(next)})`}`
+  const pair = `${escapeRegex(open)}${plain}*${escapedClose}${guard}`
 
   // Pairs come first for `[[Price [USD]]]price!`: read up to its first `]`, the name would end
-  // at `USD` and the id start with a `]`. Where `next` is not empty, only one of the two fits.
-  return `(${plain}*${pair}(?:${plain}|${pair})*|${upToClose})`
+  // at `USD` and the id start with a `]`. Where there is a `guard`, only one of the two fits.
+  return `(${plain}*${pair}(?:${plain}|${pair})*|${upToClose}+?)`
 }
 
 /**

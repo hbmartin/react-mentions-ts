@@ -83,6 +83,34 @@ it('does not guard a CR and transformed LF already folded before an invisible in
   })
 })
 
+it('preserves an unspaced user mention when cutting text next to a spaced email template', () => {
+  const userSerializer = createMarkupSerializer('@[__display__](user:__id__)')
+  const spacedEmailSerializer = createMarkupSerializer('[__display__] (email:__id__)')
+  const config = [
+    {
+      ...person,
+      definition: { kind: 'user', serializer: userSerializer },
+      serializer: userSerializer,
+    },
+    {
+      ...person,
+      definition: { kind: 'email', serializer: spacedEmailSerializer },
+      serializer: spacedEmailSerializer,
+    },
+  ]
+  const value = 'Note: [Draft [USD] @[John Doe](user:johndoe)] (email:joe@smoe.com)'
+  // Plain text is `Note: [Draft [USD] John Doe] (email:joe@smoe.com)`; indices 7..8 select `D`.
+  const before = frame(value, 7, 8, config)
+  expect(before.view.text).toBe('Note: [Draft [USD] John Doe] (email:joe@smoe.com)')
+  expect(edit(before, { type: 'cut' })).toMatchObject({
+    type: 'changed',
+    cause: { type: 'cut' },
+    removedAtomic: [],
+    doc: { value: 'Note: [raft [USD] @[John Doe](user:johndoe)] (email:joe@smoe.com)' },
+    view: { text: 'Note: [raft [USD] John Doe] (email:joe@smoe.com)' },
+  })
+})
+
 describe('smallestChange, for text whose caret is not known', () => {
   const change = (value: string, next: string) => {
     const found = smallestChange(frame(value, 0).view, next)
