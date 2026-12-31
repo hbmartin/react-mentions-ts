@@ -7,10 +7,13 @@ import { vi } from 'vitest'
  * the rest of the file.
  */
 export const restoreRealTimers = (): void => {
-  if (vi.isFakeTimers()) {
-    act(() => {
-      vi.runOnlyPendingTimers()
-    })
+  try {
+    if (vi.isFakeTimers()) {
+      act(() => {
+        vi.runOnlyPendingTimers()
+      })
+    }
+  } finally {
+    vi.useRealTimers()
   }
-  vi.useRealTimers()
 }

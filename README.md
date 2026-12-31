@@ -1,7 +1,7 @@
 # React Mentions TS
 
-![NPM Version](https://img.shields.io/npm/v/react-mentions-ts?label=styled&labelColor=%2362BAF3&color=%23222222)
-![NPM Version](https://img.shields.io/npm/v/react-mentions-ts-core?label=core&labelColor=%23777777&color=%23222222)
+[![NPM Version](https://img.shields.io/npm/v/react-mentions-ts?label=styled&labelColor=%2362BAF3&color=%23222222)](https://www.npmjs.com/package/react-mentions-ts)
+[![NPM Version](https://img.shields.io/npm/v/react-mentions-ts-core?label=core&labelColor=%23777777&color=%23222222)](https://www.npmjs.com/package/react-mentions-ts-core)
 [![Coverage Status](https://coveralls.io/repos/github/hbmartin/react-mentions-ts/badge.svg?branch=master)](https://coveralls.io/github/hbmartin/react-mentions-ts?branch=master)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-blue?logo=react)](https://reactjs.org/)
@@ -68,6 +68,8 @@ The peer dependencies are `react` and `react-dom`, both React 19. `react` must b
 The `react` range leaves out the releases published before React's security fixes of December 2025 for React Server Components were complete: 19.0.0 to 19.0.2, 19.1.0 to 19.1.3 and 19.2.0 to 19.2.2. The package has asked for a fixed release since 5.4.8, so that an app is told when it is on one of the others. If your package manager reports the peer as unmet, move to the newest patch of your React minor.
 
 From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](#overriding-the-default-classes).
+
+Both packages require Node 24 or later (`engines.node: ">=24.0.0"`), for installing them and for code that runs on a server.
 
 ### Two packages
 
@@ -955,6 +957,7 @@ function Editor({ value, setValue, people, teams }) {
 | Saved-text `markup` options                                           | Pass `definitions` in the same order to `MentionsText`, `parseMentionsMarkup` and `renderMentionsToReact`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Spell checking off unless `spellCheck` is set                         | The browser now decides, as for any textarea. Pass `spellCheck={false}` to keep it off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Ctrl+Enter or ⌘+Enter picking the focused suggestion                  | They now go to `onKeyDown` and pick nothing, so they can send or save while the list is open. Enter and Tab still pick, also with Shift or Alt held, except Shift+Tab, which moves focus back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Node 22                                                               | Both packages now require Node 24 or later (`engines.node: ">=24.0.0"`), for installing them and for code that runs on a server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Regex triggers match the visible control prefix. A single-line input hides line breaks, so rules depending on those breaks need review. Test controlled rejection, paste and picks against your own persisted fixtures before deploying.
 

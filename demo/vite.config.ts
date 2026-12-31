@@ -21,7 +21,7 @@ const bombadilCheckout: Plugin = {
             tag: 'meta',
             attrs: {
               name: 'bombadil-checkout',
-              content: encodeURIComponent(path.resolve(__dirname, '..')),
+              content: encodeURIComponent(path.resolve(import.meta.dirname, '..')),
             },
             injectTo: 'head',
           },
@@ -30,7 +30,7 @@ const bombadilCheckout: Plugin = {
 }
 
 export default defineConfig({
-  root: __dirname,
+  root: import.meta.dirname,
   build: {
     sourcemap: true,
   },

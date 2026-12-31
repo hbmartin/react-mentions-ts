@@ -15,4 +15,4 @@ Current accepted tooling-only alerts:
 
 | Package        | Scope              | Rationale                                                                                                                                                              |
 | -------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oxfmt@0.57.0` | root dev formatter | Latest published release; used only by `pnpm fmt`; not included in `files` or runtime imports. Revisit when a newer release is available or when migrating formatters. |
+| `oxfmt@0.85.0` | root dev formatter | Latest published release; used only by `pnpm fmt`; not included in `files` or runtime imports. Revisit when a newer release is available or when migrating formatters. |

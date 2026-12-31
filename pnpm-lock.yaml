@@ -266,9 +266,6 @@ importers:
       fta-cli:
         specifier: ^3.2.0
         version: 3.2.0
-      jiti:
-        specifier: ^2.7.0
-        version: 2.7.0
       jscodeshift:
         specifier: ^17.4.1
         version: 17.4.1(supports-color@7.2.0)

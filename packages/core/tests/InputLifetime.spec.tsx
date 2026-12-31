@@ -305,11 +305,15 @@ it('does not schedule a timer when revealing a settled Activity editor', () => {
   const { rerender } = render(ui(true))
   rerender(ui(false))
 
+  // jsdom backs requestAnimationFrame with setTimeout; stub frames so only direct timers show up.
+  const frames = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(0)
   const timers = vi.spyOn(globalThis, 'setTimeout')
-  onTestFinished(() => timers.mockRestore())
+  onTestFinished(() => {
+    timers.mockRestore()
+    frames.mockRestore()
+  })
   rerender(ui(true))
-  // jsdom runs requestAnimationFrame on a timer of one frame.
-  expect(timers.mock.calls.filter(([, delay]) => delay !== 1000 / 60)).toEqual([])
+  expect(timers).not.toHaveBeenCalled()
 })
 
 const never = new Promise<void>(() => {})

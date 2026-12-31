@@ -8,12 +8,12 @@ Not yet published.
 
 Fixed:
 
-- Text typed into a server-rendered input before React hydrates it is reported once in Strict Mode with React 19.3. That version runs layout effects twice in a root it hydrates, in development only, so `onMentionsChange` was called twice with the same change. Production builds were not affected.
+- Text typed into a server-rendered input before React hydrates it is reported once in Strict Mode with React 19.3, and suggestions opened by a mention query typed in a focused input before hydration still resolve and stay interactive. React 19.3 runs layout effects twice in a root it hydrates, in development only, which previously fired `onMentionsChange` twice and canceled the pre-hydration suggestion query during the simulated unmount. Production builds were not affected.
 
 Changed:
 
 - **Migration:** both packages now need Node 24 or later, for installing them and for code that runs on a server. Before, they needed 22.12. On an older Node, npm warns and Yarn 1 refuses to install.
-- An app's bundle gains about 29.6 kB gzipped from the core's `MentionsInput` and `Mention`, up from 29.5 kB in 7.0.0-next.3. The increase comes from the newer bundler that builds the packages. The figure for `react-mentions-ts` stays at about 31.1 kB.
+- An app's bundle gains about 29.6 kB gzipped from the core's `MentionsInput` and `Mention` (up from 29.5 kB in 7.0.0-next.3) and about 31.1 kB from `react-mentions-ts`, reflecting the newer bundler and the React 19.3 Strict Mode hydration fixes.
 
 ## 7.0.0-next.3
 

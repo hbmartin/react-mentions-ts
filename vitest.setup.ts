@@ -5,6 +5,9 @@ import './packages/core/tests/property/fcConfig'
 import { restoreRealTimers } from './packages/core/tests/realTimers'
 
 afterEach(() => {
-  cleanup()
-  restoreRealTimers()
+  try {
+    cleanup()
+  } finally {
+    restoreRealTimers()
+  }
 })

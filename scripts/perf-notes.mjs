@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 
-import { createJiti } from 'jiti'
-
-const jiti = createJiti(import.meta.url)
-const { runPerfNotesCli } = await jiti.import('./perfNotes.ts')
+import { runPerfNotesCli } from './perfNotes.ts'
 
 process.exit(runPerfNotesCli(process.argv.slice(2)))
