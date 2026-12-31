@@ -78,6 +78,30 @@ describe('parseMentionsMarkup', () => {
     ])
   })
 
+  it('keeps a saved mention when another template shares its brackets with a different delimiter', () => {
+    const definitions = [
+      { kind: '@', serializer: createMarkupSerializer('@[__display__](user:__id__)') },
+      { kind: 'email', serializer: createMarkupSerializer('[__display__](email:__id__)') },
+    ]
+
+    const segments = parseMentionsMarkup(
+      '[Draft [USD] @[John Doe](user:johndoe)](email:joe@smoe.com)',
+      { definitions }
+    )
+    expect(segments.filter((segment) => segment.type === 'mention')).toEqual([
+      expect.objectContaining({ kind: '@', id: 'johndoe', display: 'John Doe' }),
+    ])
+
+    const paired = parseMentionsMarkup(
+      'Hi @[John [Jr]](user:johndoe) and [Fees [USD]](email:fees@smoe.com)',
+      { definitions }
+    )
+    expect(paired.filter((segment) => segment.type === 'mention')).toEqual([
+      expect.objectContaining({ kind: '@', id: 'johndoe', display: 'John [Jr]' }),
+      expect.objectContaining({ kind: 'email', id: 'fees@smoe.com', display: 'Fees [USD]' }),
+    ])
+  })
+
   it('supports custom serializer objects', () => {
     const serializer = createMarkupSerializer('<mention id="__id__">__display__</mention>')
     const segments = parseMentionsMarkup('see <mention id="w">Walt</mention>', {

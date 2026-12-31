@@ -19,7 +19,7 @@ Changed:
 - The v7 codemod adds `createMarkupSerializer` to the value import that the file has from the library, as in `import { Mention, MentionsInput, createMarkupSerializer } from 'react-mentions-ts'`. Before, it added a second import line, which a linter's rule against duplicate imports reports. A file with only a default, namespace, or type-only import (including inline `import { type ... }`) from the library still gets the separate line.
 - The error for a `displayPattern` or `idPattern` with the `s` flag suggests `[\s\S]` for a `.` that should match line breaks.
 - **Migration:** both packages now need Node 24 or later, for installing them and for code that runs on a server. Before, they needed 22.12. On an older Node, npm warns and Yarn 1 refuses to install.
-- An app's bundle gains about 30.1 kB gzipped from the core's `MentionsInput` and `Mention`, up from 29.5 kB in 7.0.0-next.3, and about 31.6 kB from `react-mentions-ts`, up from 31.1 kB. Most of the increase is reading names that hold `]` and reporting refused picks; the rest is the newer bundler and the React 19.3 Strict Mode hydration fixes.
+- An app's bundle gains about 30.1 kB gzipped from the core's `MentionsInput` and `Mention`, up from 29.5 kB in 7.0.0-next.3, and about 31.6 kB from `react-mentions-ts`, up from 31.1 kB. Most of the increase is reading names with paired brackets and reporting refused picks; the rest is the newer bundler and the React 19.3 Strict Mode hydration fixes.
 
 New:
 
