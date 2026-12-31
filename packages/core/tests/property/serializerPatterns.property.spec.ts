@@ -145,9 +145,9 @@ describe('createMarkupSerializer with a pattern', () => {
   )
 })
 
-// Contract (README "createMarkupSerializer"): without a pattern, a display between an opening
-// text and the id, as in `@[__display__](__id__)`, runs up to `](`. It holds no `]`, as it
-// always did, or it holds `[` and `]` in pairs, one level deep, with no `(` right after a pair.
+// Contract (README "createMarkupSerializer"): without a pattern, a placeholder between `[`
+// and `](` before the other placeholder, as in `@[__display__](__id__)`, holds no `]`, as it
+// always did, or holds `[` and `]` in pairs, one level deep, with no `(` right after a pair.
 const WITHOUT_CLOSE = '[()@# ab\n'
 const WITHOUT_BRACKETS = '()@# ab\n'
 const PAIR = fc.oneof(

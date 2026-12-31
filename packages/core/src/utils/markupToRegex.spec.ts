@@ -52,8 +52,11 @@ describe('#markupToRegex', () => {
     // No second placeholder follows it (single-placeholder template or repeated placeholder).
     ['{{__id__}}', String.raw`\{\{([^}]+?)\}\}`],
     ['@[__id__]]', String.raw`@\[([^\]]+?)\]\]`],
+    ['@[__display__](static)', String.raw`@\[([^\]]+?)\]\(static\)`],
+    ['@[__id__](static)', String.raw`@\[([^\]]+?)\]\(static\)`],
     ['__id__:[__display__](__id__)', String.raw`([^:]+?):\[([^\]]+?)\]\(__id__\)`],
     // Something else than `[` and `](` stands around the first placeholder.
+    ['@{__display__](__id__)', String.raw`@\{([^\]]+?)\]\(([^)]+?)\)`],
     ['[[__display__]](__id__)', String.raw`\[\[([^\]]+?)\]\]\(([^)]+?)\)`],
     ['[[__display__]]__id__!', String.raw`\[\[([^\]]+?)\]\]([^!]+?)!`],
     ['@[__display__] (__id__)', String.raw`@\[([^\]]+?)\] \(([^)]+?)\)`],
@@ -76,6 +79,12 @@ describe('#markupToRegex', () => {
       String.raw`\[${pairs}\]\(email:([^)]+?)\)`
     )
     expect(markupToRegex('[__id__](__display__)').source).toBe(String.raw`\[${pairs}\]\(([^)]+?)\)`)
+    expect(markupToRegex('[[__display__](__id__)').source).toBe(
+      String.raw`\[\[${pairs}\]\(([^)]+?)\)`
+    )
+    expect(markupToRegex('😀[__display__](__id__)').source).toBe(
+      String.raw`😀\[${pairs}\]\(([^)]+?)\)`
+    )
   })
 
   it('should parse regex that doesn\'t use "display"', () => {
