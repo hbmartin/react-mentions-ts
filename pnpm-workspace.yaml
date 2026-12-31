@@ -17,3 +17,7 @@ minimumReleaseAgeExclude:
 
 overrides:
   '@emnapi/runtime': 1.11.2
+  # @stryker-mutator/core (every release up to 10.3.0) requires typed-rest-client ~2.3.0, which
+  # pins qs to 6.15.1, so no update of a direct dependency reaches the patched 6.16.1. Remove
+  # this once Stryker takes a typed-rest-client that does.
+  'qs@>=6.7.0 <=6.16.0': ^6.16.1
