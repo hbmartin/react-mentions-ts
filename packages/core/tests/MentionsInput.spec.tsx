@@ -4739,6 +4739,23 @@ describe('MentionsInput', () => {
       expect(container.contains(suggestions)).toBe(!inBody)
     })
 
+    // An app that does not check its types can pass the false of `isOpen && element`.
+    it.each([
+      ['false', false],
+      ['an empty string', ''],
+      ['zero', 0],
+      ['a function that returns false', () => false],
+    ])('opens in the document body for %s, which names no host', async (_, host) => {
+      render(
+        <MentionsInput value="@" suggestionsPortalHost={host as never}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+
+      // Placing the list threw when the value was kept as the host.
+      expect((await open()).parentElement).toBe(document.body)
+    })
+
     it('does not place the list again when only the function is new', async () => {
       const host = document.createElement('div')
       document.body.append(host)
