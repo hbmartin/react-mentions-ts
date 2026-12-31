@@ -13,9 +13,11 @@ interface MarkupSerializerOptions {
    * placeholder in the markup, or, when nothing follows it, to one word in any script: letters,
    * combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and
    * the zero-width non-joiner and joiner. A placeholder that stands between an opening text
-   * and the other placeholder, as the display in `@[__display__](__id__)`, may also hold its
-   * two brackets in pairs, one level deep, as in `Price [USD]`. It then holds no `]` that
-   * closes no `[`, no `[` left open, and no `](`.
+   * and a multi-character separator before the other placeholder, as the display in
+   * `@[__display__](__id__)` or `[[__display__]](__id__)`, may also hold its two brackets in
+   * pairs, one level deep, as in `Price [USD]`. It then holds no `]` that closes no `[`, no
+   * `[` left open, and no pair followed by what follows the closing bracket in the template
+   * (such as `(` in `](` or `](user:`).
    */
   readonly idPattern?: RegExp
   /**

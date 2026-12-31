@@ -169,6 +169,15 @@ const pairedDisplay = fc
 const SAME_BRACKETS = [
   ['@[__display__](__id__)', '#[__display__](__id__)'],
   ['@[__display__](user:__id__)', '[__display__](email:__id__)'],
+  ['@[__display__](user:__id__)', '[[__display__]](email:__id__)'],
+]
+
+const PAIRED_TEMPLATES = [
+  '@[__display__](__id__)',
+  '[[__display__]](__id__)',
+  '[[__display__]](email:__id__)',
+  '@[__display__] (__id__)',
+  '[__display__] -> (__id__)',
 ]
 
 /** Text with brackets, opening texts and line breaks of its own, in which no `](` stands. */
@@ -200,11 +209,41 @@ const valueOfFormerMentions = fc
     )
   )
 
+const multipleTriggersConfig = readConfigFromChildren([
+  createElement(Mention, {
+    key: 'user',
+    trigger: '@',
+    data: [],
+    definition: {
+      kind: 'user',
+      serializer: createMarkupSerializer('@[__display__](user:__id__)'),
+    },
+  }) as ReactElement<MentionComponentProps>,
+  createElement(Mention, {
+    key: 'email',
+    trigger: /[a-z]+/,
+    data: [],
+    definition: {
+      kind: 'email',
+      serializer: createMarkupSerializer('[__display__](email:__id__)'),
+    },
+  }) as ReactElement<MentionComponentProps>,
+])
+
 describe('createMarkupSerializer without a pattern', () => {
-  test.prop([pairedDisplay, letters('([@# ab1]', 4), SAFE_TEXT, SAFE_TEXT])(
+  test.prop([
+    fc.constantFrom(...PAIRED_TEMPLATES),
+    pairedDisplay,
+    letters('([@# ab1]', 4),
+    SAFE_TEXT,
+    SAFE_TEXT,
+  ])(
     'a display that holds [ and ] in pairs round-trips',
-    (display, id, before, after) => {
-      const serializer = createMarkupSerializer('@[__display__](__id__)')
+    (template, display, id, before, after) => {
+      // Space-prefixed separators forbid `] (` or `] -` after a pair.
+      fc.pre(!template.includes('] (') || !display.includes('] ('))
+      fc.pre(!template.includes(' -> ') || !display.includes('] -'))
+      const serializer = createMarkupSerializer(template)
       const { markup } = serializer.insert({ id, display })
 
       expect(serializer.findAll(`${before} ${markup} ${after}`)).toEqual([
@@ -241,18 +280,39 @@ describe('createMarkupSerializer without a pattern', () => {
     fc.boolean(),
     strayText,
     fc.oneof(letters(WITHOUT_CLOSE), pairedDisplay),
-    letters('(@# ab1', 4),
+    letters('([@# ab1]', 4),
+    strayText,
     fc.constantFrom('', '](user:1)', '](email:1)'),
   ])(
-    'a template takes in no mention of one that ends its display the same way',
-    (isFirst, before, display, id, after) => {
-      const templates = SAME_BRACKETS[1]
-      const [own, other] = (isFirst ? templates : templates.toReversed()).map((markup) =>
-        createMarkupSerializer(markup)
-      )
+    'parse keeps a mention from being taken in by another template ending its display the same way',
+    (isPerson, before, display, id, middle, after) => {
+      const childIndex = isPerson ? 0 : 1
+      const ownKind = isPerson ? 'user' : 'email'
+      const otherKind = isPerson ? 'email' : 'user'
+      const { markup } = multipleTriggersConfig[childIndex].serializer.insert({ id, display })
+      const start = before.length
+      const end = start + markup.length
+      const { occurrences } = parse(before + markup + middle + after, multipleTriggersConfig)
 
-      // `[Draft [USD] ` before a person and `](email:1)` after make no email of the three.
-      expect(other.findAll(before + own.insert({ id, display }).markup + after)).toEqual([])
+      // The sibling template never produces a mention overlapping `markup`, even with `[` or `]`
+      // in `id` and arbitrary stray text between `markup` and a trailing `](email:1)` / `](user:1)`.
+      expect(
+        occurrences.filter(
+          (item) => item.kind === otherKind && item.stored.start < end && item.stored.end > start
+        )
+      ).toEqual([])
+
+      if (display.includes(']')) {
+        // When `display` holds pairs, `own` itself reads back at the exact range too.
+        expect(occurrences).toContainEqual(
+          expect.objectContaining({
+            kind: ownKind,
+            id,
+            display,
+            stored: { start, end },
+          })
+        )
+      }
     }
   )
 
