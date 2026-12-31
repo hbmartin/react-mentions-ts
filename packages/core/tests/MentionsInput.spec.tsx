@@ -1612,6 +1612,39 @@ describe('MentionsInput', () => {
       }
     )
 
+    it('keeps a user mention intact beside a spaced email template and reads pairs a displayPattern allows', () => {
+      const person = createMarkupSerializer('@[__display__](user:__id__)')
+      const spacedEmail = createMarkupSerializer('[__display__] (email:__id__)')
+      const { unmount } = render(
+        <PickInput
+          initialValue="Note: [Draft [USD] @[John Doe](user:johndoe)] (email:joe@smoe.com)"
+          onMentionsChange={vi.fn()}
+        >
+          <Mention trigger="@" data={[]} definition={{ kind: 'user', serializer: person }} />
+          <Mention
+            trigger={/(([^\s@]+@[^\s@]+\.[^\s@]+))$/}
+            data={[]}
+            definition={{ kind: 'email', serializer: spacedEmail }}
+          />
+        </PickInput>
+      )
+      expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe(
+        'Note: [Draft [USD] John Doe] (email:joe@smoe.com)'
+      )
+      unmount()
+
+      const repeatedClose = createMarkupSerializer('[[__display__]]__id__!', {
+        // eslint-disable-next-line security/detect-unsafe-regex
+        displayPattern: /(?:[^[\]]|\[[^[\]]*\])+/,
+      })
+      render(
+        <PickInput initialValue="Total [[Price [USD] net]]price!" onMentionsChange={vi.fn()}>
+          <Mention trigger="@" data={[]} definition={{ kind: 'item', serializer: repeatedClose }} />
+        </PickInput>
+      )
+      expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Total Price [USD] net')
+    })
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {

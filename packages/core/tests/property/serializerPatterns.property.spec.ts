@@ -214,26 +214,30 @@ const valueOfFormerMentions = fc
     )
   )
 
-const multipleTriggersConfig = readConfigFromChildren([
-  createElement(Mention, {
-    key: 'user',
-    trigger: '@',
-    data: [],
-    definition: {
-      kind: 'user',
-      serializer: createMarkupSerializer('@[__display__](user:__id__)'),
-    },
-  }) as ReactElement<MentionComponentProps>,
-  createElement(Mention, {
-    key: 'email',
-    trigger: /[a-z]+/,
-    data: [],
-    definition: {
-      kind: 'email',
-      serializer: createMarkupSerializer('[__display__](email:__id__)'),
-    },
-  }) as ReactElement<MentionComponentProps>,
-])
+const createUserEmailConfig = (emailMarkup: string) =>
+  readConfigFromChildren([
+    createElement(Mention, {
+      key: 'user',
+      trigger: '@',
+      data: [],
+      definition: {
+        kind: 'user',
+        serializer: createMarkupSerializer('@[__display__](user:__id__)'),
+      },
+    }) as ReactElement<MentionComponentProps>,
+    createElement(Mention, {
+      key: 'email',
+      trigger: /[a-z]+/,
+      data: [],
+      definition: {
+        kind: 'email',
+        serializer: createMarkupSerializer(emailMarkup),
+      },
+    }) as ReactElement<MentionComponentProps>,
+  ])
+
+const multipleTriggersConfig = createUserEmailConfig('[__display__](email:__id__)')
+const mixedSpacingConfig = createUserEmailConfig('[__display__] (email:__id__)')
 
 describe('createMarkupSerializer without a pattern', () => {
   test.prop([
@@ -336,6 +340,30 @@ describe('createMarkupSerializer without a pattern', () => {
           display: match[1],
         }))
       )
+    }
+  )
+
+  test.prop([
+    strayText,
+    fc.oneof(letters(WITHOUT_CLOSE), pairedDisplay),
+    letters('([@# ab1]', 4),
+    strayText,
+    fc.constantFrom('', '] (email:1)'),
+  ])(
+    'a spaced email template takes in no unspaced user mention',
+    (before, display, id, middle, after) => {
+      // Avoid `] (` in stray prefixes, which is itself the spaced email template's closer.
+      const cleanBefore = before.replaceAll('] (', ']  (')
+      const { markup } = mixedSpacingConfig[0].serializer.insert({ id, display })
+      const start = cleanBefore.length
+      const end = start + markup.length
+      const { occurrences } = parse(cleanBefore + markup + middle + after, mixedSpacingConfig)
+
+      expect(
+        occurrences.filter(
+          (item) => item.kind === 'email' && item.stored.start < end && item.stored.end > start
+        )
+      ).toEqual([])
     }
   )
 
