@@ -155,13 +155,18 @@ const startServer = async () => {
   }
   server.stdout.on('data', keep)
   server.stderr.on('data', keep)
-  const exited = new Promise((resolve) => {
-    server.once('exit', (code, signal) => resolve(signal ?? `code ${code}`))
-    server.once('error', (error) => resolve(error.message))
-  })
   let exit = null
-  void exited.then((reason) => {
-    exit = reason
+  const exited = new Promise((resolve) => {
+    const record = (reason) => {
+      exit = reason
+      resolve(reason)
+    }
+    server.once('exit', (code, signal) => {
+      record(signal ?? `code ${code}`)
+    })
+    server.once('error', (error) => {
+      record(error.message)
+    })
   })
   const failed = (message) => {
     const log = output.trim()
@@ -173,6 +178,7 @@ const startServer = async () => {
       if (exit !== null) {
         throw failed(`Vite (demo/vite.config.ts) exited (${exit}) before serving ${ORIGIN}`)
       }
+      // eslint-disable-next-line no-await-in-loop -- poll sequentially until Vite serves the page.
       const served = await probeServer()
       if (served.kind === 'ours') {
         return () => server.kill()
@@ -180,7 +186,13 @@ const startServer = async () => {
       if (served.kind !== 'none') {
         throw failed(refuseServer(served).message)
       }
-      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))])
+      // eslint-disable-next-line no-await-in-loop -- wait before the next poll attempt.
+      await Promise.race([
+        exited,
+        new Promise((resolve) => {
+          setTimeout(resolve, 250)
+        }),
+      ])
     }
     throw failed(
       `Vite (demo/vite.config.ts) did not serve ${ORIGIN}/bombadil.html within 30 seconds`
@@ -256,7 +268,7 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
           .filter((name) => name.startsWith(`${fixture.id}-`) && name.endsWith('.bin'))
           .map((name) => path.join(outputDirectory, name))
       : [output].filter((file) => existsSync(file))
-  const traces = files.map(readTraceFile)
+  const traces = files.map((file) => readTraceFile(file))
   const violated = [...new Set(traces.flatMap((trace) => trace.violated))].toSorted((left, right) =>
     left.localeCompare(right)
   )
@@ -274,6 +286,19 @@ const runFixture = (fixture, { spec, chrome, outputDirectory, mode, wanted = fix
       ) ??
       (mode === 'smoke' ? smokeFailure(violated) : null),
   }
+}
+
+const verdictOf = ({ failure, surprises, violated, bugs }) => {
+  if (failure !== null) {
+    return `RUN FAILED: ${failure}`
+  }
+  if (surprises.length > 0) {
+    return 'NEW VIOLATIONS'
+  }
+  if (violated.length > 0) {
+    return `known bugs only (${bugs.join(', ')})`
+  }
+  return 'clean'
 }
 
 const main = async () => {
@@ -306,7 +331,7 @@ const main = async () => {
   const outputDirectory = path.join(
     ROOT,
     'report/bombadil',
-    new Date().toISOString().replace(/[:.]/g, '-')
+    new Date().toISOString().replaceAll(/[:.]/g, '-')
   )
   mkdirSync(outputDirectory, { recursive: true })
   console.log(`Chrome: ${chrome.path}`)
@@ -342,14 +367,7 @@ const main = async () => {
     const surprises = violated.filter((name) => !expected.has(name))
     const missing = [...expected].filter((name) => !violated.includes(name))
     unexpected ||= failure !== null || surprises.length > 0
-    const verdict =
-      failure !== null
-        ? `RUN FAILED: ${failure}`
-        : surprises.length > 0
-          ? 'NEW VIOLATIONS'
-          : violated.length > 0
-            ? `known bugs only (${bugs.join(', ')})`
-            : 'clean'
+    const verdict = verdictOf({ failure, surprises, violated, bugs })
     console.log(`  ${fixture.id.padEnd(20)} ${verdict}`)
     if (violated.length > 0) {
       console.log(`    violated: ${violated.join(', ')}`)

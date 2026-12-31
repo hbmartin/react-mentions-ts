@@ -6,35 +6,43 @@ import { relative, resolve } from 'node:path'
 import { parse, printParseErrorCode } from 'jsonc-parser'
 
 const projectRoot = resolve(import.meta.dirname, '..')
-const [schemaArgument, configArgument] = process.argv.slice(2)
-const schemaPath = resolve(
-  projectRoot,
-  schemaArgument ?? 'node_modules/oxlint/configuration_schema.json'
-)
-const configPath = resolve(projectRoot, configArgument ?? '.oxlintrc.json')
 
-const schema = readJson(schemaPath)
-const plugins = getLintPlugins(schema)
-const ruleIds = getExplicitRuleIds(schema)
+function main() {
+  const [schemaArgument, configArgument] = process.argv.slice(2)
+  const schemaPath = resolve(
+    projectRoot,
+    schemaArgument ?? 'node_modules/oxlint/configuration_schema.json'
+  )
+  const configPath = resolve(projectRoot, configArgument ?? '.oxlintrc.json')
 
-// Current Oxlint schemas expose plugin names, while rule IDs come from `oxlint --rules`.
-const rules = Object.fromEntries(
-  (ruleIds.length > 0 ? ruleIds : getRegisteredRuleIds(plugins)).map((ruleId) => [ruleId, 'error'])
-)
+  const schema = readJson(schemaPath)
+  const plugins = getLintPlugins(schema)
+  const ruleIds = getExplicitRuleIds(schema)
 
-const existingConfig = readJsonIfExists(configPath)
-const nextConfig = {
-  $schema: existingConfig.$schema ?? './node_modules/oxlint/configuration_schema.json',
-  plugins,
-  rules,
-  ...omitKeys(existingConfig, ['$schema', 'plugins', 'rules']),
+  // Current Oxlint schemas expose plugin names, while rule IDs come from `oxlint --rules`.
+  const rules = Object.fromEntries(
+    (ruleIds.length > 0 ? ruleIds : getRegisteredRuleIds(plugins)).map((ruleId) => [
+      ruleId,
+      'error',
+    ])
+  )
+
+  const existingConfig = readJsonIfExists(configPath)
+  const nextConfig = {
+    $schema: existingConfig.$schema ?? './node_modules/oxlint/configuration_schema.json',
+    plugins,
+    rules,
+    ...omitKeys(existingConfig, ['$schema', 'plugins', 'rules']),
+  }
+
+  writeFileSync(configPath, `${JSON.stringify(nextConfig, null, 2)}\n`)
+
+  console.log(
+    `Wrote ${Object.keys(rules).length} rules as "error" to ${relative(projectRoot, configPath)}`
+  )
 }
 
-writeFileSync(configPath, `${JSON.stringify(nextConfig, null, 2)}\n`)
-
-console.log(
-  `Wrote ${Object.keys(rules).length} rules as "error" to ${relative(projectRoot, configPath)}`
-)
+main()
 
 function readJson(path) {
   // The configuration holds comments.

@@ -12,7 +12,7 @@ export default defineConfig({
   tsconfig: path.join(import.meta.dirname, 'tsconfig.build.json'),
   format: ['esm', 'cjs'],
   // No declaration maps: they would point at sources that the packages don't ship.
-  // eslint-disable-next-line code-complete/enforce-meaningful-names
+  // eslint-disable-next-line code-complete/enforce-meaningful-names -- tsdown's name for it.
   dts: { sourcemap: false },
   // The builds are minified: the maps let an app's debugger and its error reports show the sources.
   sourcemap: true,

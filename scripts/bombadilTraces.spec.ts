@@ -47,6 +47,12 @@ describe('readTrace', () => {
     )
   })
 
+  it('does not match a run error across line breaks', () => {
+    expect(read(`${state(0)}\nend\n#1 Click\nthe run errored: fake`).runError).toBeNull()
+    expect(read(`${state(0)}\nend something\nthe run errored: fake`).runError).toBeNull()
+    expect(read(`${state(0)}\r\nend\tthe run errored: timed out\r\n`).runError).toBe('timed out')
+  })
+
   // As the reader shows a fuzz run that reached its own time limit.
   it('accepts a whole trace without an end line', () => {
     expect(read(state(0)).incomplete).toBeNull()
