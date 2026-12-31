@@ -13,6 +13,15 @@ export const DEFAULT_TRAILING_PLACEHOLDER_PATTERN = `${WORD_CHARACTER_CLASS}+`
 
 const PLACEHOLDER_PATTERN = /__(?:display|id)__/g
 
+// Between `[` and `](`, as the display in `@[__display__](__id__)`, a text can hold brackets in
+// pairs, one level deep: `Price [USD]` and `items[0]` are displays. A text with no `]` is read
+// up to it, and first, so what was read before reads the same. A text with pairs takes in no
+// mention that is stored as `[display](`: no pair is followed by `(`, and no `[` stays open, as
+// that mention's own would.
+const PLAIN = String.raw`[^\[\]]`
+const PAIR = String.raw`\[${PLAIN}*\](?!\()`
+const PAIRED_PLACEHOLDER_GROUP = String.raw`([^\]]+?|${PLAIN}*${PAIR}(?:${PLAIN}|${PAIR})*)`
+
 const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   const start = markup.indexOf(placeholder)
   const rest = markup.slice(start + placeholder.length)
@@ -22,49 +31,13 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
     return `(${DEFAULT_TRAILING_PLACEHOLDER_PATTERN})`
   }
 
-  // Everything up to the character that follows the placeholder.
-  const upToClose = `[^${escapeRegexClass(close)}]`
-  const opener = markup.slice(0, start)
-  // Its last code point, not the second half of an emoji.
-  const open = /[\s\S]$/u.exec(opener)?.[0]
   const other = placeholder === PLACEHOLDERS.display ? PLACEHOLDERS.id : PLACEHOLDERS.display
-  const otherStart = rest.indexOf(other)
-
-  if (
-    open === undefined ||
-    open === close ||
-    otherStart <= close.length ||
-    opener.includes(other)
-  ) {
-    return `(${upToClose}+?)`
+  if (markup[start - 1] === '[' && rest.startsWith('](') && markup.indexOf(other) > start) {
+    return PAIRED_PLACEHOLDER_GROUP
   }
 
-  // What follows repeated `close` characters before the other placeholder:
-  // - empty (`[[__display__]]__id__`): omit the lookahead, since a bare `close` already ends
-  //   the paired branch;
-  // - leading whitespace before a token (`] (` or `] (email:`): forbid optional whitespace
-  //   before that token (`(?: )?\(`), so a spaced template still reads prose pairs (`a [b] c`)
-  //   without swallowing an unspaced sibling mention;
-  // - otherwise: forbid the exact first token (e.g. `(` in `](` or `](email:`, or spaces).
-  const escapedClose = escapeRegex(close)
-  const afterClose = rest
-    .slice(0, otherStart)
-    .replace(createInternalRegExp(`^${escapedClose}+`, 'u'), '')
-  const next = /^\s*\S|^\s+/u.exec(afterClose)?.[0]
-  const guard =
-    next === undefined ? '' : `(?!${escapeRegex(next).replace(/^(\s+)(?=\S)/u, '(?:$1)?')})`
-
-  // Between an opening text and the other placeholder, as the display in
-  // `@[__display__](__id__)`, the text can hold its opening and closing characters in pairs,
-  // one level deep: `Price [USD]` and `items[0]` are displays. A text with no closing
-  // character is read as above, and first, so what was read before reads the same. A text
-  // with pairs takes in no mention, of this template or of another that ends its text the
-  // same way, as `](user:` and `](email:` do: no pair is followed by `guard`, and no
-  // opening character stays open, as that mention's own would.
-  const plain = `[^${escapeRegexClass(open + close)}]`
-  const pair = `${escapeRegex(open)}${plain}*${escapedClose}${guard}`
-
-  return `(${upToClose}+?|${plain}*${pair}(?:${plain}|${pair})*)`
+  // Everything up to the character that follows the placeholder.
+  return `([^${escapeRegexClass(close)}]+?)`
 }
 
 /**

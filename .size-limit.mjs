@@ -30,7 +30,7 @@ const entries = (name, directory, limits) => [
 export default [
   ...entries('react-mentions-ts', 'react-mentions-ts', {
     components: '31.7 kB',
-    everything: '32.7 kB',
+    everything: '32.6 kB',
   }),
   ...entries('react-mentions-ts-core', 'core', { components: '30.2 kB', everything: '31.1 kB' }),
   // What a server gains from the entry that reads and writes the stored text. React is not
@@ -39,7 +39,7 @@ export default [
     name: 'react-mentions-ts-core/markup: every export',
     path: 'packages/core/dist/markup.js',
     import: '*',
-    limit: '3.4 kB',
+    limit: '3.3 kB',
     gzip: true,
   },
 ]

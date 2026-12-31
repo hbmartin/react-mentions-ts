@@ -1612,7 +1612,7 @@ describe('MentionsInput', () => {
       }
     )
 
-    it('keeps a user mention intact beside a spaced email template and reads repeated-close templates', () => {
+    it('keeps a user mention intact beside a spaced email template and reads pairs a displayPattern allows', () => {
       const person = createMarkupSerializer('@[__display__](user:__id__)')
       const spacedEmail = createMarkupSerializer('[__display__] (email:__id__)')
       const { unmount } = render(
@@ -1633,7 +1633,10 @@ describe('MentionsInput', () => {
       )
       unmount()
 
-      const repeatedClose = createMarkupSerializer('[[__display__]]__id__!')
+      const repeatedClose = createMarkupSerializer('[[__display__]]__id__!', {
+        // eslint-disable-next-line security/detect-unsafe-regex
+        displayPattern: /(?:[^[\]]|\[[^[\]]*\])+/,
+      })
       render(
         <PickInput initialValue="Total [[Price [USD] net]]price!" onMentionsChange={vi.fn()}>
           <Mention trigger="@" data={[]} definition={{ kind: 'item', serializer: repeatedClose }} />
