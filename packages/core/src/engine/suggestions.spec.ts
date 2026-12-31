@@ -205,25 +205,32 @@ describe('query sessions', () => {
       expect(message).toBe(`A "user" pick doesn't read back as that mention${ending}`)
     })
 
-    it('says that a pick reads back on its own, but not where it lands', () => {
-      // `#news` before the `ice` of `alice` would read back as `#newsice`.
-      const item = { id: 'news', display: 'News' }
-      const result = pick('#topic @alice', item, {
-        serializer: createPlainTextSerializer('#'),
-        trigger: /(#([^#]*))$/,
-        caret: 10,
-      })
+    it.each([
+      ['its own', 'News'],
+      // The plain-text serializer reads `#news` as the display, which opens this one.
+      ['one that opens with what is stored', '#news (latest)'],
+    ])(
+      'says that a pick reads back on its own, but not where it lands: a display of %s',
+      (_name, display) => {
+        // `#news` before the `ice` of `alice` would read back as `#newsice`.
+        const item = { id: 'news', display }
+        const result = pick('#topic @alice', item, {
+          serializer: createPlainTextSerializer('#'),
+          trigger: /(#([^#]*))$/,
+          caret: 10,
+        })
 
-      expect(result).toEqual({
-        type: 'rejected',
-        reason: 'unreadable-pick',
-        error: expect.any(TypeError),
-        pick: { kind: 'user', choice: item, reason: 'context' },
-      })
-      expect((result as { error: TypeError }).error.message).toBe(
-        `A "user" pick doesn't read back as that mention where it lands`
-      )
-    })
+        expect(result).toEqual({
+          type: 'rejected',
+          reason: 'unreadable-pick',
+          error: expect.any(TypeError),
+          pick: { kind: 'user', choice: item, reason: 'context' },
+        })
+        expect((result as { error: TypeError }).error.message).toBe(
+          `A "user" pick doesn't read back as that mention where it lands`
+        )
+      }
+    )
 
     it('passes on what the serializer threw, with the pick', () => {
       const error = new RangeError('no')
