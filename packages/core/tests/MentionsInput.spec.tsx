@@ -1246,6 +1246,43 @@ describe('MentionsInput', () => {
       }
     })
 
+    it('picks a name that holds ] with the default format, and shows a saved one', async () => {
+      const onMentionsChange = vi.fn()
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        const { unmount } = render(
+          <PickInput initialValue="@Pri" onMentionsChange={onMentionsChange}>
+            <Mention trigger="@" data={[{ id: 'price', display: 'Price [USD]' }]} />
+          </PickInput>
+        )
+
+        const textarea = await pickFirstAt(4)
+        await waitFor(() => {
+          expect(textarea.value).toBe('Price [USD]')
+        })
+        expect(reportError).not.toHaveBeenCalled()
+        expect(onMentionsChange).toHaveBeenCalledOnce()
+        expect(onMentionsChange.mock.calls[0][0]).toMatchObject({
+          value: '@[Price [USD]](price)',
+          cause: { type: 'pick', mention: { id: 'price', display: 'Price [USD]' } },
+        })
+        unmount()
+
+        render(
+          <PickInput
+            initialValue="Sum of @[Price [USD]](price)"
+            onMentionsChange={onMentionsChange}
+          >
+            <Mention trigger="@" data={[]} />
+          </PickInput>
+        )
+        expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe('Sum of Price [USD]')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {
