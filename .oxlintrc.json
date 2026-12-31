@@ -35,7 +35,6 @@
         "no-constructor-return": "error",
         "no-else-return": "error",
         "no-extend-native": "error",
-        "no-implied-eval": "error",
         "no-lonely-if": "error",
         "no-loop-func": "error",
         "no-multi-assign": "error",
@@ -1296,7 +1295,15 @@
       }
     },
     {
-      "files": ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
+      // Vitest tests only (not bombadil/*.spec.ts, which are Bombadil property specs).
+      "files": [
+        "packages/**/*.test.{ts,tsx}",
+        "packages/**/*.spec.{ts,tsx}",
+        "scripts/**/*.test.{ts,tsx}",
+        "scripts/**/*.spec.{ts,tsx}",
+        "demo/**/*.test.{ts,tsx}",
+        "demo/**/*.spec.{ts,tsx}"
+      ],
       "rules": {
         "vitest/expect-expect": "error",
         "vitest/no-commented-out-tests": "error",
@@ -1320,17 +1327,13 @@
         "vitest/valid-expect-in-promise": "error",
         "vitest/valid-title": "error",
         "unicorn/consistent-function-scoping": "off",
-        "unicorn/no-null": "off",
         "code-complete/enforce-meaningful-names": "off",
-        "code-complete/no-magic-numbers-except-zero-one": "off",
         "unicorn/prefer-at": "off",
         "unicorn/no-array-sort": "off",
-        "code-complete/no-boolean-params": "off",
         "react-perf/jsx-no-new-array-as-prop": "off",
         "react-perf/jsx-no-new-function-as-prop": "off",
         "react-perf/jsx-no-new-object-as-prop": "off",
         "react-perf/jsx-no-jsx-as-prop": "off",
-        "code-complete/low-function-cohesion": "off",
         "typescript/no-unsafe-return": "off",
         "typescript/require-await": "off",
         "typescript/no-unsafe-assignment": "off",

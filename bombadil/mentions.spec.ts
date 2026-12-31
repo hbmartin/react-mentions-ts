@@ -79,8 +79,8 @@ const view = extract((state) => {
     activeRole: named('aria-activedescendant')?.getAttribute('role') ?? null,
     activeSelected: named('aria-activedescendant')?.getAttribute('aria-selected') ?? null,
     options: [...document.querySelectorAll('[role="option"]')].map((option): OptionView => ({
-      text: option.textContent ?? '',
-      highlighted: [...option.querySelectorAll('b')].map((part) => part.textContent ?? ''),
+      text: option.textContent,
+      highlighted: [...option.querySelectorAll('b')].map((part) => part.textContent),
       selected: option.getAttribute('aria-selected') === 'true',
     })),
     ids: [...document.querySelectorAll('[id]')].map((element) => element.id),
@@ -130,7 +130,7 @@ const layout = extract((state) => {
   const marker = highlighter.querySelector('[data-mentions-caret]')
   const overlay = document.querySelector('[data-slot="suggestions"]')
   const before = marker?.previousElementSibling ?? null
-  const beforeRects = before?.getClientRects()
+  const lastBeforeRect = before === null ? undefined : [...before.getClientRects()].at(-1)
   const markerRect = marker?.getBoundingClientRect() ?? null
   const overlayRect = overlay?.getBoundingClientRect() ?? null
   return {
@@ -145,10 +145,7 @@ const layout = extract((state) => {
         : {
             left: markerRect.left,
             top: markerRect.top,
-            lineBottom:
-              beforeRects === undefined || beforeRects.length === 0
-                ? markerRect.top
-                : beforeRects[beforeRects.length - 1].bottom,
+            lineBottom: lastBeforeRect?.bottom ?? markerRect.top,
           },
     overlay:
       overlayRect === null
@@ -434,6 +431,9 @@ export const loadingSettles = always(
 const optionsShown = (current: View | null): current is View =>
   current !== null && current.overlayOpen && current.options.length > 0
 
+const optionTexts = (options: View['options']): string =>
+  options.map((option) => option.text).join('\n')
+
 /**
  * README keyboard support: ArrowDown and ArrowUp move the active option, also right after
  * text that came without key events (6.0.0: PBT-018 lost the first arrow key then).
@@ -448,8 +448,7 @@ export const arrowKeysMoveActiveOption = always(
       if (!optionsShown(before) || !optionsShown(after) || step === 0) {
         return true
       }
-      const texts = (options: View['options']) => options.map((option) => option.text).join('\n')
-      if (texts(before.options) !== texts(after.options)) {
+      if (optionTexts(before.options) !== optionTexts(after.options)) {
         return true
       }
       const count = before.options.length
@@ -668,16 +667,16 @@ export const overlayAtCaret = always(overlayAligned)
  * Pastes text, as a ClipboardEvent with the text in its DataTransfer: no
  * built-in action reaches the paste handler.
  */
-const paste = registerCustomAction<[string]>('paste', async (document, _window, text) => {
+const paste = registerCustomAction<[string]>('paste', (document, _window, text) => {
   const target = document.activeElement
-  if (target === null) {
-    return
+  if (target !== null) {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    target.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
+    )
   }
-  const clipboardData = new DataTransfer()
-  clipboardData.setData('text/plain', text)
-  target.dispatchEvent(
-    new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
-  )
+  return Promise.resolve()
 })
 
 const focused = extract((state) => {

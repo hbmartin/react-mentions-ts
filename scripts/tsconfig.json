@@ -2,5 +2,8 @@
   // For editors and type-aware lint, which need the test globals to read the specs here.
   // `pnpm typecheck` uses the configs in the root.
   "extends": "../tsconfig.test.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
   "include": ["./**/*"]
 }
