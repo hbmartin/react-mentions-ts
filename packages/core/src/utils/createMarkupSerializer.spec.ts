@@ -284,7 +284,7 @@ describe('createMarkupSerializer', () => {
       }
     )
 
-    it('supports the documented displayPattern guards and unpaired-[ fallback', () => {
+    it('supports the documented displayPattern guards', () => {
       // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
       const guardedPairs = /(?:[^[\]]|\[[^[\]]*\](?!\())+/
       const doubled = createMarkupSerializer('[[__display__]](email:__id__)', {
@@ -328,23 +328,72 @@ describe('createMarkupSerializer', () => {
       ).toEqual([
         { index: 0, markup: '[[Price [USD]]]price!', display: 'Price [USD]', id: 'price' },
       ])
+    })
 
-      // Appending `|[^\]]+?` after the paired branch keeps unpaired `[` displays working without
-      // splitting a trailing pair in repeated-close templates.
-      // eslint-disable-next-line security/detect-unsafe-regex -- paired branches start with distinct characters and the fallback matches no `]`.
-      const withUnpairedFallback = /(?:[^[\]]|\[[^[\]]*\](?!\())+|[^\]]+?/
-      expect(
-        createMarkupSerializer('[[__display__]](__id__)', {
-          displayPattern: withUnpairedFallback,
-        }).findAll('[[a [b]](1)')
-      ).toEqual([{ index: 0, markup: '[[a [b]](1)', display: 'a [b', id: '1' }])
-      expect(
-        createMarkupSerializer('[[__display__]]__id__!', {
-          displayPattern: withUnpairedFallback,
-        }).findAll('[[Price [USD]]]price!')
-      ).toEqual([
-        { index: 0, markup: '[[Price [USD]]]price!', display: 'Price [USD]', id: 'price' },
-      ])
+    describe('with the displayPattern README gives for names that hold an unpaired [', () => {
+      // The second alternative stands after the group, not in it, where it would be tried again
+      // at each character.
+      // eslint-disable-next-line security/detect-unsafe-regex -- each branch in the group starts with a distinct character, and `[` splits the second alternative in one place.
+      const displayPattern = /(?:[^[\]]|\[[^[\]]*\](?!\())+|[^[\]]+\[[^[\]]*/
+      const doubled = createMarkupSerializer('[[__display__]](__id__)', { displayPattern })
+      const repeatedClose = createMarkupSerializer('[[__display__]]__id__!', { displayPattern })
+
+      it.each(['Ada', 'a [b', 'f(x) [y', 'Price [USD]', 'a [b] c', '[b] c'])(
+        'reads %s whole in a template that doubles its brackets',
+        (display) => {
+          for (const serializer of [doubled, repeatedClose]) {
+            const { markup } = serializer.insert({ id: 'price', display })
+            expect(serializer.findAll(markup)).toEqual([{ index: 0, markup, display, id: 'price' }])
+          }
+        }
+      )
+
+      it.each([
+        ['[[note ', '[[Ada]](1)', ''],
+        ['[[note ', '[[a [b]](1)', ''],
+        ['[[note ', '[[Price [USD]]](1)', ''],
+        ['[[note [x] ', '[[Ada]](1)', ']](2)'],
+        ['[', '[[Ada]](1)', ']'],
+      ])(
+        'takes in no mention of its own template after a stray %s: %s',
+        (before, markup, after) => {
+          expect(doubled.findAll(before + markup + after)).toMatchObject([
+            { index: before.length, markup },
+          ])
+        }
+      )
+
+      it.each(['@[Ada](1)', '@[a [b](1)', '@[Price [USD]](1)'])(
+        'takes in no %s after a stray [[',
+        (markup) => {
+          expect(doubled.findAll(`[[note ${markup}`)).toEqual([])
+          expect(doubled.findAll(`[[note ${markup}]](2)`)).toEqual([])
+        }
+      )
+
+      it.each(['a [b [USD]', 'a [b [c', 'f[x](y)'])(
+        'reads %s as no mention, rather than as one with another id',
+        (display) => {
+          for (const serializer of [doubled, repeatedClose]) {
+            const { markup } = serializer.insert({ id: 'price', display })
+            expect(serializer.findAll(markup)).toEqual([])
+          }
+        }
+      )
+
+      it.each([
+        ['a name that nothing ends', `[[${'a'.repeat(200_000)}`],
+        ['a name and a single closing character', `[[${'a'.repeat(200_000)}]`],
+        ['opening characters', '['.repeat(200_000)],
+        ['stray opening texts', '[[x '.repeat(50_000)],
+        ['names with an unpaired [ that nothing ends', '[[a [b '.repeat(28_000)],
+      ])('reads 200 kB of %s in time that grows with the text', (_name, value) => {
+        const start = performance.now()
+
+        expect(doubled.findAll(value)).toEqual([])
+        // About 2 ms on a laptop.
+        expect(performance.now() - start).toBeLessThan(500)
+      })
     })
 
     it.each([

@@ -45,6 +45,13 @@ interface PatternCase {
 const LOWER = 'abcdefghij'
 const SAFE_TEXT = letters('XYZ .,;', 6)
 
+/** README's pattern for names that may hold an unpaired `[`, for a template that doubles `[`. */
+const UNPAIRED_DISPLAY_PATTERN = /(?:[^[\]]|\[[^[\]]*\](?!\())+|[^[\]]+\[[^[\]]*/
+
+const unpairedDisplay = fc
+  .tuple(letters('()@# ab\n'), fc.oneof(fc.constant(''), letters('()@# ab\n')))
+  .map((parts) => parts.join('['))
+
 /** Patterns from README and ones that let an id or display hold its template's terminator. */
 const PATTERN_CASES: ReadonlyArray<PatternCase> = [
   {
@@ -78,6 +85,14 @@ const PATTERN_CASES: ReadonlyArray<PatternCase> = [
     display: fc
       .array(letters('Abc ', 3), { minLength: 1, maxLength: 3 })
       .map((parts) => parts.join(']')),
+    text: SAFE_TEXT,
+  },
+  {
+    name: 'README displays with an unpaired [',
+    markup: '[[__display__]](__id__)',
+    options: { displayPattern: UNPAIRED_DISPLAY_PATTERN },
+    id: letters(LOWER),
+    display: unpairedDisplay,
     text: SAFE_TEXT,
   },
   {
@@ -238,6 +253,41 @@ const createUserEmailConfig = (emailMarkup: string) =>
 
 const multipleTriggersConfig = createUserEmailConfig('[__display__](email:__id__)')
 const mixedSpacingConfig = createUserEmailConfig('[__display__] (email:__id__)')
+
+describe('createMarkupSerializer with the README pattern for an unpaired [', () => {
+  test.prop([
+    fc.constantFrom('[[__display__]](__id__)', '@[__display__](__id__)'),
+    fc.oneof(
+      strayText,
+      letters(WITHOUT_BRACKETS).map((text) => `[[${text}`)
+    ),
+    fc.oneof(letters(WITHOUT_BRACKETS), unpairedDisplay, pairedDisplay),
+    letters(LOWER),
+    fc.constantFrom('', ')', ']](1)', '](1)'),
+  ])(
+    'takes in no mention stored as [[name]]( or [name]( after any text without ](',
+    (template, before, display, id, after) => {
+      const doubled = createMarkupSerializer('[[__display__]](__id__)', {
+        displayPattern: UNPAIRED_DISPLAY_PATTERN,
+      })
+      const isOwn = template.startsWith('[[')
+      const { markup } = (isOwn ? doubled : createMarkupSerializer(template)).insert({
+        id,
+        display,
+      })
+
+      const start = before.length
+      const matches = doubled.findAll(before + markup + after)
+
+      expect(
+        matches.filter((match) => match.index < start && match.index + match.markup.length > start)
+      ).toEqual([])
+      if (isOwn) {
+        expect(matches).toContainEqual({ markup, index: start, id, display })
+      }
+    }
+  )
+})
 
 describe('createMarkupSerializer without a pattern', () => {
   test.prop([

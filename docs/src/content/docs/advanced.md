@@ -158,7 +158,17 @@ createMarkupSerializer('[[__display__]](__id__)', {
 })
 ```
 
-The `(?!\()` keeps the pattern from taking in a `[name](` mention beside it; for a spaced template such as `@[__display__] (__id__)`, use `(?!(?: )?\()` so it won't take in a spaced mention either. A mention that ends with `]` alone, such as `#[news]`, can still be taken in where surrounding text completes the template (`[[see #[news]]](x)`). Unlike the default `](` rule, the pattern above also refuses an unpaired `[` (as in `a [b`); append `|[^\]]+?` after the paired branch if saved names may hold one.
+The `(?!\()` keeps the pattern from taking in a `[name](` mention beside it; for a spaced template such as `@[__display__] (__id__)`, use `(?!(?: )?\()` so it won't take in a spaced mention either. A mention that ends with `]` alone, such as `#[news]`, can still be taken in where surrounding text completes the template (`[[see #[news]]](x)`). Unlike the default `](` rule, the pattern above also refuses an unpaired `[` (as in `a [b`).
+
+If saved names may hold one, and the template doubles its brackets as `[[__display__]](__id__)` does, add a second alternative after the whole group:
+
+```ts
+createMarkupSerializer('[[__display__]](__id__)', {
+  displayPattern: /(?:[^[\]]|\[[^[\]]*\](?!\())+|[^[\]]+\[[^[\]]*/,
+})
+```
+
+It reads a name that holds one `[`, not at its start, and no `]`. A stray `[[` before a mention stored as `[[name]](` or `[name](` still doesn't take that mention in. Keep the alternative outside `(?:…)+`: inside it, an unfinished `[[` can take so long to read that the page hangs. Don't add it to a spaced template such as `@[__display__] (__id__)`: there a stray `@[` would take in the next mention, and `@[Price [USD] (net)] (price)` would read as `Price [USD` with the id `net`.
 
 A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
 
