@@ -1516,6 +1516,33 @@ describe('MentionsInput', () => {
       expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe(shown)
     })
 
+    it('picks a paired-bracket name of a second trigger after stray text of the first', async () => {
+      const onMentionsChange = vi.fn()
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        render(
+          <PickInput initialValue="@[note] #Pri" onMentionsChange={onMentionsChange}>
+            <Mention trigger="@" data={[]} />
+            <Mention trigger="#" data={[{ id: 'price', display: 'Price [USD]' }]} />
+          </PickInput>
+        )
+
+        const textarea = await pickFirstAt(12)
+        await waitFor(() => {
+          expect(textarea.value).toBe('@[note] Price [USD]')
+        })
+        expect(reportError).not.toHaveBeenCalled()
+        expect(onMentionsChange).toHaveBeenCalledOnce()
+        expect(onMentionsChange.mock.calls[0][0]).toMatchObject({
+          value: '@[note] #[Price [USD]](price)',
+          cause: { type: 'pick', mention: { kind: '#', id: 'price', display: 'Price [USD]' } },
+        })
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {

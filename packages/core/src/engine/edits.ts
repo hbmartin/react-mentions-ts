@@ -465,7 +465,12 @@ const unreadable = (
   const alone = serializer.findAll(markup).find((match) => match.index === mention.start)
   // Read whole on its own: what it reads as the display is then the serializer's choice, as
   // the stored `#news` is for a plain-text mention, and not a display cut short.
-  if (alone?.id === expectedId && alone.index + alone.markup.length === mention.end) {
+  if (
+    mention.start >= 0 &&
+    mention.end <= markup.length &&
+    alone?.id === expectedId &&
+    alone.index + alone.markup.length === mention.end
+  ) {
     return 'context'
   }
   if (cutShort(alone?.display, display)) {
