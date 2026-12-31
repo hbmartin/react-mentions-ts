@@ -49,6 +49,20 @@ const incompleteReason = ({
   return /^#\d+\s/m.test(stdout) ? null : 'it holds no state'
 }
 
+const runErrorOf = (stdout: string): string | null => {
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!/^end[ \t]/.test(line)) {
+      continue
+    }
+    // After an action that no state followed, the line names that action first.
+    const match = /[ \t]the run errored: (.+)$/.exec(line)
+    if (match !== null) {
+      return match[1]
+    }
+  }
+  return null
+}
+
 /**
  * Reads one trace's report. The reader exits 0 on a trace that was cut off, and only warns, so
  * its log level must show warnings. (A fuzz run that reached its time limit has no `end` line,
@@ -64,9 +78,7 @@ export const readTrace = (result: ReaderResult): TraceReport => {
   }
   return {
     violated: [...names].toSorted((left, right) => left.localeCompare(right)),
-    // After an action that no state followed, the line names that action first.
-    // eslint-disable-next-line security/detect-unsafe-regex -- it backs up once over a line at most.
-    runError: /^end\s(?:.*\s)?the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
+    runError: runErrorOf(stdout),
     incomplete: incompleteReason(result),
   }
 }

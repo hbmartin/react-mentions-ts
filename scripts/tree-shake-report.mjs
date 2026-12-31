@@ -72,7 +72,7 @@ const writeFixtureBundle = async ({ fixture, outDir }) => {
         formats: ['es'],
         fileName: () => 'bundle.js',
       },
-      rollupOptions: {
+      rolldownOptions: {
         external: reactExternals,
       },
     },
@@ -121,20 +121,20 @@ console.log(Mention, MentionsInput)
 `,
     },
   ]
-  const results = []
+  const results = await Promise.all(
+    fixtures.map(async (fixture) => {
+      const bundle = await writeFixtureBundle({
+        fixture,
+        outDir: join(tmp, packageJson.name),
+      })
 
-  for (const fixture of fixtures) {
-    const bundle = await writeFixtureBundle({
-      fixture,
-      outDir: join(tmp, packageJson.name),
+      return {
+        ...fixture,
+        size: Buffer.byteLength(bundle),
+        markers: inspectMarkers(bundle),
+      }
     })
-
-    results.push({
-      ...fixture,
-      size: Buffer.byteLength(bundle),
-      markers: inspectMarkers(bundle),
-    })
-  }
+  )
 
   const [mentionOnly, mentionsInput] = results
   const leakedMarkers = mentionOnly.markers.filter((marker) => marker.present)
@@ -181,6 +181,7 @@ const main = async () => {
     console.log('')
 
     for (const entry of packages) {
+      // eslint-disable-next-line no-await-in-loop -- print each package's report in order.
       await reportPackage(entry, tmp)
     }
 

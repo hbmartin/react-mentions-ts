@@ -11,6 +11,7 @@
     "configFile": "vitest.config.ts"
   },
   "checkers": ["typescript"],
+  "tsconfigFile": "tsconfig.json",
   "ignoreStatic": true,
   "reporters": ["clear-text", "progress", "html"],
   "htmlReporter": {

@@ -27,7 +27,7 @@
   ],
   "overrides": [
     {
-      "files": ["**/*.{ts,tsx}"],
+      "files": ["**/*.{ts,tsx,mjs}"],
       "rules": {
         "array-callback-return": "error",
         "default-case-last": "error",
@@ -1307,7 +1307,10 @@
         "vitest/no-import-node-test": "error",
         "vitest/no-interpolation-in-snapshots": "error",
         "vitest/no-mocks-import": "error",
-        "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["it.runIf"] }],
+        "vitest/no-standalone-expect": [
+          "error",
+          { "additionalTestBlockFunctions": ["it.runIf", "it.skipIf", "test.runIf", "test.skipIf"] }
+        ],
         "vitest/no-unneeded-async-expect-function": "error",
         "vitest/prefer-called-exactly-once-with": "error",
         "vitest/require-mock-type-parameters": "off",
@@ -1338,7 +1341,7 @@
         "typescript/no-non-null-assertion": "off",
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-argument": "off"
       },
       "jsPlugins": ["eslint-plugin-code-complete"],
       "globals": {
@@ -1384,6 +1387,28 @@
         "react/only-export-components": "off"
       },
       "plugins": ["react"]
+    },
+    {
+      // Untyped Node CLI scripts and root .mjs config: keep JS, security, unicorn, oxc, and
+      // deprecation checks while relaxing CLI output, script path/naming rules, and TS-only checks.
+      "files": ["**/*.mjs"],
+      "rules": {
+        "no-console": "off",
+        "code-complete/enforce-meaningful-names": "off",
+        "security/detect-non-literal-fs-filename": "off",
+        "typescript/consistent-return": "off",
+        "typescript/no-unnecessary-condition": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/restrict-plus-operands": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/strict-boolean-expressions": "off"
+      },
+      "jsPlugins": ["eslint-plugin-code-complete", "eslint-plugin-security"],
+      "plugins": ["typescript"]
     }
   ]
 }
