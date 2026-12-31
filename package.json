@@ -3,7 +3,7 @@
   "private": true,
   "description": "The workspace that builds react-mentions-ts and react-mentions-ts-core.",
   "type": "module",
-  "packageManager": "pnpm@11.9.0",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "clean": "rimraf packages/*/dist packages/*/.npm-cache packages/react-mentions-ts/README.md packages/*/LICENSE packages/*/CHANGELOG.md",
     "build": "pnpm --recursive build",
