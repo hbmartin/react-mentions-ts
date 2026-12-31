@@ -337,32 +337,26 @@ describe('engine editing properties (6.0: MentionsInputEditing)', { timeout }, (
     .filter(({ offsets }) => offsets.length > 0)
     .chain(({ model, offsets }) => {
       const text = controlTextOf(model.plain)
-      return (
-        fc
-          .tuple(
-            fc.constantFrom(...offsets),
-            fc.nat({ max: text.length }),
-            fc.constantFrom('', '\n')
-          )
-          // A native edit that leaves the control text as it was is a no-op (plainTextEdit).
-          .filter(
-            ([at, until, inserted]) =>
-              until >= at && text.slice(0, at) + inserted + text.slice(until) !== text
-          )
-          .map(([at, until, inserted]): { model: ValueModel; plainEdit: PlainTextEdit } => ({
-            model,
-            plainEdit: {
-              kind: 'replace',
-              newPlain: text.slice(0, at) + inserted + text.slice(until),
-              selectionStartBefore: at,
-              selectionEndBefore: until,
-              selectionEndAfter: at + inserted.length,
-              affectedStart: at,
-              affectedEnd: until,
-              inserted,
-            },
-          }))
-      )
+      return fc
+        .tuple(fc.constantFrom(...offsets), fc.nat({ max: text.length }), fc.constantFrom('', '\n'))
+        // A native edit that leaves the control text as it was is a no-op (plainTextEdit).
+        .filter(
+          ([at, until, inserted]) =>
+            until >= at && text.slice(0, at) + inserted + text.slice(until) !== text
+        )
+        .map(([at, until, inserted]): { model: ValueModel; plainEdit: PlainTextEdit } => ({
+          model,
+          plainEdit: {
+            kind: 'replace',
+            newPlain: text.slice(0, at) + inserted + text.slice(until),
+            selectionStartBefore: at,
+            selectionEndBefore: until,
+            selectionEndAfter: at + inserted.length,
+            affectedStart: at,
+            affectedEnd: until,
+            inserted,
+          },
+        }))
     })
     .filter(({ model, plainEdit }) =>
       editIsModeled(model, plainEdit.affectedStart, plainEdit.affectedEnd, plainEdit.inserted)

@@ -239,19 +239,57 @@ describe('text typed before hydration', () => {
     })
   })
 
-  it('reports it once in Strict Mode', async () => {
-    const changes: Changes = []
-    const { control } = await hydrate(
-      <React.StrictMode>
-        <Controlled changes={changes} />
-      </React.StrictMode>,
-      (input) => {
-        input.value = 'hello'
-      }
-    )
+  // From React 19.3 on, Strict Mode runs layout effects twice in a root that it hydrates.
+  describe('in Strict Mode', () => {
+    it.each([
+      ['a controlled', Controlled],
+      ['an uncontrolled', Uncontrolled],
+    ])('reports it once to %s input', async (_name, Editor) => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <React.StrictMode>
+          <Editor changes={changes} />
+        </React.StrictMode>,
+        (input) => {
+          input.value = 'hello'
+        }
+      )
 
-    expect(control.value).toBe('hello')
-    expect(changes.map((change) => change.value)).toEqual(['hello'])
+      expect(control.value).toBe('hello')
+      expect(changes.map((change) => change.value)).toEqual(['hello'])
+    })
+
+    it('reports it once beside mentions, which it keeps', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <React.StrictMode>
+          <Controlled singleLine initial="Hi @[Ada Lovelace](ada)" changes={changes} />
+        </React.StrictMode>,
+        (input) => {
+          input.value = 'Hi Ada Lovelace, hello'
+        }
+      )
+
+      expect(control.value).toBe('Hi Ada Lovelace, hello')
+      expect(changes.map((change) => change.value)).toEqual(['Hi @[Ada Lovelace](ada), hello'])
+    })
+
+    it('reports it once when the app keeps the old value', async () => {
+      const onMentionsChange = vi.fn()
+      const { control } = await hydrate(
+        <React.StrictMode>
+          <MentionsInput value="" onMentionsChange={onMentionsChange}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        </React.StrictMode>,
+        (input) => {
+          input.value = 'hello'
+        }
+      )
+
+      expect(onMentionsChange).toHaveBeenCalledTimes(1)
+      expect(control.value).toBe('')
+    })
   })
 
   it('reads mentions stored as shown in the text that was typed', async () => {

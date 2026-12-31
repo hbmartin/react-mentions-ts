@@ -79,7 +79,19 @@
         "no-unsafe-optional-chaining": "error",
         "no-unused-labels": "error",
         "no-unused-private-class-members": "error",
-        "no-unused-vars": "off",
+        "no-unused-vars": [
+          "error",
+          {
+            "vars": "all",
+            "varsIgnorePattern": "^_",
+            "args": "after-used",
+            "argsIgnorePattern": "^_",
+            "caughtErrors": "all",
+            "caughtErrorsIgnorePattern": "^_",
+            "destructuredArrayIgnorePattern": "^_",
+            "fix": { "imports": "safe-fix" }
+          }
+        ],
         "no-useless-assignment": "error",
         "no-useless-backreference": "error",
         "no-useless-catch": "error",
@@ -396,19 +408,6 @@
         "react-perf/jsx-no-new-array-as-prop": "error",
         "react-perf/jsx-no-new-function-as-prop": "error",
         "react-perf/jsx-no-jsx-as-prop": "error",
-        "unused-imports/no-unused-imports": "error",
-        "unused-imports/no-unused-vars": [
-          "error",
-          {
-            "vars": "all",
-            "varsIgnorePattern": "^_",
-            "args": "after-used",
-            "argsIgnorePattern": "^_",
-            "caughtErrors": "all",
-            "caughtErrorsIgnorePattern": "^_",
-            "destructuredArrayIgnorePattern": "^_"
-          }
-        ],
         "code-complete/no-late-argument-usage": "error",
         "code-complete/low-function-cohesion": "off",
         "code-complete/enforce-meaningful-names": "error",
@@ -468,7 +467,6 @@
       },
       "jsPlugins": [
         "eslint-plugin-security",
-        "eslint-plugin-unused-imports",
         "eslint-plugin-code-complete"
       ],
       "globals": {
@@ -1272,7 +1270,7 @@
         "unicorn/prefer-at": "off",
         "unicorn/no-array-sort": "off",
         "code-complete/no-boolean-params": "off",
-        "unused-imports/no-unused-vars": "off",
+        "no-unused-vars": "off",
         "react-perf/jsx-no-new-array-as-prop": "off",
         "react-perf/jsx-no-new-function-as-prop": "off",
         "react-perf/jsx-no-new-object-as-prop": "off",
@@ -1292,7 +1290,7 @@
         "typescript/no-unsafe-argument": "off",
         "typescript/restrict-plus-operands": "off"
       },
-      "jsPlugins": ["eslint-plugin-code-complete", "eslint-plugin-unused-imports"],
+      "jsPlugins": ["eslint-plugin-code-complete"],
       "globals": {
         "suite": "writable",
         "test": "writable",

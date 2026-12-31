@@ -3,5 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "types": []
-  }
+  },
+  // TypeScript 7 emits declarations only for the files of a project.
+  "include": ["packages/*/src/**/*"],
+  "exclude": ["**/*.spec.ts", "**/*.spec.tsx"]
 }

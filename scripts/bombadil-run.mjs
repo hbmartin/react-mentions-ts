@@ -17,7 +17,7 @@
 //
 // Needs Linux (x64 or arm64) or Apple Silicon macOS: @antithesishq/bombadil ships binaries
 // for those only, not for Windows or Intel macOS. Also needs a Chromium (Playwright's, or
-// CHROME) and Node 22.18 or later, which runs the fixtures file as TypeScript.
+// CHROME) and Node 24 or later, which runs the fixtures file as TypeScript.
 //
 // It reuses a server on port 3033 only when that server's harness page names this
 // checkout (demo/vite.config.ts adds the name); otherwise it starts Vite, and stops it
@@ -58,7 +58,7 @@ const load = async (file) => {
   } catch (error) {
     console.error(
       `\nbombadil-run: Cannot load ${file} (${error.message}). ` +
-        'This needs a Node that runs TypeScript files (22.18 or later).'
+        'This needs a Node that runs TypeScript files (24 or later).'
     )
     process.exit(1)
   }

@@ -308,7 +308,8 @@ it('does not schedule a timer when revealing a settled Activity editor', () => {
   const timers = vi.spyOn(globalThis, 'setTimeout')
   onTestFinished(() => timers.mockRestore())
   rerender(ui(true))
-  expect(timers).not.toHaveBeenCalled()
+  // jsdom runs requestAnimationFrame on a timer of one frame.
+  expect(timers.mock.calls.filter(([, delay]) => delay !== 1000 / 60)).toEqual([])
 })
 
 const never = new Promise<void>(() => {})

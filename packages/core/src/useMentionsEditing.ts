@@ -234,8 +234,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   // Text typed into the server's markup is still in the control when React hydrates it, and the
   // next render would write the owner's value over it. Report it first, as the edit it is.
   const hydrating = useSyncExternalStore(unsubscribed, onClient, onServer)
+  // Strict Mode runs the effect twice as it hydrates, from React 19.3 on, and the second run still
+  // sees the text that the first one reported.
+  const hydrated = useRef(false)
   useLayoutEffect(() => {
-    const before = hydrating ? frame() : null
+    const before = hydrating && !hydrated.current ? frame() : null
+    hydrated.current = true
     const input = argsRef.current.inputElementRef.current
     // Where the caret was is unknown, so take the smallest change: one found from the caret
     // can cover a mention that the typing did not touch.

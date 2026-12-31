@@ -39,7 +39,6 @@ const SAMPLE_PERF_OUTPUT = `
 `.trim()
 
 const runGit = (repositoryRoot: string, args: string[]): string => {
-  // eslint-disable-next-line sonarjs/no-os-command-from-path -- temp-repo integration tests intentionally exercise the local git binary.
   const result = spawnSync('git', args, {
     cwd: repositoryRoot,
     encoding: 'utf8',

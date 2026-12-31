@@ -8,6 +8,7 @@ import * as mentionsInputEditing from '../src/engine/edits'
 import * as mentionsInputLayout from '../src/MentionsInputLayout'
 import createMarkupSerializer from '../src/utils/createMarkupSerializer'
 import { createRenderCounter, emitPerformanceMetric } from './performance'
+import { restoreRealTimers } from './realTimers'
 import type { MentionDataItem, MentionsInputChangeHandler } from '../src/types'
 const mentionSerializer1 = createMarkupSerializer('#[__display__](__id__)')
 
@@ -418,7 +419,7 @@ describe('MentionsInput performance', () => {
       )
       expect(metrics.providerCalls).toBe(1)
     } finally {
-      vi.useRealTimers()
+      restoreRealTimers()
     }
   })
 

@@ -32,7 +32,7 @@ export default [
     components: '31.1 kB',
     everything: '32.1 kB',
   }),
-  ...entries('react-mentions-ts-core', 'core', { components: '29.5 kB', everything: '30.4 kB' }),
+  ...entries('react-mentions-ts-core', 'core', { components: '29.6 kB', everything: '30.5 kB' }),
   // What a server gains from the entry that reads and writes the stored text. React is not
   // left out of this one, so a build that imported it would be many times the limit.
   {
