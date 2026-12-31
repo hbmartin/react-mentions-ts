@@ -46,7 +46,7 @@ const frameIdOf = (tree: FrameTree, url: string): string | undefined =>
  * first. Playwright's own snapshot will not do: it lists a textarea's text twice when the
  * textarea has another role.
  */
-const accessibleText: BrowserCommand<[]> = async (context) => {
+const accessibleText: BrowserCommand = async (context) => {
   const session = await context.page.context().newCDPSession(context.page)
   try {
     const { frameTree } = (await session.send('Page.getFrameTree')) as { frameTree: FrameTree }

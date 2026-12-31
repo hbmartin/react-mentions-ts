@@ -94,10 +94,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   // target and layout measurement always agree when suggestionsPortalHost changes.
   const portalHost =
     args.mounted && !args.isInlineAutocomplete
-      ? resolvePortalHostValue(
-          args.props.suggestionsPortalHost,
-          args.mounted.ownerDocument.body ?? null
-        )
+      ? resolvePortalHostValue(args.props.suggestionsPortalHost, args.mounted.ownerDocument.body)
       : null
   const argsRef = useCommittedRef({ ...args, portalHost })
 

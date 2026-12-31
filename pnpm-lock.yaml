@@ -206,6 +206,9 @@ importers:
       '@stryker-mutator/core':
         specifier: ^10.3.0
         version: 10.3.0(@types/node@24.19.5)
+      '@stryker-mutator/typescript-checker':
+        specifier: ^10.3.0
+        version: 10.3.0(@stryker-mutator/core@10.3.0(@types/node@24.19.5))(typescript@7.1.2)
       '@stryker-mutator/vitest-runner':
         specifier: ^10.3.0
         version: 10.3.0(@stryker-mutator/core@10.3.0(@types/node@24.19.5))(vitest@5.1.2)
@@ -1827,6 +1830,13 @@ packages:
   '@stryker-mutator/instrumenter@10.3.0':
     resolution: {integrity: sha512-PVCZCXF+jqbXQ7MWd3Xnw64kwMDOHTR7MI+9lhkmIDpe7l4xTBmguu+SVvIN87mXELt91PSjklV0OzF8ogI6Rg==}
     engines: {node: '>=22.0.0'}
+
+  '@stryker-mutator/typescript-checker@10.3.0':
+    resolution: {integrity: sha512-K3PVam8QXVNYd+ybdriInJVpMhOSDkLWU7s9jGIBSXsQmXLl4CM4z22mWeDA/wCX+KTjq2cxofl1iRzNfR97/g==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@stryker-mutator/core': 10.3.0
+      typescript: '>=3.6.0 <7.0.0 || >=7.1.0'
 
   '@stryker-mutator/util@10.3.0':
     resolution: {integrity: sha512-zZyMORBLfPj254d5RUN4ACTboNA4MYK7RxPQJlA9DsuqtFYlizsg6t7fTKrApgohptxM9TAXTPpx8SsQErjiCg==}
@@ -5096,6 +5106,14 @@ snapshots:
       semver: 7.8.6
       tslib: 2.8.1
       weapon-regex: 2.0.6
+
+  '@stryker-mutator/typescript-checker@10.3.0(@stryker-mutator/core@10.3.0(@types/node@24.19.5))(typescript@7.1.2)':
+    dependencies:
+      '@stryker-mutator/api': 10.3.0
+      '@stryker-mutator/core': 10.3.0(@types/node@24.19.5)
+      '@stryker-mutator/util': 10.3.0
+      semver: 7.8.6
+      typescript: 7.1.2
 
   '@stryker-mutator/util@10.3.0': {}
 

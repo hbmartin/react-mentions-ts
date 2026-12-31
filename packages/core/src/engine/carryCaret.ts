@@ -28,6 +28,7 @@ const plain = (folded: string): string =>
 // A plain text with the ticked ones of the task checkboxes it starts with as empty ones, as the `x`
 // in them is no word that two tasks have in common. An empty task leaves the next one's box there too.
 const unticked = (text: string): string =>
+  // eslint-disable-next-line security/detect-unsafe-regex -- each repeat has to match a `[x]`, so there is one way to match.
   text.replace(/^(?:[> ]*(?:[-*+] )?\[[ X\p{P}\p{Sm}]\](?= |$))+/u, (boxes) =>
     boxes.replaceAll('X', ' ')
   )

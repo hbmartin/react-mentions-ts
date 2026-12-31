@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "vitest",
-  "plugins": ["@stryker-mutator/vitest-runner"],
+  "plugins": ["@stryker-mutator/vitest-runner", "@stryker-mutator/typescript-checker"],
   "mutate": [
     "packages/core/src/utils/**/*.ts",
     "!packages/core/src/utils/**/*.spec.ts",
@@ -10,7 +10,8 @@
   "vitest": {
     "configFile": "vitest.config.ts"
   },
-  "checkers": [],
+  "checkers": ["typescript"],
+  "ignoreStatic": true,
   "reporters": ["clear-text", "progress", "html"],
   "htmlReporter": {
     "fileName": "reports/mutation/mutation.html"
