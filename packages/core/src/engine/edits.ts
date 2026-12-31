@@ -11,6 +11,8 @@ import type {
   MentionChildConfig,
   MentionChoice,
   MentionInsertion,
+  MentionSerializer,
+  RejectedPick,
 } from '../types'
 import {
   parse,
@@ -83,6 +85,8 @@ export type EditResult<Extra extends Record<string, unknown>> =
       type: 'rejected'
       reason: 'invalid-range' | 'unreadable-pick' | 'serializer' | 'stale'
       error?: unknown
+      /** The pick that inserted nothing and why, for `onRejectedPick`. */
+      pick?: Omit<RejectedPick<Extra>, 'error'>
     }
 export const selection = (start: number, end = start): Selection => ({
   start: start as Control,
@@ -348,15 +352,8 @@ function apply<Extra extends Record<string, unknown>>(
         item.id === expectedId
     )
     if (!found || mention.start < 0 || mention.end > markup.length) {
-      return {
-        type: 'rejected',
-        reason: 'unreadable-pick',
-        // Only the kind: the markup, id and display can hold what the person typed or chose,
-        // and reportError hands the error to every global error handler.
-        error: new TypeError(
-          `A ${JSON.stringify(origin.kind)} pick doesn't read back as that mention where it lands`
-        ),
-      }
+      // accept() says why, and makes the error.
+      return { type: 'rejected', reason: 'unreadable-pick' }
     }
     if (unchanged) {
       return { type: 'unchanged', queries: 'close' }
@@ -454,6 +451,35 @@ export function edit<Extra extends Record<string, unknown>>(
   }
 }
 
+const UNREADABLE = {
+  id: ': its id is cut short',
+  display: ': its display is cut short',
+  markup: ' on its own',
+  context: ' where it lands',
+}
+
+// Read as the start of what was given, and no more: the format ended it early.
+const cutShort = (read: string | null | undefined, given: string): boolean =>
+  Boolean(read) && read !== given && given.startsWith(read as string)
+
+// Why a pick doesn't read back where it lands, from reading what it inserted on its own.
+const unreadable = (
+  serializer: MentionSerializer,
+  { markup, mention, expectedId }: MentionInsertion,
+  display: string
+): keyof typeof UNREADABLE => {
+  const alone = serializer.findAll(markup).find((match) => match.index === mention.start)
+  if (cutShort(alone?.display, display)) {
+    return 'display'
+  }
+  if (cutShort(alone?.id, expectedId)) {
+    return 'id'
+  }
+  return alone?.id === expectedId && alone.index + alone.markup.length === mention.end
+    ? 'context'
+    : 'markup'
+}
+
 // A pick must prove membership in a live query before we can call a writer.
 // Only this operation can supply a pick range to apply().
 export function accept<Extra extends Record<string, unknown>>(
@@ -469,13 +495,34 @@ export function accept<Extra extends Record<string, unknown>>(
   const { childIndex, replace: target } = query
   const before = { view, config, selection: selection(caret) }
   const child = config[childIndex]
+  const { kind } = query
+  let choice: MentionChoice<Extra> | undefined
   try {
     // The serializer gets the id and display alone; the app gets the item it supplied.
-    const insertion = child.serializer.insert(getSuggestionData(row.result))
+    const data = getSuggestionData(row.result)
+    choice = choiceOf(row.result)
+    const insertion = child.serializer.insert(data)
     const text = child.appendSpaceOnAdd === true ? `${insertion.markup} ` : insertion.markup
-    const choice = choiceOf(row.result)
-    return apply(before, target, text, { type: 'pick', choice, kind: query.kind, insertion })
+    const result = apply(before, target, text, { type: 'pick', choice, kind, insertion })
+    if (result.type !== 'rejected' || result.reason !== 'unreadable-pick') {
+      return result
+    }
+    const reason = unreadable(child.serializer, insertion, data.display)
+    return {
+      ...result,
+      // Only the kind and the reason: the markup, id and display can hold what the person
+      // typed or chose, and reportError hands the error to every global error handler.
+      error: new TypeError(
+        `A ${JSON.stringify(kind)} pick doesn't read back as that mention${UNREADABLE[reason]}`
+      ),
+      pick: { kind, choice, reason },
+    }
   } catch (error) {
-    return { type: 'rejected', reason: 'serializer', error }
+    return {
+      type: 'rejected',
+      reason: 'serializer',
+      error,
+      ...(choice && { pick: { kind, choice, reason: 'serializer' } }),
+    }
   }
 }

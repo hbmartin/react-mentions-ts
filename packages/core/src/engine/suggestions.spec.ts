@@ -148,9 +148,104 @@ describe('query sessions', () => {
         type: 'rejected',
         reason: 'unreadable-pick',
         error: expect.any(TypeError),
+        pick: { kind: 'user', choice: ada, reason: 'markup' },
       })
       expect(insert).toHaveBeenCalledOnce()
     }
+  })
+
+  describe('a pick that is refused', () => {
+    // Picks `item`, the only row, with the caret at `caret` or at the end of `value`.
+    const pick = (
+      value: string,
+      item: { id: string; display: string },
+      {
+        serializer,
+        trigger = '@',
+        caret,
+      }: Partial<{
+        serializer: MentionSerializer
+        trigger: MentionTrigger
+        caret: number
+      }> = {}
+    ) => {
+      const config = [rule('user', trigger, serializer)]
+      const view = project(parse(value, config), false)
+      const initial = {
+        type: 'observe' as const,
+        context: contextAt(view, config, caret ?? view.text.length, false),
+        reason: 'edit' as const,
+      }
+      const launched = transition<Fields>(null, initial)
+      const request = launched.effects[0].request
+      const action = resolve(request)
+      const ready = transition(launched.next, {
+        ...action,
+        page: { ...action.page, items: [item] },
+      }).next
+      return accept(initial.context, ready, { queryInfo: request.query, result: item })
+    }
+
+    it.each([
+      // `](` ends the display of the default format, and `)` its id.
+      ['display', { id: '1', display: 'Ann](x' }, ': its display is cut short'],
+      ['id', { id: 'a)b', display: 'Ann' }, ': its id is cut short'],
+      // After its first `]`, a display leaves no `[` open.
+      ['markup', { id: '1', display: 'Ann] [x' }, ' on its own'],
+    ] as const)('says that the %s did not read back', (reason, item, ending) => {
+      const result = pick('@a', item)
+
+      expect(result).toEqual({
+        type: 'rejected',
+        reason: 'unreadable-pick',
+        error: expect.any(TypeError),
+        pick: { kind: 'user', choice: item, reason },
+      })
+      const { message } = (result as { error: TypeError }).error
+      expect(message).toBe(`A "user" pick doesn't read back as that mention${ending}`)
+    })
+
+    it('says that a pick reads back on its own, but not where it lands', () => {
+      // `#news` before the `ice` of `alice` would read back as `#newsice`.
+      const item = { id: 'news', display: 'News' }
+      const result = pick('#topic @alice', item, {
+        serializer: createPlainTextSerializer('#'),
+        trigger: /(#([^#]*))$/,
+        caret: 10,
+      })
+
+      expect(result).toEqual({
+        type: 'rejected',
+        reason: 'unreadable-pick',
+        error: expect.any(TypeError),
+        pick: { kind: 'user', choice: item, reason: 'context' },
+      })
+      expect((result as { error: TypeError }).error.message).toBe(
+        `A "user" pick doesn't read back as that mention where it lands`
+      )
+    })
+
+    it('passes on what the serializer threw, with the pick', () => {
+      const error = new RangeError('no')
+      const serializer = createMarkupSerializer('@[__display__](__id__)')
+      const item = { id: '1', display: 'Ann' }
+
+      expect(
+        pick('@a', item, {
+          serializer: {
+            ...serializer,
+            insert: () => {
+              throw error
+            },
+          },
+        })
+      ).toEqual({
+        type: 'rejected',
+        reason: 'serializer',
+        error,
+        pick: { kind: 'user', choice: item, reason: 'serializer' },
+      })
+    })
   })
 
   it('keeps typed IDs and sibling requests, ignores duplicate page launches and retries a failed cursor', () => {

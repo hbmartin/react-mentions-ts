@@ -146,11 +146,61 @@ const serializer = createMarkupSerializer(':__id__')
 // serializer.findAll('Hello :wave and :smile')         → [{ id: 'wave', ... }, { id: 'smile', ... }]
 ```
 
+A placeholder followed by a character in the template matches everything up to that character: `__id__` in `@[__display__](__id__)` is read up to the first `)`, so an id can't hold one.
+
+A placeholder that stands between an opening text and a closing text of two or more characters, as `__display__` does between `@[` and `](`, may hold the first character of the closing text: `Price [USD]` and `a] b` are read whole. Three things still can't be in such a name: the whole closing text `](`, and, after its first `]`, the opening text `@[` or a `[` with no `]` before the next `[`. Those limits keep a stray `@[x]` in the text from taking in a mention that follows it. Picking a suggestion that the template can't store inserts nothing; see [Picks that can't be stored](#picks-that-cant-be-stored).
+
+A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
+
+For anything else, such as ids with symbols (`:+1`) or names with `](` in them, pass a pattern. It runs in Unicode mode, must not contain capturing groups (use `(?:...)`), must not match an empty string, and must not use the `i`, `m`, `s` or `v` flags; the serializer throws otherwise. Without the `s` flag a `.` matches no line break, so a pattern such as `/.+?/` skips a name that holds one: write `[\s\S]` where any character may stand. A match where a pattern captures nothing, as a lookahead such as `(?=\.)` can, is not a mention:
+
+```ts
+createMarkupSerializer(':__id__', { idPattern: /[a-z0-9+-]+/ }) // :+1, :thumbs-up
+createMarkupSerializer('@__display__', { displayPattern: /[A-Z][a-z]+/ })
+```
+
 Keep the serializer stable and pass it in the definition.
 
 ```tsx
 <Mention trigger=":" data={emojis} definition={{ kind: 'emoji', serializer }} />
 ```
+
+## Picks that can't be stored
+
+A pick inserts nothing when its mention can't be stored, rather than store text that reads back as another mention or as none:
+
+- the serializer's `insert` throws, as [`createPlainTextSerializer`](https://github.com/hbmartin/react-mentions-ts#createplaintextserializer) does for the id `john doe`;
+- the markup doesn't read back as that mention on its own: in the default format, an id that holds `)` reads back cut short, and so does a display that holds `](`;
+- the markup reads back on its own but not where it lands, as `#news` doesn't right before `ice`.
+
+The Enter, Tab or inline ArrowRight that made the pick does nothing else. With [`rejectedPickKey="native"`](../configuration/#mentionsinput-props), or with Shift, Ctrl, Alt or Cmd held, it does what it would with no list open instead, such as add a line break or submit the form. The list stays closed until the text or the caret changes.
+
+By default the error goes to `reportError` (the console, and `window.onerror`). It is what the serializer threw, unchanged, or a `TypeError` that names the mention's kind and what failed, and quotes no value. An error that a serializer throws can quote the id and the display, as the plain-text serializer's does, so what it says, and what your error handler does with it, is up to your app.
+
+To tell the person instead, pass `onRejectedPick`. With it set, nothing goes to `reportError` for a pick:
+
+```tsx
+<MentionsInput
+  value={value}
+  onMentionsChange={(change) => setValue(change.value)}
+  onRejectedPick={({ choice, reason }) =>
+    setNotice(`${choice.display} can't be mentioned here (${reason})`)
+  }
+>
+  <Mention trigger="@" data={users} />
+</MentionsInput>
+```
+
+It is called with `{ kind, choice, reason, error }`: the kind of the `Mention`, the suggestion that was picked, why, and the error that `reportError` would have got.
+
+| `reason`            | What happened                                                               |
+| ------------------- | --------------------------------------------------------------------------- |
+| `'serializer'`      | The serializer's `insert` threw                                             |
+| `'id'`, `'display'` | That part reads back cut short                                              |
+| `'markup'`          | The markup doesn't read back as that mention on its own, for another reason |
+| `'context'`         | The markup reads back on its own, but not where it lands                    |
+
+A serializer that throws while a person types or pastes, with no pick, still reports to `reportError`. The type of the argument is exported as `RejectedPick`.
 
 ## `MentionSerializer` interface
 

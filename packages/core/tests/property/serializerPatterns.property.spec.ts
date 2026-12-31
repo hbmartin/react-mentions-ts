@@ -145,6 +145,84 @@ describe('createMarkupSerializer with a pattern', () => {
   )
 })
 
+// Contract (README "createMarkupSerializer"): without a pattern, a display between an opening
+// text and the id, as in `@[__display__](__id__)`, runs up to `](`. Up to its first `]` it is
+// read as it always was. From there on it holds no opening text (`@[`), and each `[` is closed
+// before the next one.
+const BEFORE_FIRST_CLOSE = '[()@# ab\n'
+const AFTER_FIRST_CLOSE = fc.oneof(
+  letters('()@# ab\n', 3),
+  letters('()@ ab', 3).map((inner) => `[${inner}]`),
+  fc.constantFrom('[]', ']')
+)
+
+/** A display the default format reads back: one that an app's free-text names can hold. */
+const bracketedDisplay = fc
+  .tuple(
+    fc.oneof(fc.constant(''), letters(BEFORE_FIRST_CLOSE)),
+    fc.array(AFTER_FIRST_CLOSE, { maxLength: 4 })
+  )
+  .map(([head, rest]) => `${head}]${rest.join('')}`)
+  .filter(
+    (display) => !display.includes('](') && !display.slice(display.indexOf(']')).includes('@[')
+  )
+
+/** What the default format's pattern was before a display could hold `]`. */
+const formerDefaultPattern = (opening: string): RegExp =>
+  new RegExp(String.raw`${opening}\[([^\]]+?)\]\(([^)]+?)\)`, 'gu')
+
+/**
+ * A value in which every `](` ends the display of a mention the former pattern reads: mentions
+ * of two kinds among text that holds brackets, opening texts and line breaks of its own.
+ */
+const valueOfFormerMentions = fc
+  .array(
+    fc.oneof(
+      letters('[]()@# ab\n', 6).map((text) => text.replaceAll('](', '] (')),
+      fc
+        .tuple(fc.constantFrom('@', '#'), letters(BEFORE_FIRST_CLOSE), letters('([@# ab1', 4))
+        .map(([opening, display, id]) => `${opening}[${display}](${id})`)
+    ),
+    { maxLength: 8 }
+  )
+  .map((parts) =>
+    parts.reduce(
+      (value, part) =>
+        value.endsWith(']') && part.startsWith('(') ? `${value} ${part}` : value + part,
+      ''
+    )
+  )
+
+describe('createMarkupSerializer without a pattern', () => {
+  test.prop([bracketedDisplay, letters('([@# ab1]', 4), SAFE_TEXT, SAFE_TEXT])(
+    'a display that holds ] round-trips',
+    (display, id, before, after) => {
+      const serializer = createMarkupSerializer('@[__display__](__id__)')
+      const { markup } = serializer.insert({ id, display })
+
+      expect(serializer.findAll(`${before} ${markup} ${after}`)).toEqual([
+        { markup, index: before.length + 1, id, display },
+      ])
+    }
+  )
+
+  test.prop([valueOfFormerMentions, fc.constantFrom('@', '#')])(
+    'a value whose every ]( ends a mention reads as it did before a display could hold ]',
+    (value, opening) => {
+      const serializer = createMarkupSerializer(`${opening}[__display__](__id__)`)
+
+      expect(serializer.findAll(value)).toEqual(
+        Array.from(value.matchAll(formerDefaultPattern(opening)), (match) => ({
+          markup: match[0],
+          index: match.index,
+          id: match[2],
+          display: match[1],
+        }))
+      )
+    }
+  )
+})
+
 const trigger = fc.constantFrom(...TRIGGERS)
 
 const readsBackWhole = (serializer: MentionSerializer, markup: string, id: string): boolean => {

@@ -275,6 +275,24 @@ export type MentionsInputChangeHandler<
   Extra extends Record<string, unknown> = Record<string, unknown>,
 > = (change: MentionsInputChangeEvent<Extra>) => void
 
+/** A pick that inserted nothing, as `onRejectedPick` receives it. */
+export interface RejectedPick<Extra extends Record<string, unknown> = Record<string, unknown>> {
+  /** The kind of the `Mention` that listed the suggestion. */
+  readonly kind: string
+  /** The suggestion that was picked, as `cause.choice` reports one that is inserted. */
+  readonly choice: MentionChoice<Extra>
+  /**
+   * Why nothing was inserted. `'serializer'`: the mention's serializer threw. `'id'` or
+   * `'display'`: that part reads back cut short, as an id that holds `)` or a display that
+   * holds `](` does in the default format. `'markup'`: what the pick inserts doesn't read
+   * back as that mention on its own, for another reason. `'context'`: it does on its own,
+   * but not where it lands, as `#news` doesn't right before `ice`.
+   */
+  readonly reason: 'serializer' | 'id' | 'display' | 'markup' | 'context'
+  /** What the serializer threw, or a `TypeError` that names only the kind and the reason. */
+  readonly error: unknown
+}
+
 export type MentionSelectionChangeHandler = (
   selection: MentionSelection[],
   context: MentionSelectionChangeEvent
@@ -370,6 +388,12 @@ export interface MentionsInputProps<
    */
   onMentionsChange?: MentionsInputChangeHandler<Extra>
   /**
+   * Called when a picked suggestion can't be stored, so nothing is inserted and
+   * `onMentionsChange` isn't called: with the suggestion, the kind of its `Mention`, the
+   * reason and the error. With this prop set, the error no longer goes to `reportError`.
+   */
+  onRejectedPick?: (pick: RejectedPick<Extra>) => void
+  /**
    * Called when the caret or selection touches one or more mentions, with those mentions and
    * the current value.
    */
@@ -412,7 +436,8 @@ export interface MentionsInputProps<
   /**
    * What Enter, Tab or inline ArrowRight does when the suggestion it picks can't be stored:
    * the mention's serializer throws, or its markup doesn't read back as that mention where it
-   * lands. The pick inserts nothing either way, and the error goes to `reportError`.
+   * lands. The pick inserts nothing either way, and the error goes to `onRejectedPick`, or
+   * to `reportError` when that prop isn't set.
    * `'consume'` (the default) ends the key there, as a successful pick does. `'native'` lets
    * the key do what it would with no list open, such as add a line break or submit the form,
    * and calls `onKeyDown`. A key pressed with Shift, Ctrl, Alt or Cmd always does that. The

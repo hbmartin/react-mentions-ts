@@ -6,8 +6,13 @@ module.exports = function migrate(file, api, options = {}) {
   const j = api.jscodeshift
   // recast normalizes line endings to LF before assigning AST offsets, so the edits are found
   // in LF text and made in the file's own, which keeps the line endings of all they don't touch.
-  const source = file.source.replace(/\r\n?/g, '\n')
-  const returns = Array.from(file.source.matchAll(/\r\n/g), (match, count) => match.index - count)
+  // It also leaves out a byte order mark that opens the file.
+  const mark = file.source.startsWith('\uFEFF') ? 1 : 0
+  const source = file.source.slice(mark).replace(/\r\n?/g, '\n')
+  const returns = Array.from(
+    file.source.matchAll(/\r\n/g),
+    (match, count) => match.index - count - mark
+  )
   const original = (offset) => {
     let lo = 0
     let hi = returns.length
@@ -16,12 +21,14 @@ module.exports = function migrate(file, api, options = {}) {
       if (returns[mid] < offset) lo = mid + 1
       else hi = mid
     }
-    return offset + lo
+    return offset + lo + mark
   }
   // The file's first LF or CRLF. A lone CR counts only in a file with neither: elsewhere it is
   // a stray character, and lines joined with it show as one.
   const eol = /\r?\n/.exec(file.source)?.[0] ?? (file.source.includes('\r') ? '\r' : '\n')
-  const root = j(source)
+  // recast writes each line's indentation anew as spaces before it parses, a tab as `tabWidth`
+  // of them. With a width of 1 the text keeps its length, and the offsets are the file's.
+  const root = j(source, { tabWidth: 1 })
   const specifierName = (node) => node?.name ?? node?.value
   const imports = root.find(j.ImportDeclaration).nodes()
   const library = imports.find(
@@ -967,9 +974,26 @@ module.exports = function migrate(file, api, options = {}) {
   ).concat(placed.get(top) ?? [])
   if (declarations.length) {
     if (constants.size && !local('createMarkupSerializer') && !options.factoryInScope) {
-      declarations.unshift(
-        'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
-      )
+      // The factory joins the names that the file already imports from the library, after
+      // the last one: on a line of its own where that one has its own. Imports are hoisted,
+      // so this also serves the declarations above an import that comes later in the file.
+      const last = imports
+        .filter((node) => node.source.value === library.source.value && node.importKind !== 'type')
+        .flatMap((node) => node.specifiers)
+        .findLast((specifier) => specifier.type === 'ImportSpecifier')
+      if (last) {
+        const margin = /\n([\t ]*)$/u.exec(source.slice(0, last.start))
+        edits.push([
+          last.end,
+          last.end,
+          ',' + (margin ? eol + margin[1] : ' ') + 'createMarkupSerializer',
+        ])
+      } else {
+        // An import with no braces, such as a namespace, gets a line of its own.
+        declarations.unshift(
+          'import { createMarkupSerializer } from ' + JSON.stringify(library.source.value)
+        )
+      }
     }
     if (above) {
       // The block takes the indentation of what it goes above.
