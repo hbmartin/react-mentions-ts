@@ -4,7 +4,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ## 7.0.0-next.3
 
-Not yet published. The fourth beta of 7.0.0 answers the first report from an app that built on the beta: five bugs, and changes to the keys, the props, the types and the packaging.
+The fourth beta of 7.0.0 answers the first report from an app that built on the beta: five bugs, and changes to the keys, the props, the types and the packaging.
 
 Fixed:
 
@@ -20,12 +20,12 @@ Changed:
 - **Migration:** Ctrl+Enter and ⌘+Enter no longer pick the focused suggestion. They go to `onKeyDown` and are not consumed, so an app can send or save with them while the list is open; the list stays as it is. Enter and Tab pick as before, also with Shift or Alt held, except Shift+Tab, which moves focus back as it did.
 - **Migration:** `spellCheck` is no longer `false` by default. The attribute is set only when you pass the prop, so the browser decides, as for any textarea. Pass `spellCheck={false}` to keep spell checking off.
 - With `autoResize`, a textarea that reaches a `max-height` of your CSS scrolls. Before, the input kept `overflow-y: hidden` on it, which took `overflow: auto !important` to undo. `overflow-y: hidden` is now set only while the text fits.
-- An app's bundle gains about 31.0 kB gzipped from `MentionsInput` and `Mention`, up from 30.4 kB in 7.0.0-next.2, and about 29.4 kB from the core's, up from 28.9 kB. Most of the increase is the fixes above.
+- An app's bundle gains about 31.1 kB gzipped from `MentionsInput` and `Mention`, up from 30.4 kB in 7.0.0-next.2, and about 29.5 kB from the core's, up from 28.9 kB. Most of the increase is the fixes above.
 - Both packages ship source maps, with their sources, for their minified builds. The tarball of `react-mentions-ts-core` grows from 84 kB to about 350 kB, and that of `react-mentions-ts` from 54 kB to about 63 kB, part of it from the longer READMEs; what an app's bundle gains does not change.
 
 New:
 
-- `suggestionsPortalHost` takes a function, which is called each time the suggestions render or are placed. It can return an element that mounts after the input, as in `suggestionsPortalHost={() => dialogRef.current}`; `null` and `undefined` from it mean what they mean as the prop's value.
+- `suggestionsPortalHost` takes a function, which is called each time the suggestions render. It can return an element that mounts after the input, as in `suggestionsPortalHost={() => dialogRef.current}`; `null` and `undefined` from it mean what they mean as the prop's value.
 - A `Mention`'s `definition` may leave its `kind` out when the trigger is a string: `<Mention trigger="@" definition={{ serializer: createPlainTextSerializer('@') }} />`. The kind is then the trigger. A `RegExp` trigger still needs a `kind`, by its type and when the input renders.
 - `renderLoading` on `Mention` renders what shows while suggestions load, in place of the dots, and `null` or `false` from it shows nothing. Screen readers get the "Loading suggestions" message either way, which hiding the dots with a class took away. It is for the list: inline suggestions have no loading indicator, and it is not called for them. New exported type: `MentionRenderLoading`.
 - A `Mention`'s `className` takes a function of the `{ id, display }` of each mention it draws, so an app can mark only some of them, such as the ids it knows. `MentionProps` gains `id`, which the input sets as it sets `display`.
