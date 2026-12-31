@@ -196,7 +196,11 @@ const valueOfFormerMentions = fc
     fc.oneof(
       strayText,
       fc
-        .tuple(fc.constantFrom('@', '#'), letters(WITHOUT_CLOSE), letters('([@# ab1', 4))
+        .tuple(
+          fc.constantFrom('@', '#'),
+          letters(WITHOUT_CLOSE),
+          letters('([@# ab1]', 4).map((id) => id.replaceAll('](', '] ('))
+        )
         .map(([opening, display, id]) => `${opening}[${display}](${id})`)
     ),
     { maxLength: 8 }
@@ -258,7 +262,7 @@ describe('createMarkupSerializer without a pattern', () => {
     strayText,
     pairedDisplay,
     // No `[`, which would open an email mention of its own before the `](email:1)` below.
-    letters('(@# ab1', 4),
+    letters('(@# ab1]', 4),
     fc.constantFrom('', '](1)', '](user:1)', '](email:1)'),
   ])(
     'a mention whose display holds pairs is read as itself after any text without ](',

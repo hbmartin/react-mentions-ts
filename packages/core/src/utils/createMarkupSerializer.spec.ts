@@ -272,7 +272,9 @@ describe('createMarkupSerializer', () => {
       expect(doubled.findAll('[[items[0]]](email:fees@smoe.com)')).toMatchObject([
         { index: 0, id: 'fees@smoe.com', display: 'items[0]' },
       ])
-      // Doubled delimiters still refuse a pair followed by `(` from another template.
+      // Doubled delimiters still refuse unpaired brackets and a pair followed by `(` from another template.
+      expect(doubled.findAll('[[a] b]](email:fees@smoe.com)')).toEqual([])
+      expect(doubled.findAll('[[a [b]] c]](email:fees@smoe.com)')).toEqual([])
       expect(
         doubled.findAll('[[Draft [USD] @[John Doe](user:johndoe)]](email:joe@smoe.com)')
       ).toEqual([])

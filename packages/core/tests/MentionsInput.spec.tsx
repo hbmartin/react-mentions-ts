@@ -1572,6 +1572,46 @@ describe('MentionsInput', () => {
       expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe(shown)
     })
 
+    it.each(['a] b', '[[x]]', 'a [b] [c'])(
+      'calls onRejectedPick with reason "markup" for %j',
+      async (display) => {
+        const onMentionsChange = vi.fn()
+        const onRejectedPick = vi.fn()
+        const reportError = vi.fn()
+        vi.stubGlobal('reportError', reportError)
+        try {
+          render(
+            <PickInput
+              initialValue="hi @x"
+              onMentionsChange={onMentionsChange}
+              onRejectedPick={onRejectedPick}
+            >
+              <Mention trigger="@" data={() => [{ id: 'item', display }]} />
+            </PickInput>
+          )
+
+          const textarea = await pickFirstAt(5)
+          await waitFor(() => {
+            expect(screen.queryAllByRole('option', { hidden: true })).toHaveLength(0)
+          })
+          expect(onRejectedPick).toHaveBeenCalledOnce()
+          expect(textarea.value).toBe('hi @x')
+          expect(onMentionsChange).not.toHaveBeenCalled()
+          expect(reportError).not.toHaveBeenCalled()
+          expect(onRejectedPick).toHaveBeenCalledWith({
+            kind: '@',
+            choice: { id: 'item', display },
+            reason: 'markup',
+            error: expect.any(TypeError),
+          })
+          const { message } = (onRejectedPick.mock.calls[0][0] as { error: TypeError }).error
+          expect(message).toBe(`A "@" pick doesn't read back as that mention on its own`)
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      }
+    )
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {

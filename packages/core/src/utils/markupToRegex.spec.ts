@@ -45,7 +45,7 @@ describe('#markupToRegex', () => {
   })
 
   it.each([
-    // Nothing opens the first placeholder, so no opening text could end a failed read.
+    // Nothing opens the first placeholder, so there is no opening character to pair with its closing one.
     ['__display__](__id__)', String.raw`([^\]]+?)\]\(([^)]+?)\)`],
     // The same character opens and closes it.
     ['|__display__||__id__|', String.raw`\|([^|]+?)\|\|([^|]+?)\|`],
@@ -97,6 +97,7 @@ describe('#markupToRegex', () => {
       'a [b]😁 c'
     )
     expect(markupToRegex('😀__display__😁(__id__)').exec('😀a 😀b😁 c😁(1)')?.[1]).toBe('a 😀b😁 c')
+    expect(markupToRegex('😀__display__😁😁(__id__)').exec('😀a 😀b😁😁😁(1)')?.[1]).toBe('a 😀b😁')
   })
 
   it('should parse regex that doesn\'t use "display"', () => {
