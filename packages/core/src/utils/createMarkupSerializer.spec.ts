@@ -260,24 +260,90 @@ describe('createMarkupSerializer', () => {
     })
 
     it.each([
-      ['[[__display__]](__id__)', '[[Price [USD]]](price)'],
-      ['[[__display__]](__id__)', '[[a [b] c]](1)'],
-      ['[[__display__]]__id__!', '[[a [b] c]]1!'],
-      ['@[__display__] (__id__)', '@[Price [USD]] (price)'],
-      ['@[__display__] (__id__)', '@[a [b] c] (1)'],
-      ['{{__display__}}(__id__)', '{{Price {USD}}}(price)'],
-    ])('reads no pairs in %s, unless a displayPattern allows them: %s', (markup, value) => {
-      expect(createMarkupSerializer(markup).findAll(value)).toEqual([])
+      ['[[__display__]](__id__)', '[[Price [USD]]](price)', 'Price [USD]', 'price'],
+      ['[[__display__]](__id__)', '[[a [b] c]](1)', 'a [b] c', '1'],
+      ['[[__display__]]__id__!', '[[a [b] c]]1!', 'a [b] c', '1'],
+      ['@[__display__] (__id__)', '@[Price [USD]] (price)', 'Price [USD]', 'price'],
+      ['@[__display__] (__id__)', '@[a [b] c] (1)', 'a [b] c', '1'],
+      ['{{__display__}}(__id__)', '{{Price {USD}}}(price)', 'Price {USD}', 'price'],
+    ])(
+      'reads no pairs in %s, unless a displayPattern allows them: %s',
+      (markup, value, display, id) => {
+        expect(createMarkupSerializer(markup).findAll(value)).toEqual([])
 
-      // The pattern README gives, for the brackets of the template. Its two parts share no first
-      // character, so there is one way to read a text.
-      const displayPattern = markup.startsWith('{')
-        ? // eslint-disable-next-line security/detect-unsafe-regex
-          /(?:[^{}]|\{[^{}]*\})+/
-        : // eslint-disable-next-line security/detect-unsafe-regex
-          /(?:[^[\]]|\[[^[\]]*\])+/
-      expect(createMarkupSerializer(markup, { displayPattern }).findAll(value)).toMatchObject([
-        { index: 0, markup: value },
+        // The pattern README gives, for the brackets of the template. Its two parts share no first
+        // character, so there is one way to read a text.
+        const displayPattern = markup.startsWith('{')
+          ? // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
+            /(?:[^{}]|\{[^{}]*\}(?!\())+/
+          : // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
+            /(?:[^[\]]|\[[^[\]]*\](?!\())+/
+        expect(createMarkupSerializer(markup, { displayPattern }).findAll(value)).toEqual([
+          { index: 0, markup: value, display, id },
+        ])
+      }
+    )
+
+    it('supports the documented displayPattern guards and unpaired-[ fallback', () => {
+      // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
+      const guardedPairs = /(?:[^[\]]|\[[^[\]]*\](?!\())+/
+      const doubled = createMarkupSerializer('[[__display__]](email:__id__)', {
+        displayPattern: guardedPairs,
+      })
+      expect(doubled.findAll('[[Draft [USD] @[Ada](user:1)]](email:joe@smoe.com)')).toEqual([])
+      expect(doubled.findAll('[[a [b]](email:1)')).toEqual([])
+
+      const spaced = createMarkupSerializer('@[__display__] (email:__id__)', {
+        // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
+        displayPattern: /(?:[^[\]]|\[[^[\]]*\](?!(?: )?\())+/,
+      })
+      expect(spaced.findAll('@[Price [USD]] (email:fees@smoe.com)')).toEqual([
+        {
+          index: 0,
+          markup: '@[Price [USD]] (email:fees@smoe.com)',
+          display: 'Price [USD]',
+          id: 'fees@smoe.com',
+        },
+      ])
+      expect(spaced.findAll('@[Draft [USD] @[Ada](user:1)] (email:2)')).toEqual([])
+      expect(spaced.findAll('@[Draft [USD] @[Ada] (email:1)] (email:2)')).toEqual([
+        {
+          index: 14,
+          markup: '@[Ada] (email:1)',
+          display: 'Ada',
+          id: '1',
+        },
+      ])
+
+      // Without a displayPattern, a trailing pair in a repeated-close template splits across `]]`.
+      expect(
+        createMarkupSerializer('[[__display__]]__id__!').findAll('[[Price [USD]]]price!')
+      ).toEqual([
+        { index: 0, markup: '[[Price [USD]]]price!', display: 'Price [USD', id: ']price' },
+      ])
+      expect(
+        createMarkupSerializer('[[__display__]]__id__!', {
+          displayPattern: guardedPairs,
+        }).findAll('[[Price [USD]]]price!')
+      ).toEqual([
+        { index: 0, markup: '[[Price [USD]]]price!', display: 'Price [USD]', id: 'price' },
+      ])
+
+      // Appending `|[^\]]+?` after the paired branch keeps unpaired `[` displays working without
+      // splitting a trailing pair in repeated-close templates.
+      // eslint-disable-next-line security/detect-unsafe-regex -- paired branches start with distinct characters and the fallback matches no `]`.
+      const withUnpairedFallback = /(?:[^[\]]|\[[^[\]]*\](?!\())+|[^\]]+?/
+      expect(
+        createMarkupSerializer('[[__display__]](__id__)', {
+          displayPattern: withUnpairedFallback,
+        }).findAll('[[a [b]](1)')
+      ).toEqual([{ index: 0, markup: '[[a [b]](1)', display: 'a [b', id: '1' }])
+      expect(
+        createMarkupSerializer('[[__display__]]__id__!', {
+          displayPattern: withUnpairedFallback,
+        }).findAll('[[Price [USD]]]price!')
+      ).toEqual([
+        { index: 0, markup: '[[Price [USD]]]price!', display: 'Price [USD]', id: 'price' },
       ])
     })
 

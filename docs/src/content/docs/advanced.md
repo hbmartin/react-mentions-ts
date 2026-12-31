@@ -154,9 +154,11 @@ Any other template, such as `[[__display__]](__id__)` or `@[__display__] (__id__
 
 ```ts
 createMarkupSerializer('[[__display__]](__id__)', {
-  displayPattern: /(?:[^[\]]|\[[^[\]]*\])+/,
+  displayPattern: /(?:[^[\]]|\[[^[\]]*\](?!\())+/,
 })
 ```
+
+The `(?!\()` keeps the pattern from taking in a `[name](` mention beside it; for a spaced template such as `@[__display__] (__id__)`, use `(?!(?: )?\()` so it won't take in a spaced mention either. A mention that ends with `]` alone, such as `#[news]`, can still be taken in where surrounding text completes the template (`[[see #[news]]](x)`). Unlike the default `](` rule, the pattern above also refuses an unpaired `[` (as in `a [b`); append `|[^\]]+?` after the paired branch if saved names may hold one.
 
 A placeholder at the end of the template matches a whole word in any script: letters, combining marks, Unicode numbers (`7`, `²`, `½`), connector punctuation such as `_`, and the zero-width non-joiner and joiner (U+200C, U+200D). Text typed or pasted right after such a mention joins it: with `#__id__`, typing `x` right after `#news` stores `#newsx`, a mention with the id `newsx`, and `onMentionsChange` reports `#news` in `removedAtomic`. To keep the next word apart, end the template with a closing character, as in `#[__id__]`, or pass an `idPattern` that matches only your ids.
 

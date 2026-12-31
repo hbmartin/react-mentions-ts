@@ -1634,8 +1634,8 @@ describe('MentionsInput', () => {
       unmount()
 
       const repeatedClose = createMarkupSerializer('[[__display__]]__id__!', {
-        // eslint-disable-next-line security/detect-unsafe-regex
-        displayPattern: /(?:[^[\]]|\[[^[\]]*\])+/,
+        // eslint-disable-next-line security/detect-unsafe-regex -- each branch starts with a distinct character, so there is one match path.
+        displayPattern: /(?:[^[\]]|\[[^[\]]*\](?!\())+/,
       })
       render(
         <PickInput initialValue="Total [[Price [USD] net]]price!" onMentionsChange={vi.fn()}>
