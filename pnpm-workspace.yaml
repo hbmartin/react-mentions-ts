@@ -21,3 +21,6 @@ overrides:
   # 2.3.1 pins qs to 6.15.1, so no update of a direct dependency reaches the patched 6.16.1.
   # Remove this once Stryker takes a typed-rest-client that does.
   'qs@>=6.7.0 <=6.16.0': ^6.16.1
+  # @stryker-mutator/instrumenter 9 requires semver ~7.7.0, and the fix is in 7.8.6. Stryker 10
+  # requires ~7.8.0, so remove this when updating to it.
+  '@stryker-mutator/instrumenter>semver@>=7.0.0 <7.8.6': ^7.8.6
