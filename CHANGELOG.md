@@ -4,16 +4,32 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ## 7.0.0-next.4
 
-Not yet published.
+Not yet published. It answers the second report from an app that built on the beta: a name that holds `]`, and a pick that is refused without a word to the app.
 
 Fixed:
 
+- A suggestion whose name holds `]`, such as `Price [USD]`, can be picked with the default format `@[__display__](__id__)`, and saved text that holds one shows as a mention. Before, a display was read up to the first `]`: the pick inserted nothing, and `@[Price [USD]](price)` showed as raw markup. The same goes for every `createMarkupSerializer` template in which a placeholder stands between an opening text and a closing text of two or more characters. Such a name still can't hold `](`, nor, after its first `]`, `@[` or a `[` with no `]` before the next `[`: those limits keep a stray `@[x]` from taking in a mention that follows it. Pass a `displayPattern` for names that need more.
+- The v7 codemod edits a file indented with tabs, or one that opens with a byte order mark, where its edits belong. Before, each edit landed some characters off, so the output was garbled or nothing was migrated.
 - Text typed into a server-rendered input before React hydrates it is reported once in Strict Mode with React 19.3, and suggestions opened by a mention query typed in a focused input before hydration still resolve and stay interactive. React 19.3 runs layout effects twice in a root it hydrates, in development only, which previously fired `onMentionsChange` twice and canceled the pre-hydration suggestion query during the simulated unmount. Production builds were not affected.
 
 Changed:
 
+- **Migration:** some saved text reads differently with the default format, and with the other templates named above. Text with a `]` between `@[` and a later `](`, such as `@[a] b](id)`, was plain text and is now a mention named `a] b`. Where such text stands before a mention, it can take that mention in through its id: `@[a] b](x @[C](1)` was the mention `C`, and is now one named `a] b` with the id `x @[C](1`. Text in which every `](` closes the name of a mention reads as before, whatever brackets stand around it. To keep the former reading, pass `displayPattern: /[^\]]+?/`.
+- The `TypeError` for a pick that doesn't read back as its mention says what failed: its id or its display is cut short, the markup doesn't read back on its own, or it doesn't where it lands. Before, the message said "where it lands" for all four. It still quotes no value.
+- The v7 codemod adds `createMarkupSerializer` to the import that the file has from the library, as in `import { Mention, MentionsInput, createMarkupSerializer } from 'react-mentions-ts'`. Before, it added a second import line, which a linter's rule against duplicate imports reports. A file with only a default, namespace or type-only import from the library still gets the separate line.
+- The error for a `displayPattern` or `idPattern` with a flag that can't be honoured suggests `[\s\S]` for a `.` that should match line breaks.
 - **Migration:** both packages now need Node 24 or later, for installing them and for code that runs on a server. Before, they needed 22.12. On an older Node, npm warns and Yarn 1 refuses to install.
 - An app's bundle gains about 29.6 kB gzipped from the core's `MentionsInput` and `Mention` (up from 29.5 kB in 7.0.0-next.3) and about 31.1 kB from `react-mentions-ts`, reflecting the newer bundler and the React 19.3 Strict Mode hydration fixes.
+
+New:
+
+- `onRejectedPick` on `MentionsInput` is called when a picked suggestion inserts nothing because its mention can't be stored, with `{ kind, choice, reason, error }`: the kind of the `Mention`, the suggestion, why (`'id'`, `'display'`, `'markup'`, `'context'` or `'serializer'`) and the error. With it set, that error does not go to `reportError`, so an app can show its own message in place of a console error. A serializer that throws while a person types or pastes still reports to `reportError`. New exported type: `RejectedPick`.
+
+Docs:
+
+- The FAQ entry on names and ids with `]` or `)` says what the default format stores and what it refuses. Before, it said such ids corrupt the markup, which was not so in v7: an id with `]` is stored, and a pick of an id with `)` inserts nothing.
+- Both READMEs and the docs cover `displayPattern` and `idPattern` for such names, say that a `.` in a pattern matches no line break and to write `[\s\S]`, and have a section on picks that can't be stored.
+- The install steps say that the two packages are published together at one version, for package managers that hold new releases back, as pnpm's `minimumReleaseAge` does.
 
 ## 7.0.0-next.3
 

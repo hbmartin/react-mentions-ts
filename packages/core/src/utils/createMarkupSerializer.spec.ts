@@ -283,6 +283,11 @@ describe('createMarkupSerializer', () => {
 
     it('rejects flags it cannot honour', () => {
       expect(() => createMarkupSerializer('@__id__', { idPattern: /[a-z]+/i })).toThrow(/flags/)
+      expect(() =>
+        createMarkupSerializer('@[__display__](__id__)', { displayPattern: /.+?/s })
+      ).toThrow(
+        String.raw`displayPattern must not use the i, m, s or v flags (got /.+?/s); spell the variants out in the pattern instead, such as [\s\S] for a . that matches line breaks.`
+      )
     })
 
     it.each([/\w*/, /(?:)/, /a?/])('rejects %s, which matches an empty string', (idPattern) => {

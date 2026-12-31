@@ -37,6 +37,8 @@ Both packages require Node 24 or later (`engines.node: ">=24.0.0"`), for install
 
 Both export the same API, and `react-mentions-ts` installs the core it is built on, so install one of the two. These docs describe `react-mentions-ts`.
 
+The two are published together, and `react-mentions-ts` depends on the core at exactly its own version. If your package manager holds new releases back for a time, as pnpm's `minimumReleaseAge` does, a fresh release of `react-mentions-ts` installs only once both packages have passed that age, or with both names in the rule's exceptions (`minimumReleaseAgeExclude` in pnpm).
+
 ## Basic usage
 
 ```tsx
