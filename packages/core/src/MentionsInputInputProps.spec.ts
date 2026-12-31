@@ -39,8 +39,8 @@ describe('MentionsInputInputProps', () => {
   it('keeps default event handlers as no-op callbacks', async () => {
     const { defaultMentionsInputProps } = await import('./MentionsInputInputProps')
 
-    expect(defaultMentionsInputProps.onKeyDown?.()).toBeNull()
-    expect(defaultMentionsInputProps.onSelect?.()).toBeNull()
+    expect(defaultMentionsInputProps.onKeyDown?.()).toBeUndefined()
+    expect(defaultMentionsInputProps.onSelect?.()).toBeUndefined()
   })
 
   it('omits aria-describedby for inline suggestions when there is no description source', async () => {

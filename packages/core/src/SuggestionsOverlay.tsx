@@ -34,7 +34,7 @@ interface SuggestionsOverlayProps<Extra extends Record<string, unknown> = Record
   readonly isLoading?: boolean
   readonly loadingContent?: React.ReactNode
   readonly isOpened: boolean
-  readonly onSelect?: (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => void
+  readonly onSelect?: (suggestion: SuggestionDataItem<Extra>, queryInfo: QueryInfo) => unknown
   readonly containerRef?: (node: HTMLDivElement | null) => void
   readonly mentionChildren: React.ReactElement<MentionComponentProps<Extra>>[]
   readonly className?: string

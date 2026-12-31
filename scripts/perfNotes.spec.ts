@@ -149,6 +149,7 @@ const createArgvCheckingPerfCommand = (expectedArgs: string[], commandTail: stri
   const code = [
     `const expected = ${JSON.stringify(expectedArgs)}`,
     'const actual = process.argv.slice(1)',
+    // eslint-disable-next-line no-template-curly-in-string -- the template is the generated script's own.
     'if (JSON.stringify(actual) !== JSON.stringify(expected)) { process.stderr.write(`argv mismatch: ${JSON.stringify(actual)}`); process.exit(3) }',
     `process.stdout.write(${JSON.stringify(perfOutput)})`,
   ].join(';')

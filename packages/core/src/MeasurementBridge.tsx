@@ -8,7 +8,7 @@ export interface MeasurementBridgeProps {
   readonly highlighter: HTMLDivElement | null
   readonly input: InputElement | null
   readonly suggestions: HTMLDivElement | null
-  readonly requestViewSync: (flags: Partial<PendingViewSync>) => void
+  readonly requestViewSync: (flags: Partial<PendingViewSync>) => unknown
 }
 
 const ALL_MEASUREMENT_FLAGS: Partial<PendingViewSync> = {

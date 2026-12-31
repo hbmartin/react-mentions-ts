@@ -52,7 +52,10 @@ const clipboard = (composed = true) =>
   CLIPBOARD.map((type) => new Event(type, { bubbles: true, cancelable: true, composed }))
 
 /** Lets the task after an event run, which drops the listeners that only the event needed. */
-const nextTask = () => new Promise((resolve) => setTimeout(resolve))
+const nextTask = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve)
+  })
 
 /** Watches the clipboard listeners that any node gets or loses from now on. */
 const watchListeners = () => {
@@ -909,6 +912,7 @@ describe('useMentionsDocumentEvents', () => {
       root.append(input)
       const next = sent === 'the same event' ? event : new Event('copy', { bubbles: true })
       expect(fire(input, [next])).toEqual(['copy'])
+      // eslint-disable-next-line no-await-in-loop -- each move starts from the one before.
       await nextTask()
       // One for each of the clipboard events.
       expect(listeners.count(...roots)).toEqual(roots.map((at) => (at === root ? 3 : 0)))

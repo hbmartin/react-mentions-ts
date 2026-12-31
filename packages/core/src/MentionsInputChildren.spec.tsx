@@ -9,6 +9,7 @@ describe('MentionsInputChildren', () => {
     const { mentionChildren, config } = prepareMentionsInputChildren(
       <>
         <Mention trigger="@" data={[]} />
+        {/* eslint-disable-next-line react/jsx-no-useless-fragment -- a nested fragment is under test. */}
         <>
           <Mention trigger="#" data={[]} />
         </>
@@ -66,6 +67,7 @@ describe('MentionsInputChildren', () => {
 
     expect(() =>
       validateMentionChildTree(
+        // eslint-disable-next-line react/jsx-no-useless-fragment -- the check has to look inside it.
         <>
           <WrappedThing />
         </>

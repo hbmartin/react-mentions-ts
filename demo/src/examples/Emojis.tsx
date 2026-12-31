@@ -61,7 +61,7 @@ export default function Emojis({ data }: { data: MentionDataItem[] }) {
       <MentionsInput
         mergeClassNames={twMerge}
         value={value}
-        onMentionsChange={({ value }) => setValue(value)}
+        onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
         className="mentions"
         classNames={emojiClassNames}
         placeholder="Press ':' for emojis, mention people using '@'"

@@ -151,10 +151,10 @@ describe('#iterateMentionsMarkup', () => {
 
   it('should call the `markupIteratee` with the correct plain text indices when a display transform is used', () => {
     const markupIteratee = vi.fn()
-    const displayTransform = (_id: string | number, display?: string | null) => `[${display}]`
+    const inBrackets = (_id: string | number, display?: string | null) => `[${display}]`
     iterateMentionsMarkup(
       value,
-      config.map((c) => ({ ...c, displayTransform })),
+      config.map((c) => ({ ...c, displayTransform: inBrackets })),
       markupIteratee
     )
     const plainTextWithDisplayTransform =

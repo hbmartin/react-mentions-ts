@@ -24,7 +24,7 @@ export const KEY = {
 
 export const readProbe = (document: Document): ProbeState | null => {
   const text = document.querySelector('[data-probe="state"]')?.textContent
-  return text === undefined || text === null ? null : (JSON.parse(text) as ProbeState)
+  return text === undefined ? null : (JSON.parse(text) as ProbeState)
 }
 
 export const findInput = (document: Document): HTMLTextAreaElement | HTMLInputElement | null =>
