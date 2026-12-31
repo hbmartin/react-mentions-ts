@@ -68,7 +68,7 @@ export function useOwnerBinding(
       }
     }
   )
-  useLayoutEffect(() => {
+  useLayoutEffect(function syncOwnerBinding() {
     committed.current = frame
     if (pending.current !== observed) {
       return
