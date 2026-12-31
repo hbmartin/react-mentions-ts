@@ -256,11 +256,11 @@ describe('#applyChangeToValue', () => {
   })
 
   it('should correctly add a new character after a mention at the end of the string', () => {
-    const value = 'Hi @[John Doe](user:johndoe)'
+    const endsInMention = 'Hi @[John Doe](user:johndoe)'
     const changed = 'Hi John Doe,'
 
     const result = applyChangeToValue(
-      value,
+      endsInMention,
       changed,
       {
         selectionStartBefore: 11,

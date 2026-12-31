@@ -37,8 +37,8 @@ export const defaultMentionsInputProps = {
   autoResize: false,
   anchorMode: 'caret',
   suggestionsPlacement: 'below',
-  onKeyDown: () => null,
-  onSelect: () => null,
+  onKeyDown: () => undefined,
+  onSelect: () => undefined,
   suggestionsDisplay: 'overlay',
 } satisfies Partial<MentionsInputProps> & {
   singleLine: boolean

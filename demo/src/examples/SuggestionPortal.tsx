@@ -37,7 +37,7 @@ export default function SuggestionPortal({ data }: { data: MentionDataItem[] }) 
           <MentionsInput
             mergeClassNames={twMerge}
             value={value}
-            onMentionsChange={({ value }) => setValue(value)}
+            onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
             className="mentions"
             classNames={portalClassNames}
             placeholder="Mention people using '@'"
@@ -53,7 +53,7 @@ export default function SuggestionPortal({ data }: { data: MentionDataItem[] }) 
           <MentionsInput
             mergeClassNames={twMerge}
             value={value}
-            onMentionsChange={({ value }) => setValue(value)}
+            onMentionsChange={({ value: nextValue }) => setValue(nextValue)}
             className="mentions mt-4"
             classNames={extendClassNames(portalClassNames, {
               input: 'h-32 overflow-auto',

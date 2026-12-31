@@ -1650,6 +1650,7 @@ describe('line endings', () => {
   )
 
   it('copies an inline transform with the line endings it has', () => {
+    // eslint-disable-next-line no-template-curly-in-string -- the template is in the code under test.
     const transform = '(id) => {\r\n  return `a\n${id}`\r\n}'
     const { output } = run(
       `import { Mention } from 'react-mentions-ts'\r\nconst a = <Box><Mention trigger="#" displayTransform={${transform}} /></Box>\r\n`

@@ -34,6 +34,7 @@ export { fixtureMounts } from './mount.ts'
 // ---------------------------------------------------------------------------
 // Observations
 
+// eslint-disable-next-line typescript/consistent-type-definitions -- an interface does not fit Bombadil's `JSON`; a type does.
 type OptionView = { text: string; highlighted: string[]; selected: boolean }
 
 const view = extract((state) => {
@@ -45,6 +46,7 @@ const view = extract((state) => {
   }
   const id = (name: string): string => input.getAttribute(name) ?? ''
   const named = (attribute: string): Element | null =>
+    // eslint-disable-next-line unicorn/prefer-query-selector -- React's ids need escaping in a selector.
     id(attribute) === '' ? null : document.getElementById(id(attribute))
   const params = new URLSearchParams(state.window.location.search)
   const overlay = document.querySelector('[data-slot="suggestions"]')
@@ -164,9 +166,9 @@ type View = NonNullable<typeof view.current>
 type Trigger = ProbeState['triggers'][number]
 
 const fold = (text: string, ignoreAccents: boolean): string =>
-  (ignoreAccents ? text.normalize('NFD').replace(/\p{M}/gu, '') : text).toLowerCase()
+  (ignoreAccents ? text.normalize('NFD').replaceAll(/\p{M}/gu, '') : text).toLowerCase()
 
-const escapeForRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escapeForRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
  * The query typed for a trigger, per README's makeTriggerRegex: the trigger at
@@ -185,6 +187,7 @@ const typedQuery = (current: View): { trigger: Trigger; query: string } | null =
   const found = current.triggers.flatMap((trigger) => {
     const escaped = escapeForRegExp(trigger.trigger)
     const body = trigger.allowSpaceInQuery ? `[^${escaped}]*` : `[^\\s${escaped}]*`
+    // eslint-disable-next-line security/detect-non-literal-regexp -- the trigger in it is escaped.
     const match = new RegExp(`(?:^|\\s)${escaped}(${body})$`, 'u').exec(text)
     return match === null ? [] : [{ trigger, query: match[1], at: match.index }]
   })
@@ -198,11 +201,14 @@ const typedQuery = (current: View): { trigger: Trigger; query: string } | null =
 /** README: the highlighter mirrors the input's text to draw mentions under it. */
 export const highlighterShowsInputText = always(() => {
   const current = view.current
-  if (current === null || current.highlighterText === null) {
+  if (current === null) {
     return true
   }
-  const rest = current.highlighterText.slice(current.value.length)
-  return current.highlighterText.startsWith(current.value) && rest.trim() === ''
+  const { highlighterText, value } = current
+  return (
+    highlighterText === null ||
+    (highlighterText.startsWith(value) && highlighterText.slice(value.length).trim() === '')
+  )
 })
 
 /**
@@ -212,7 +218,11 @@ export const highlighterShowsInputText = always(() => {
  */
 export const changeMatchesInput = always(() => {
   const current = view.current
-  return current?.change == null || current.change.controlText === current.value
+  if (current === null) {
+    return true
+  }
+  const { change, value } = current
+  return change === null || change.controlText === value
 })
 
 /**
@@ -220,8 +230,8 @@ export const changeMatchesInput = always(() => {
  * mapped to the control, where it starts in the text the input shows).
  */
 export const mentionsSitInPlainText = always(() => {
-  const change = view.current?.change
-  if (change == null) {
+  const change = view.current?.change ?? null
+  if (change === null) {
     return true
   }
   let previousEnd = 0
@@ -581,9 +591,9 @@ export const pickInsertsMention = always(
         return true
       }
       const mentions = after.change?.mentions ?? []
-      const added = mentions
-        .filter((mention) => mention.plainTextIndex + mention.display.length <= after.start)
-        .at(-1)
+      const added = mentions.findLast(
+        (mention) => mention.plainTextIndex + mention.display.length <= after.start
+      )
       if (added === undefined || mentions.length !== (before.change?.mentions.length ?? 0) + 1) {
         return false
       }
@@ -629,12 +639,15 @@ export const autoResizeFitsContent = always(
 /** The overlay sits at the caret: below its line (or above it when there is no room below). */
 const overlayAligned = (): boolean => {
   const current = layout.current
-  if (current?.overlay == null || current.marker === null) {
+  if (current === null) {
     return true
   }
-  const { overlay, marker } = current
+  const { overlay, marker, lineHeight } = current
+  if (overlay === null || marker === null) {
+    return true
+  }
   const below = Math.abs(overlay.top - marker.lineBottom) <= TOLERANCE
-  const above = overlay.bottom <= marker.lineBottom - current.lineHeight + TOLERANCE
+  const above = overlay.bottom <= marker.lineBottom - lineHeight + TOLERANCE
   return (
     (below || above) &&
     overlay.left <= marker.left + TOLERANCE &&
@@ -686,8 +699,13 @@ const KEYS = [
   KEY.end,
 ]
 
+/** The characters of a text, each of which one key press types. */
+const characters = (text: string): string[] =>
+  // eslint-disable-next-line typescript/no-misused-spread -- code points are what is wanted.
+  [...text]
+
 /** Escapes text for a Rust regex, which Bombadil's Regexp generator uses. */
-const escapeForRust = (text: string): string => text.replace(/[\\.+*?()|[\]{}^$#&\-~]/g, '\\$&')
+const escapeForRust = (text: string): string => text.replaceAll(/[\\.+*?()|[\]{}^$#&\-~]/g, '\\$&')
 
 /**
  * A space (unless the caret follows whitespace), one of the page's triggers,
@@ -702,7 +720,7 @@ const mentionQueries = actions(() => {
   const separator = /(^|\s)$/u.test(current.value.slice(0, current.start)) ? '' : ' '
   return current.triggers.map((trigger) => {
     const prefixes = trigger.displays.map((display) =>
-      escapeForRust(Array.from(display).slice(0, 2).join(''))
+      escapeForRust(characters(display).slice(0, 2).join(''))
     )
     return {
       TypeText: {
@@ -714,11 +732,9 @@ const mentionQueries = actions(() => {
 
 /** The key press that types a character on a US layout, for the characters it can. */
 const keyFor = (character: string): { code: number; shift: boolean } | null => {
-  if (/^[a-z0-9]$/u.test(character)) {
-    return { code: character.toUpperCase().charCodeAt(0), shift: false }
-  }
-  if (/^[A-Z]$/u.test(character)) {
-    return { code: character.charCodeAt(0), shift: true }
+  const code = character.toUpperCase().codePointAt(0)
+  if (code !== undefined && /^[a-zA-Z0-9]$/u.test(character)) {
+    return { code, shift: /^[A-Z]$/u.test(character) }
   }
   const shifted: Record<string, { code: number; shift: boolean }> = {
     ' ': { code: 32, shift: false },
@@ -748,7 +764,7 @@ const keyedMentions = actions(() => {
     const query = fold(typed.query, typed.trigger.ignoreAccents)
     return typed.trigger.displays
       .filter((display) => fold(display, typed.trigger.ignoreAccents).startsWith(query))
-      .flatMap((display) => pressFor(Array.from(display)[Array.from(typed.query).length] ?? ' '))
+      .flatMap((display) => pressFor(characters(display)[characters(typed.query).length] ?? ' '))
   }
   const afterSpace = /(^|\s)$/u.test(current.value.slice(0, current.start))
   return afterSpace ? current.triggers.flatMap(({ trigger }) => pressFor(trigger)) : pressFor(' ')
@@ -756,7 +772,7 @@ const keyedMentions = actions(() => {
 
 /** Letters, digits, spaces and the triggers, typed with key presses. */
 const keyedText = actions(() =>
-  Array.from('abeilnoxzAB09 @#').flatMap((character) => pressFor(character))
+  characters('abeilnoxzAB09 @#').flatMap((character) => pressFor(character))
 )
 
 /** Backspace or Delete when the caret touches a mention, which random keys seldom do. */

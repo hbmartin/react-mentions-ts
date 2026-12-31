@@ -57,12 +57,12 @@ export function useOwnerBinding(
   // owner, so the next command reads it and the echo restores it. No proposal is made.
   // The caller checks that the command was computed from that batch's last view.
   const advanceSelection = useEventCallback(
-    (range: Proposal['selection'], target: InputElement): void => {
+    (moved: Proposal['selection'], target: InputElement): void => {
       const change = nextCommand(target)
       if (change) {
         pending.current = {
           base: frame.view,
-          change: { ...change, selection: range, restoreSelection: true },
+          change: { ...change, selection: moved, restoreSelection: true },
           target,
         }
       }

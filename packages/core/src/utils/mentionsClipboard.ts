@@ -62,13 +62,13 @@ export function clipboardHtml(
  * foreign or unparsable HTML.
  */
 export const extractMentionsMarkupFromHtml = (
-  clipboardHtml: string
+  payload: string
 ): Pick<Fragment, 'offset' | 'markup'> | null => {
-  if (clipboardHtml.length === 0 || typeof DOMParser === 'undefined') {
+  if (payload.length === 0 || typeof DOMParser === 'undefined') {
     return null
   }
 
-  const doc = new DOMParser().parseFromString(clipboardHtml, 'text/html')
+  const doc = new DOMParser().parseFromString(payload, 'text/html')
   const wrapper = doc.querySelector(`[${MENTIONS_MARKUP_HTML_ATTRIBUTE}]`)
   return wrapper
     ? {

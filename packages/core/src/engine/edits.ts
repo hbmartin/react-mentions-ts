@@ -311,8 +311,8 @@ function apply<Extra extends Record<string, unknown>>(
     // Pasting the selected text over itself still puts the caret after it, as a
     // native paste does.
     if (origin.type === 'paste' || origin.type === 'insert-text') {
-      const end = (start + retained.length + text.length) as Stored
-      const caret = toControl(before.view, toPlain(doc, end, 'end'))
+      const textEnd = (start + retained.length + text.length) as Stored
+      const caret = toControl(before.view, toPlain(doc, textEnd, 'end'))
       if (caret !== before.selection.start || caret !== before.selection.end) {
         return { type: 'unchanged', selection: selection(caret), cause: { type: origin.type } }
       }

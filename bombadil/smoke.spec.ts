@@ -54,7 +54,7 @@ export const typedTextReachesReact = always(
 // One press moves over a whole character, which is one code unit only in ASCII. Typed text is
 // ASCII, but a picked name can end in an emoji.
 const followsAscii = ({ start, value }: { start: number; value: string }) =>
-  start === 0 || value.charCodeAt(start - 1) < 0x80
+  start === 0 || (value.codePointAt(start - 1) ?? Infinity) < 0x80
 
 export const arrowLeftMovesCaretBack = always(
   now(() => {

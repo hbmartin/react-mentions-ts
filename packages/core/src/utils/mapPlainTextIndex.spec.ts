@@ -135,10 +135,9 @@ describe('#mapPlainTextIndex', () => {
   })
 
   it('should return the correctly mapped caret position at the end of the string after a mention', () => {
-    const value = 'Hi @[John Doe](user:johndoe)'
-    const plainText = 'Hi John Doe'
-    const result = mapPlainTextIndex(value, config, plainText.length, 'END')
-    expect(result).toEqual(value.length)
+    const endsInMention = 'Hi @[John Doe](user:johndoe)'
+    const result = mapPlainTextIndex(endsInMention, config, 'Hi John Doe'.length, 'END')
+    expect(result).toEqual(endsInMention.length)
   })
 
   it('maps indices inside a mention stored as shown one to one, whatever the correction', () => {

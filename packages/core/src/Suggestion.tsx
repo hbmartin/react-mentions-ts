@@ -98,9 +98,9 @@ function SuggestionComponent<Extra extends Record<string, unknown> = Record<stri
         data-slot="suggestion-display"
         key={`highlighted-display-${id}`}
       >
-        {highlights.map((highlight, index) => (
+        {highlights.map((highlight, position) => (
           <React.Fragment key={`highlight-${highlight.start}-${highlight.end}`}>
-            {display.slice(index > 0 ? highlights[index - 1].end : 0, highlight.start)}
+            {display.slice(position > 0 ? highlights[position - 1].end : 0, highlight.start)}
             <b className={highlightClassName} data-slot="suggestion-highlight">
               {display.slice(highlight.start, highlight.end)}
             </b>
