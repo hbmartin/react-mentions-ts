@@ -30,10 +30,10 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   const open = /[\s\S]$/u.exec(opener)?.[0]
   const other = placeholder === PLACEHOLDERS.display ? PLACEHOLDERS.id : PLACEHOLDERS.display
   const otherStart = rest.indexOf(other)
-  // What ends the placeholder after `close`, up to the other placeholder: the `(` of `](`.
-  const tail = rest.slice(close.length, Math.max(otherStart, 0))
+  // The character after `close`, when it comes before the other placeholder: the `(` of `](`.
+  const next = /^[\s\S]/u.exec(rest.slice(close.length, Math.max(otherStart, 0)))?.[0]
 
-  if (open === undefined || open === close || tail === '' || opener.includes(other)) {
+  if (open === undefined || open === close || next === undefined || opener.includes(other)) {
     return `(${upToClose}+?)`
   }
 
@@ -41,11 +41,11 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   // `@[__display__](__id__)`, the text can hold its opening and closing characters in pairs,
   // one level deep: `Price [USD]` and `items[0]` are displays. A text with no closing
   // character is read as above, and first, so what was read before reads the same. A text
-  // with pairs takes in no mention that follows it, of this template or of another with the
-  // same brackets: a pair is never followed by the rest of what ends the placeholder, and no
-  // opening character stays open, as that mention's own would.
+  // with pairs takes in no mention, of this template or of another that ends its text the
+  // same way, as `](user:` and `](email:` do: no pair is followed by the character after the
+  // closing one, and no opening character stays open, as that mention's own would.
   const plain = `[^${escapeRegexClass(open)}${escapeRegexClass(close)}]`
-  const pair = `${escapeRegex(open)}${plain}*${escapeRegex(close)}(?!${escapeRegex(tail)})`
+  const pair = `${escapeRegex(open)}${plain}*${escapeRegex(close)}(?!${escapeRegex(next)})`
 
   return `(${upToClose}+?|${plain}*${pair}(?:${plain}|${pair})*)`
 }

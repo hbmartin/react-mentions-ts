@@ -60,6 +60,10 @@ describe('#markupToRegex', () => {
     expect(markupToRegex('@[__display__](__id__)').source).toBe(
       String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(([^)]+?)\)`
     )
+    // A pair stops at the character after the closing one, whatever else ends the placeholder.
+    expect(markupToRegex('[__display__](email:__id__)').source).toBe(
+      String.raw`\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(email:([^)]+?)\)`
+    )
     // An id that comes first is read the same way, and so are characters outside the BMP.
     expect(markupToRegex('(__id__)[__display__]').exec('(f(x))[Ada]')?.[1]).toBe('f(x)')
     expect(markupToRegex('(__id__)[__display__]').exec('(a)b)[Ada]')).toBeNull()
