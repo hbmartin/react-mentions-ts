@@ -72,7 +72,9 @@ const resolvePortalHostValue = (
 ): Element | null => {
   // A function is read each time, so it can name an element that mounts after the input.
   const target = typeof host === 'function' ? host() : host
-  return target === null ? null : isDocumentLike(target) ? target.body : (target ?? fallback)
+  // Only null asks for the input's own container. Anything else that names no host falls back
+  // as undefined does, such as the false of `isOpen && element` in an app without type checks.
+  return target === null ? null : isDocumentLike(target) ? target.body : target || fallback
 }
 
 const readInputAttributes = (input: InputElement | null): string | null =>
