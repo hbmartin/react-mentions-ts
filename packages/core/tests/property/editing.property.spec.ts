@@ -8,7 +8,7 @@ import type { MentionComponentProps } from '../../src/types'
 import { parse, project } from '../../src/engine/document'
 import { copy, edit, selection } from '../../src/engine/edits'
 import type { EditResult, Frame, Intent } from '../../src/engine/edits'
-import { getTrustedClipboardMarkup } from '../../src/utils/mentionsClipboard'
+import { getTrustedClipboardMarkup } from '../../src/mentionsClipboard'
 import { domainContentOptions, domainValueModel } from './arbitraries/domain'
 import {
   applyControlEditToModel,

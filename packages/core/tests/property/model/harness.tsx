@@ -76,7 +76,7 @@ export interface View {
   readonly consoleError: MockInstance<typeof console.error>
 }
 
-export const optionTexts = (real: View): string[] =>
+const optionTexts = (real: View): string[] =>
   [...real.container.ownerDocument.querySelectorAll('[role="option"]')].map(
     (option) => option.textContent ?? ''
   )
@@ -121,7 +121,7 @@ const countStep = (step: string, model: EditorModel): void => {
 }
 
 /** The combobox's aria-controls and aria-activedescendant name a rendered listbox and option. */
-export const expectAriaReferencesExist = (input: HTMLElement): void => {
+const expectAriaReferencesExist = (input: HTMLElement): void => {
   const controlsId = input.getAttribute('aria-controls')
   if (controlsId !== null) {
     expect(input.ownerDocument.getElementById(controlsId)?.getAttribute('role')).toBe('listbox')

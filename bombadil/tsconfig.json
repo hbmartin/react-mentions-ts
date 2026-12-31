@@ -12,5 +12,5 @@
       "react-mentions-ts": ["../packages/react-mentions-ts/src/index.ts"]
     }
   },
-  "include": ["./**/*.ts", "../demo/src/bombadil/**/*", "../packages/core/tests/browser/tailwindLayoutCss.ts"]
+  "include": ["./**/*.ts", "../demo/src/bombadil/**/*"]
 }

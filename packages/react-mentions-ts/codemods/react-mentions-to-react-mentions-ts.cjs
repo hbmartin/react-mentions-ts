@@ -420,12 +420,6 @@ const addHelperImports = (root, j, state) => {
   body.splice(insertIndex + 1, 0, helperDeclaration)
 }
 
-const createPayloadProperty = (j, payloadName, localName) => {
-  const property = j.property('init', j.identifier(payloadName), j.identifier(localName))
-  property.shorthand = payloadName === localName
-  return property
-}
-
 const getIdentifierParam = (param) => (param?.type === 'Identifier' ? param : null)
 
 const prependEventAlias = (j, body, eventName, triggerName) => {
@@ -470,14 +464,14 @@ const convertInlineFunction = ({ j, functionNode, payloadFields, eventParamIndex
     if (eventParam && nodeContainsIdentifier(j, body, eventParam.name)) {
       eventAlias = eventParam.name
       triggerLocalName = nodeContainsIdentifier(j, body, 'trigger') ? 'changeTrigger' : 'trigger'
-      properties.push(createPayloadProperty(j, 'trigger', triggerLocalName))
+      properties.push(createObjectPatternProperty(j, 'trigger', triggerLocalName))
     }
   }
 
   for (const { legacyIndex, payloadName } of payloadFields) {
     const param = getIdentifierParam(functionNode.params[legacyIndex])
     if (param) {
-      properties.push(createPayloadProperty(j, payloadName, param.name))
+      properties.push(createObjectPatternProperty(j, payloadName, param.name))
     }
   }
 
@@ -509,38 +503,36 @@ const createWrapperParam = (j, root, expression, baseName) => {
   return j.identifier(localName)
 }
 
-const createLegacyChangeWrapper = (j, root, handlerExpression) => {
-  const param = createWrapperParam(j, root, handlerExpression, CHANGE_WRAPPER_PARAM)
-  const paramName = param.name
+// `(change) => handler(change.trigger.nativeEvent, …)`: each path is read off the one parameter.
+const createLegacyWrapper = (j, root, handlerExpression, baseName, argumentPaths) => {
+  const param = createWrapperParam(j, root, handlerExpression, baseName)
+  const readPath = (path) =>
+    path.reduce(
+      (target, key) => j.memberExpression(target, j.identifier(key)),
+      j.identifier(param.name)
+    )
 
   return j.arrowFunctionExpression(
     [param],
-    j.callExpression(handlerExpression, [
-      j.memberExpression(
-        j.memberExpression(j.identifier(paramName), j.identifier('trigger')),
-        j.identifier('nativeEvent')
-      ),
-      j.memberExpression(j.identifier(paramName), j.identifier('value')),
-      j.memberExpression(j.identifier(paramName), j.identifier('plainTextValue')),
-      j.memberExpression(j.identifier(paramName), j.identifier('mentions')),
-    ])
+    j.callExpression(handlerExpression, argumentPaths.map(readPath))
   )
 }
 
-const createLegacyAddWrapper = (j, root, handlerExpression) => {
-  const param = createWrapperParam(j, root, handlerExpression, ADD_WRAPPER_PARAM)
-  const paramName = param.name
+const createLegacyChangeWrapper = (j, root, handlerExpression) =>
+  createLegacyWrapper(j, root, handlerExpression, CHANGE_WRAPPER_PARAM, [
+    ['trigger', 'nativeEvent'],
+    ['value'],
+    ['plainTextValue'],
+    ['mentions'],
+  ])
 
-  return j.arrowFunctionExpression(
-    [param],
-    j.callExpression(handlerExpression, [
-      j.memberExpression(j.identifier(paramName), j.identifier('id')),
-      j.memberExpression(j.identifier(paramName), j.identifier('display')),
-      j.memberExpression(j.identifier(paramName), j.identifier('startPos')),
-      j.memberExpression(j.identifier(paramName), j.identifier('endPos')),
-    ])
-  )
-}
+const createLegacyAddWrapper = (j, root, handlerExpression) =>
+  createLegacyWrapper(j, root, handlerExpression, ADD_WRAPPER_PARAM, [
+    ['id'],
+    ['display'],
+    ['startPos'],
+    ['endPos'],
+  ])
 
 const isWrappableExpression = (expression) =>
   expression?.type === 'Identifier' ||

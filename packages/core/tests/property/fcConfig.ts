@@ -16,7 +16,7 @@ import { readEnv, readInteger } from './env'
 // FC_BROWSER_NUM_RUNS  runs per browser-mode property (default 25)
 
 const DEFAULT_NUM_RUNS = 100
-export const NUM_RUNS = readInteger('FC_NUM_RUNS') ?? DEFAULT_NUM_RUNS
+const NUM_RUNS = readInteger('FC_NUM_RUNS') ?? DEFAULT_NUM_RUNS
 
 // Vitest's default test timeout, and the one `pnpm test:property:deep` sets with
 // --testTimeout: a run budget above the default gets the deep one.

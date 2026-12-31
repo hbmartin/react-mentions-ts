@@ -22,7 +22,7 @@ import {
   clipboardHtml,
   extractMentionsMarkupFromHtml,
   getTrustedClipboardMarkup,
-} from './utils/mentionsClipboard'
+} from './mentionsClipboard'
 import type { useMentionsComposition, NativeInputEvent } from './useMentionsComposition'
 import { useMentionsDocumentEvents } from './useMentionsDocumentEvents'
 import { listen } from './utils/listen'

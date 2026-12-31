@@ -14,12 +14,12 @@ import { DEFAULT_MENTION_PROPS } from '../../../src/MentionDefaultProps'
 import { anyTemplate, describeTemplate, templateLiteralChars } from './markup'
 import type { MarkupTemplate } from './markup'
 
-export interface NamedDisplayTransform {
+interface NamedDisplayTransform {
   readonly name: string
   readonly transform: DisplayTransform
 }
 
-export const DISPLAY_TRANSFORMS: ReadonlyArray<NamedDisplayTransform> = [
+const DISPLAY_TRANSFORMS: ReadonlyArray<NamedDisplayTransform> = [
   { name: 'default', transform: DEFAULT_MENTION_PROPS.displayTransform },
   {
     name: 'display-only',
@@ -54,7 +54,7 @@ const toCase = (label: string, config: MentionChildConfig[], markups: string[]):
 }
 
 /** One `Mention`, built by hand the way the existing specs build config. */
-export const singleChildConfig: fc.Arbitrary<ConfigCase> = fc
+const singleChildConfig: fc.Arbitrary<ConfigCase> = fc
   .record({
     template: anyTemplate,
     displayTransform: fc.constantFrom(...DISPLAY_TRANSFORMS),
@@ -136,18 +136,11 @@ const childrenCase = (label: string, children: ReadonlyArray<ChildSpec>): Config
   return toCase(label, readConfigFromChildren(childElements(children, markups)), markups)
 }
 
-/** A fixed config from `Mention` children with the given triggers and default props. */
-export const childrenCaseFor = (triggers: ReadonlyArray<string>): ConfigCase =>
-  childrenCase(
-    `children ${triggers.join(' ')}`,
-    triggers.map((trigger) => ({ trigger }))
-  )
-
 /**
  * One to three `Mention` children through the real `readConfigFromChildren`
  * pipeline: trigger-derived templates, with `|N` suffixes when triggers repeat.
  */
-export const childrenConfig: fc.Arbitrary<ConfigCase> = fc
+const childrenConfig: fc.Arbitrary<ConfigCase> = fc
   .array(
     fc.record({
       trigger: fc.constantFrom(...TRIGGERS),

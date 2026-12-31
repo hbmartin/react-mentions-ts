@@ -261,7 +261,7 @@ export const getViewSyncDecision = (
   return { flags }
 }
 
-export const isMobileSafari = (): boolean =>
+const isMobileSafari = (): boolean =>
   typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)
 
 // iOS Safari insets textarea text relative to the mirrored overlay, so the textarea is

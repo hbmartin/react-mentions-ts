@@ -6,7 +6,7 @@ import {
   containsPlaceholder,
   endsWithPlaceholder,
 } from '../knownBugs'
-import { anyConfig, childrenConfig } from './config'
+import { anyConfig } from './config'
 import type { ConfigCase } from './config'
 import { valueModel } from './value'
 import type { MentionContentOptions, ValueModel } from './value'
@@ -22,8 +22,6 @@ const hitsKnownSerializerBug = (configCase: ConfigCase): boolean =>
 export const domainConfig: fc.Arbitrary<ConfigCase> = anyConfig.filter(
   (configCase) => !hitsKnownSerializerBug(configCase)
 )
-
-export const domainChildrenConfig: fc.Arbitrary<ConfigCase> = childrenConfig
 
 export const domainContentOptions = (): MentionContentOptions => ({
   avoid: new Set(avoids(KNOWN_BUGS.replacementPatterns) ? REPLACEMENT_PATTERN_CHARS : []),

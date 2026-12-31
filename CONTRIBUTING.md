@@ -30,9 +30,17 @@ Pull requests are encouraged. If you want to add a feature or fix a bug:
 2. [Create a separate branch](https://docs.github.com/en/desktop/contributing-and-collaborating-using-github-desktop/managing-branches) for your changes
 3. Make your changes, and ensure that it is formatted by oxfmt
 4. Write tests that validate your change and/or fix.
-5. Run `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm dupes && pnpm knip`
+5. Run `pnpm fmt && pnpm lint && pnpm typecheck && pnpm test && pnpm fallow`
 6. If coding a new feature, please add the examples to the example app (`/demo/src/examples`) and add the docs to the `README.md` file.
 7. Push your branch and open a PR 🚀
+
+## Code Health
+
+`pnpm fallow` runs [fallow](https://fallow.rs), set up in `.fallowrc.jsonc`. It fails on unused code and dependencies, imports that cross the layers, duplicated code and functions over the complexity limits. `pnpm dupes` runs the duplication check alone.
+
+- The core's `engine` and `utils` don't import its components, `utils` doesn't import `engine`, and the demo and `react-mentions-ts` import the core only through its `index.ts` and `markup.ts`.
+- The functions that were over the limits when fallow was added have a ceiling under `thresholdOverrides`. When you simplify one, lower or remove its ceiling as the failure says. Don't add or raise one.
+- To silence a finding that is wrong, put `// fallow-ignore-next-line <rule> -- <reason>` above it. The reason is required, and a comment that no longer matches a finding fails.
 
 ## Performance Notes
 

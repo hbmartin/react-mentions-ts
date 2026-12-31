@@ -15,7 +15,7 @@ import type {
 // and PBT-014's hidden line breaks are v7's documented single-line contract
 // (README "Upgrading to v7"), which `changeMatchesInput` now allows for.
 
-export interface MentionSetup {
+interface MentionSetup {
   readonly trigger: string
   /** Passed to makeTriggerRegex. Without options the trigger stays a string. */
   readonly regexOptions?: { readonly allowSpaceInQuery?: boolean; readonly ignoreAccents?: boolean }
@@ -44,7 +44,7 @@ export interface Fixture {
 // Names with spaces, accents, combining marks, emoji and other scripts. None
 // contains a character that ends a placeholder of the default markup (`]` for
 // the display, `)` for the id): README documents that limitation.
-export const PEOPLE: ReadonlyArray<MentionDataItem> = [
+const PEOPLE: ReadonlyArray<MentionDataItem> = [
   { id: 'alice', display: 'Alice Smith' },
   { id: 'bob', display: 'Bob' },
   { id: 'celine', display: 'Céline Jõe' },
@@ -61,7 +61,7 @@ const PEOPLE_WITH_DOLLARS: ReadonlyArray<MentionDataItem> = [
   { id: 'tick', display: 'Back $` Tick' },
 ]
 
-export const TAGS: ReadonlyArray<MentionDataItem> = [
+const TAGS: ReadonlyArray<MentionDataItem> = [
   { id: 'news', display: 'news' },
   { id: 'nested', display: 'nested-tag' },
   { id: 'fr', display: 'français' },

@@ -31,8 +31,7 @@ jobs:
       - run: pnpm audit --prod
       - run: pnpm fmt:check
       - run: pnpm lint
-      - run: pnpm knip
-      - run: pnpm dupes
+      - run: pnpm fallow
 
   typecheck:
     runs-on: ubuntu-latest

@@ -47,12 +47,12 @@ export const createEditorModel = (scenario: Scenario): EditorModel => ({
   clipboard: null,
 })
 
-export const configCaseOf = (model: EditorModel): ConfigCase => scenarioConfigCase(model.scenario)
+const configCaseOf = (model: EditorModel): ConfigCase => scenarioConfigCase(model.scenario)
 
 export const isCollapsed = (model: EditorModel): boolean =>
   model.selectionStart === model.selectionEnd
 
-export const shownLength = (segments: ReadonlyArray<Segment>): number =>
+const shownLength = (segments: ReadonlyArray<Segment>): number =>
   segments.reduce(
     (length, segment) =>
       length + (segment.kind === 'text' ? segment.text.length : segment.shown.length),
@@ -95,11 +95,7 @@ const openQuery = (text: string, rule: QueryRule): { start: number; query: strin
  * text between the end of the last mention before the caret and the caret. A
  * caret inside a mention opens nothing.
  */
-export const expectedQueries = (
-  scenario: Scenario,
-  value: ValueModel,
-  caret: number
-): ExpectedQuery[] => {
+const expectedQueries = (scenario: Scenario, value: ValueModel, caret: number): ExpectedQuery[] => {
   if (isInsideMention(value, caret)) {
     return []
   }
@@ -145,7 +141,7 @@ export const suggestionsAt = (
       .map((item) => ({ childIndex: query.childIndex, item, query }))
   })
 
-export const expectedSuggestions = (model: EditorModel): ExpectedSuggestion[] =>
+const expectedSuggestions = (model: EditorModel): ExpectedSuggestion[] =>
   isCollapsed(model) ? suggestionsAt(model.scenario, model.value, model.selectionStart) : []
 
 /** The list the model predicts is open: only meaningful when `suggestionsCheck` is `exact`. */
