@@ -30,33 +30,44 @@ export interface TraceReport {
   readonly incomplete: string | null
 }
 
+const incompleteReason = ({
+  status,
+  signal,
+  error,
+  stdout,
+  stderr,
+}: ReaderResult): string | null => {
+  const failure = error?.message ?? (status === 0 ? null : `it exited with ${status ?? signal}`)
+  if (failure !== null) {
+    const detail = stderr.trim().split('\n')[0]
+    const suffix = detail === '' ? '' : ` (${detail})`
+    return `the reader failed: ${failure}${suffix}`
+  }
+  if (stderr.includes('trace was not finished')) {
+    return 'it was cut off before its end'
+  }
+  return /^#\d+\s/m.test(stdout) ? null : 'it holds no state'
+}
+
 /**
  * Reads one trace's report. The reader exits 0 on a trace that was cut off, and only warns, so
  * its log level must show warnings. (A fuzz run that reached its time limit has no `end` line,
  * so a missing one says nothing.)
  */
-export const readTrace = ({ status, signal, error, stdout, stderr }: ReaderResult): TraceReport => {
+export const readTrace = (result: ReaderResult): TraceReport => {
+  const { stdout } = result
   const names = new Set<string>()
   for (const [, list] of stdout.matchAll(/violated: (.+)$/gm)) {
     for (const [, name] of list.matchAll(/"([^"]+)"/g)) {
       names.add(name)
     }
   }
-  const failure = error?.message ?? (status === 0 ? null : `it exited with ${status ?? signal}`)
-  const detail = stderr.trim().split('\n')[0]
   return {
     violated: [...names].toSorted((left, right) => left.localeCompare(right)),
     // After an action that no state followed, the line names that action first.
     // eslint-disable-next-line security/detect-unsafe-regex -- it backs up once over a line at most.
     runError: /^end\s(?:.*\s)?the run errored: (.+)$/m.exec(stdout)?.[1] ?? null,
-    incomplete:
-      failure === null
-        ? stderr.includes('trace was not finished')
-          ? 'it was cut off before its end'
-          : /^#\d+\s/m.test(stdout)
-            ? null
-            : 'it holds no state'
-        : `the reader failed: ${failure}${detail === '' ? '' : ` (${detail})`}`,
+    incomplete: incompleteReason(result),
   }
 }
 
