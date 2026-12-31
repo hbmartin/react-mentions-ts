@@ -47,9 +47,8 @@ for (const covered of Map.groupBy(matches, (match) => match.override_index).valu
     const measured = Math.max(...covered.map((match) => match.metrics?.[metric] ?? 0))
     if (ceiling !== undefined && ceiling > measured) {
       const isNeeded = measured > summary[`${threshold}_threshold`]
-      problems.push(
-        `${path} ${name}: ${isNeeded ? `lower ${setting} from ${ceiling} to ${measured}` : `remove ${setting}`} in .fallowrc.jsonc`
-      )
+      const fix = isNeeded ? `lower ${setting} from ${ceiling} to ${measured}` : `remove ${setting}`
+      problems.push(`${path} ${name}: ${fix} in .fallowrc.jsonc`)
     }
   }
 }
