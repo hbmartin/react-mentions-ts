@@ -32,7 +32,7 @@ export const frameFor = (
 })
 
 /** The child index of an occurrence: v7 reports a mention's kind, not its child. */
-export const childIndexOf = (
+const childIndexOf = (
   config: ReadonlyArray<MentionChildConfig>,
   occurrence: Pick<MentionOccurrence, 'kind'>
 ): number => config.findIndex((child) => kindOf(child) === occurrence.kind)
@@ -56,7 +56,7 @@ export const toExpectedMention = (
  * mentions whole, so the edit properties leave such values out. A template like
  * `<__id__>` with the `wrapped-id` transform makes one.
  */
-export const hasTextEditingMention = (model: ValueModel): boolean =>
+const hasTextEditingMention = (model: ValueModel): boolean =>
   model.segments.some((segment) => segment.kind === 'mention' && segment.markup === segment.shown)
 
 // ---------------------------------------------------------------------------
@@ -139,14 +139,14 @@ const breaksIntoMention = (model: ValueModel): boolean =>
  * across spans", section 2). An edit that makes one hides the line break it added
  * (PBT-027).
  */
-export const foldsIntoMention = (model: ValueModel): boolean =>
+const foldsIntoMention = (model: ValueModel): boolean =>
   breaksAcross(
     model,
     mentionSpans(model.segments).map(({ end }) => end)
   )
 
 /** Whether a CRLF straddles a mention edge, which the reference model does not describe. */
-export const hasStraddlingBreak = (model: ValueModel): boolean =>
+const hasStraddlingBreak = (model: ValueModel): boolean =>
   breaksIntoMention(model) || foldsIntoMention(model)
 
 /**
@@ -155,7 +155,7 @@ export const hasStraddlingBreak = (model: ValueModel): boolean =>
  * model; the edit properties only skip a model the parser reads differently, so they
  * test editing alone.
  */
-export const parsesAsModeled = (model: ValueModel): boolean => {
+const parsesAsModeled = (model: ValueModel): boolean => {
   const { config } = model.configCase
   const doc = parse(model.value, config)
   return (
@@ -185,7 +185,7 @@ const STARTS_WITH_WORD_CHARACTER = new RegExp(`^${WORD_CHARACTER_CLASS}`, 'u')
  * build such a value; an edit can, and the reference model, which keeps the mention,
  * does not describe it.
  */
-export const gluesTrailingMention = (model: ValueModel): boolean =>
+const gluesTrailingMention = (model: ValueModel): boolean =>
   model.segments.some((segment, index) => {
     if (
       segment.kind !== 'mention' ||
@@ -212,7 +212,7 @@ export interface ControlEditOutcome {
 }
 
 /** The stored offset of a plain offset that falls on a mention edge or in text. */
-export const storedOffsetOf = (model: ValueModel, at: number): number => {
+const storedOffsetOf = (model: ValueModel, at: number): number => {
   let plain = 0
   let stored = 0
   for (const segment of model.segments) {

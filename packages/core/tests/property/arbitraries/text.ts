@@ -4,10 +4,10 @@ import * as fc from 'fast-check'
 export const ASCII_PUNCTUATION = [...'!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~']
 
 /** `String.prototype.replace` replacement patterns. */
-export const REPLACEMENT_PATTERNS = ['$&', '$`', "$'", '$$', '$1', '$<name>']
+const REPLACEMENT_PATTERNS = ['$&', '$`', "$'", '$$', '$1', '$<name>']
 
 /** The placeholder literals markup templates use. */
-export const PLACEHOLDER_LITERALS = ['__id__', '__display__']
+const PLACEHOLDER_LITERALS = ['__id__', '__display__']
 
 /**
  * Text fragments that stress string handling: several scripts, combining marks,

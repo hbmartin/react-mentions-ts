@@ -1,9 +1,9 @@
-import { parse, project } from '../engine/document'
-import { copy, selection } from '../engine/edits'
-import { DEFAULT_MENTION_PROPS } from '../MentionDefaultProps'
-import type { MentionChildConfig } from '../types'
-import { clipboardHtmlOf } from '../../tests/clipboardPayload'
-import createMarkupSerializer from './createMarkupSerializer'
+import { parse, project } from './engine/document'
+import { copy, selection } from './engine/edits'
+import { DEFAULT_MENTION_PROPS } from './MentionDefaultProps'
+import type { MentionChildConfig } from './types'
+import { clipboardHtmlOf } from '../tests/clipboardPayload'
+import createMarkupSerializer from './utils/createMarkupSerializer'
 import {
   clipboardHtml,
   extractMentionsMarkupFromHtml,

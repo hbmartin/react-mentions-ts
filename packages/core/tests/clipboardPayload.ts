@@ -1,6 +1,6 @@
 import { parse } from '../src/engine/document'
 import type { MentionChildConfig } from '../src/types'
-import { clipboardHtml } from '../src/utils/mentionsClipboard'
+import { clipboardHtml } from '../src/mentionsClipboard'
 
 /** The HTML that copying the whole of `markup` puts on the clipboard. */
 export const clipboardHtmlOf = (

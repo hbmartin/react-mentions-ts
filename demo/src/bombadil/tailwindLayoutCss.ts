@@ -1,8 +1,7 @@
-// The CSS a Tailwind v4 consumer gets for the layout utilities the library puts
-// on its DOM (src/MentionsInput.tsx, Highlighter.tsx, Mention.tsx,
-// SuggestionsOverlay.tsx), plus the part of Tailwind's preflight that changes
-// box metrics. README "Styling" makes the consumer's Tailwind build responsible
-// for these classes, so the browser property tests load the same rules instead
+// The CSS a Tailwind v4 consumer gets for the layout utilities that
+// react-mentions-ts puts on its DOM, plus the part of Tailwind's preflight that
+// changes box metrics. README "Styling" makes the consumer's Tailwind build
+// responsible for these classes, so the harness page loads the same rules instead
 // of a CDN build. Colors and other paint-only utilities are left out.
 export const TAILWIND_LAYOUT_CSS = `
 *, ::before, ::after { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0; }

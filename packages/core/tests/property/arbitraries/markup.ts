@@ -2,10 +2,10 @@ import * as fc from 'fast-check'
 import { ASCII_PUNCTUATION } from './text'
 
 export const ID = '__id__'
-export const DISPLAY = '__display__'
+const DISPLAY = '__display__'
 
 /** Templates people write, as in the README, the demo and the existing specs. */
-export const KNOWN_TEMPLATES = [
+const KNOWN_TEMPLATES = [
   '@[__display__](__id__)',
   '@[__display__](user:__id__)',
   '@[__display__](email:__id__)',
@@ -53,7 +53,7 @@ const literal = (minLength: number, maxLength: number): fc.Arbitrary<string> =>
  * either order (or `__id__` alone) separated by a non-empty literal, then a
  * suffix that may be empty, so a placeholder may end the template.
  */
-export const generatedTemplate: fc.Arbitrary<MarkupTemplate> = fc
+const generatedTemplate: fc.Arbitrary<MarkupTemplate> = fc
   .record({
     prefix: literal(1, 3),
     separator: literal(1, 3),

@@ -89,7 +89,7 @@ export const selection = (start: number, end = start): Selection => ({
   end: end as Control,
 })
 
-export function inferReplacement(
+function inferReplacement(
   before: Omit<Frame, 'config'>,
   input: Extract<Intent, { type: 'input' }>
 ) {
@@ -201,7 +201,7 @@ export function smallestChange(view: Projection, next: string) {
   }
 }
 
-export function removedAtomic(
+function removedAtomic(
   before: Document,
   after: Document,
   splice: Splice,

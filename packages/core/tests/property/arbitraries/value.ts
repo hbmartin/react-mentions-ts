@@ -1,7 +1,6 @@
 import * as fc from 'fast-check'
 import type { ConfigCase } from './config'
 import { ID } from './markup'
-import type { MarkupTemplate } from './markup'
 import { startsWithWordCharacter, stringAvoiding, wordAvoiding } from './text'
 
 export type Segment =
@@ -59,7 +58,7 @@ export const createMentionSegment = (
 }
 
 /** Joins adjacent text segments and drops empty ones. */
-export const normalizeSegments = (segments: ReadonlyArray<Segment>): Segment[] =>
+const normalizeSegments = (segments: ReadonlyArray<Segment>): Segment[] =>
   segments.reduce<Segment[]>((merged, segment) => {
     if (segment.kind === 'text') {
       if (segment.text === '') {
@@ -110,10 +109,6 @@ export const buildValueModel = (
   }
 }
 
-/** Characters an id or display must avoid so the template reads it back whole. */
-export const terminatorsOf = (template: MarkupTemplate): string[] =>
-  [template.idTerminator, template.displayTerminator].filter((char) => char !== '')
-
 export interface MentionContentOptions {
   /** Extra characters ids and displays must avoid. */
   readonly avoid?: ReadonlySet<string>
@@ -124,7 +119,7 @@ export interface MentionContentOptions {
  * An id or display that cannot end its placeholder early: it avoids the
  * template's literal characters and every character in `avoid`.
  */
-export const mentionContent = (
+const mentionContent = (
   configCase: ConfigCase,
   options: MentionContentOptions = {},
   terminator = 'x'

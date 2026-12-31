@@ -1,4 +1,4 @@
-import type { MentionChildConfig } from '../types'
+import type { MentionChildConfig } from './types'
 import {
   parse,
   project,
@@ -6,9 +6,9 @@ import {
   toControl,
   type Document as MentionDocument,
   type RangeAt,
-} from '../engine/document'
-import { selection, type Fragment } from '../engine/edits'
-import { toControlText } from './controlText'
+} from './engine/document'
+import { selection, type Fragment } from './engine/edits'
+import { toControlText } from './utils/controlText'
 
 export const MENTIONS_MARKUP_HTML_ATTRIBUTE = 'data-react-mentions'
 const OFFSET_ATTRIBUTE = `${MENTIONS_MARKUP_HTML_ATTRIBUTE}-offset`
