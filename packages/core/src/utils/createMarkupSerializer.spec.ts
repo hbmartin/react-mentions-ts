@@ -240,11 +240,70 @@ describe('createMarkupSerializer', () => {
           { markup: mention, index: value.indexOf(mention), id: 'johndoe', display: 'John Doe' },
         ])
       }
+      // And in reverse: a stray `@[Draft [USD] ` before an email, and what ends a person after.
+      const emailMention = '[joe@smoe.com](email:joe@smoe.com)'
+      const reverseValue = `@[Draft [USD] ${emailMention}](user:johndoe)`
+      expect(person.findAll(reverseValue)).toEqual([])
+      expect(email.findAll(reverseValue)).toEqual([
+        {
+          markup: emailMention,
+          index: reverseValue.indexOf(emailMention),
+          id: 'joe@smoe.com',
+          display: 'joe@smoe.com',
+        },
+      ])
       expect(email.findAll('[Fees [USD]](email:fees@smoe.com)')).toMatchObject([
         { index: 0, id: 'fees@smoe.com', display: 'Fees [USD]' },
       ])
       // So a pair is followed by no `(`, even where more than `](` ends the display.
       expect(email.findAll(email.insert({ id: 'a@b.co', display: 'f[x](y)' }).markup)).toEqual([])
+    })
+
+    it('reads pairs in templates with doubled closing characters or space-prefixed separators', () => {
+      const doubled = createMarkupSerializer('[[__display__]](email:__id__)')
+      expect(doubled.findAll('[[Price [USD]]](email:fees@smoe.com)')).toEqual([
+        {
+          markup: '[[Price [USD]]](email:fees@smoe.com)',
+          index: 0,
+          id: 'fees@smoe.com',
+          display: 'Price [USD]',
+        },
+      ])
+      expect(doubled.findAll('[[items[0]]](email:fees@smoe.com)')).toMatchObject([
+        { index: 0, id: 'fees@smoe.com', display: 'items[0]' },
+      ])
+      // Doubled delimiters still refuse a pair followed by `(` from another template.
+      expect(
+        doubled.findAll('[[Draft [USD] @[John Doe](user:johndoe)]](email:joe@smoe.com)')
+      ).toEqual([])
+
+      const doubledBoth = createMarkupSerializer('[[__display__]][[__id__]]')
+      expect(doubledBoth.findAll('[[Price [USD]]][[price]]')).toMatchObject([
+        { index: 0, id: 'price', display: 'Price [USD]' },
+      ])
+
+      const braces = createMarkupSerializer('{{__display__}}(__id__)')
+      expect(braces.findAll('{{Price {USD}}}(price)')).toMatchObject([
+        { index: 0, id: 'price', display: 'Price {USD}' },
+      ])
+
+      const spacedEmail = createMarkupSerializer('[__display__] (email:__id__)')
+      expect(spacedEmail.findAll('[Fees [USD] net] (email:fees@smoe.com)')).toMatchObject([
+        { index: 0, id: 'fees@smoe.com', display: 'Fees [USD] net' },
+      ])
+      expect(
+        spacedEmail.findAll('[Draft [USD] @[John Doe] (user:johndoe)] (email:joe@smoe.com)')
+      ).toEqual([])
+
+      const arrow = createMarkupSerializer('[__display__] -> __id__')
+      expect(arrow.findAll('[a [b] c] -> 1')).toMatchObject([
+        { index: 0, id: '1', display: 'a [b] c' },
+      ])
+
+      const spaceOnly = createMarkupSerializer('[__display__] __id__')
+      expect(spaceOnly.findAll('[Price [USD]] 1')).toMatchObject([
+        { index: 0, id: '1', display: 'Price [USD]' },
+      ])
     })
 
     it('reads a template with a suffix, and its legacy form, the same way', () => {

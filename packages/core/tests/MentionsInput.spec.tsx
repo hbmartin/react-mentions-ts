@@ -1543,6 +1543,35 @@ describe('MentionsInput', () => {
       }
     })
 
+    it.each([
+      [
+        '[Draft [USD] @[John Doe](user:johndoe)](email:joe@smoe.com)',
+        '[Draft [USD] John Doe](email:joe@smoe.com)',
+      ],
+      [
+        '@[Draft [USD] [joe@smoe.com](email:joe@smoe.com)](user:johndoe)',
+        '@[Draft [USD] joe@smoe.com](user:johndoe)',
+      ],
+      ['[Fees [USD]](email:fees@smoe.com)', 'Fees [USD]'],
+      // An id holding `[` does not let a trailing `](email:...)` override the person mention.
+      ['@[John Doe](user:a[b)](email:joe@smoe.com)', 'John Doe](email:joe@smoe.com)'],
+    ])('shows %j as %j with user and email templates sharing brackets', (value, shown) => {
+      const person = createMarkupSerializer('@[__display__](user:__id__)')
+      const email = createMarkupSerializer('[__display__](email:__id__)')
+      render(
+        <PickInput initialValue={value} onMentionsChange={vi.fn()}>
+          <Mention trigger="@" data={[]} definition={{ kind: 'user', serializer: person }} />
+          <Mention
+            trigger={/(([^\s@]+@[^\s@]+\.[^\s@]+))$/}
+            data={[]}
+            definition={{ kind: 'email', serializer: email }}
+          />
+        </PickInput>
+      )
+
+      expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe(shown)
+    })
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {

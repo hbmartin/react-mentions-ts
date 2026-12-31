@@ -16,22 +16,28 @@ const PLACEHOLDER_PATTERN = /__(?:display|id)__/g
 const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   const start = markup.indexOf(placeholder)
   const rest = markup.slice(start + placeholder.length)
-  const nextCodePoint = rest.codePointAt(0)
+  const close = /^[\s\S]/u.exec(rest)?.[0]
 
-  if (nextCodePoint === undefined) {
+  if (close === undefined) {
     return `(${DEFAULT_TRAILING_PLACEHOLDER_PATTERN})`
   }
 
   // Everything up to the character that follows the placeholder.
-  const close = String.fromCodePoint(nextCodePoint)
   const upToClose = `[^${escapeRegexClass(close)}]`
   const opener = markup.slice(0, start)
   // Its last code point, not the second half of an emoji.
   const open = /[\s\S]$/u.exec(opener)?.[0]
   const other = placeholder === PLACEHOLDERS.display ? PLACEHOLDERS.id : PLACEHOLDERS.display
   const otherStart = rest.indexOf(other)
-  // The character after `close`, when it comes before the other placeholder: the `(` of `](`.
-  const next = /^[\s\S]/u.exec(rest.slice(close.length, Math.max(otherStart, 0)))?.[0]
+  // What follows `close` before the other placeholder, skipping repeated `close` characters
+  // (so doubled delimiters like `]]` in `[[__display__]](__id__)` don't forbid a pair at the
+  // end of the text) and keeping leading spaces before the next character (so `] (` forbids
+  // `] (` rather than any `] `).
+  const escapedClose = escapeRegex(close)
+  const afterClose = rest
+    .slice(0, Math.max(otherStart, 0))
+    .replace(createInternalRegExp(`^${escapedClose}+`, 'u'), '')
+  const next = /^\s*\S|^\s+/u.exec(afterClose)?.[0]
 
   if (open === undefined || open === close || next === undefined || opener.includes(other)) {
     return `(${upToClose}+?)`
@@ -42,10 +48,10 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   // one level deep: `Price [USD]` and `items[0]` are displays. A text with no closing
   // character is read as above, and first, so what was read before reads the same. A text
   // with pairs takes in no mention, of this template or of another that ends its text the
-  // same way, as `](user:` and `](email:` do: no pair is followed by the character after the
-  // closing one, and no opening character stays open, as that mention's own would.
+  // same way, as `](user:` and `](email:` do: no pair is followed by `next`, and no opening
+  // character stays open, as that mention's own would.
   const plain = `[^${escapeRegexClass(open + close)}]`
-  const pair = `${escapeRegex(open)}${plain}*${escapeRegex(close)}(?!${escapeRegex(next)})`
+  const pair = `${escapeRegex(open)}${plain}*${escapedClose}(?!${escapeRegex(next)})`
 
   return `(${upToClose}+?|${plain}*${pair}(?:${plain}|${pair})*)`
 }

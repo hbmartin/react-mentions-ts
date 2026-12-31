@@ -53,12 +53,14 @@ describe('#markupToRegex', () => {
     ['{{__id__}}', String.raw`\{\{([^}]+?)\}\}`],
     ['@[__id__]]', String.raw`@\[([^\]]+?)\]\]`],
     ['__id__:[__display__](__id__)', String.raw`([^:]+?):\[([^\]]+?)\]\(__id__\)`],
+    // Only repeated closing characters sit before the other placeholder.
+    ['[[__display__]]__id__!', String.raw`\[\[([^\]]+?)\]\]([^!]+?)!`],
   ])('keeps the group of %s as it was', (markup, source) => {
     expect(markupToRegex(markup).source).toBe(source)
   })
 
   it('builds the group between an opening text and the other placeholder from the template', () => {
-    // The group as it was, or a text with pairs, none followed by the rest of what ends it.
+    // The group as it was, or a text with pairs, none followed by what follows the closing one.
     expect(markupToRegex('@[__display__](__id__)').source).toBe(
       String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(([^)]+?)\)`
     )
@@ -66,10 +68,34 @@ describe('#markupToRegex', () => {
     expect(markupToRegex('[__display__](email:__id__)').source).toBe(
       String.raw`\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(email:([^)]+?)\)`
     )
+    // Doubled closing characters are skipped so a pair can still end the placeholder text.
+    expect(markupToRegex('[[__display__]](__id__)').source).toBe(
+      String.raw`\[\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\]\(([^)]+?)\)`
+    )
+    expect(markupToRegex('[[__display__]](__id__)').exec('[[Price [USD]]](price)')?.[1]).toBe(
+      'Price [USD]'
+    )
+    expect(markupToRegex('[[__display__]][[__id__]]').exec('[[Price [USD]]][[price]]')?.[1]).toBe(
+      'Price [USD]'
+    )
+    expect(markupToRegex('{{__display__}}(__id__)').exec('{{Price {USD}}}(price)')?.[1]).toBe(
+      'Price {USD}'
+    )
+    // Leading whitespace before the next token stays in the lookahead so prose pairs still match.
+    expect(markupToRegex('@[__display__] (__id__)').source).toBe(
+      String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?! \()(?:[^\[\]]|\[[^\[\]]*\](?! \())*)\] \(([^)]+?)\)`
+    )
+    expect(markupToRegex('@[__display__] (__id__)').exec('@[a [b] c] (1)')?.[1]).toBe('a [b] c')
+    expect(markupToRegex('[__display__] -> __id__').exec('[a [b] c] -> 1')?.[1]).toBe('a [b] c')
     // An id that comes first is read the same way, and so are characters outside the BMP.
     expect(markupToRegex('(__id__)[__display__]').exec('(f(x))[Ada]')?.[1]).toBe('f(x)')
     expect(markupToRegex('(__id__)[__display__]').exec('(a)b)[Ada]')).toBeNull()
     expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a [b] c]😀(1)')?.[1]).toBe('a [b] c')
+    expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a [b]😀 c]😀(1)')).toBeNull()
+    // `😁` shares `😀`'s high surrogate (`\uD83D`), so a full-code-point lookahead still allows it.
+    expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a [b]😁 c]😀(1)')?.[1]).toBe(
+      'a [b]😁 c'
+    )
     expect(markupToRegex('😀__display__😁(__id__)').exec('😀a 😀b😁 c😁(1)')?.[1]).toBe('a 😀b😁 c')
   })
 
