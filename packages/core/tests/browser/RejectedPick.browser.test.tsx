@@ -7,6 +7,7 @@ import {
   createPlainTextSerializer,
   type MentionsInputHandle,
   type MentionsInputProps,
+  type RejectedPick,
 } from '../../src'
 import { renderBrowser } from './render'
 
@@ -38,11 +39,11 @@ const fixtures = {
     ],
     private: /news|ice|topic/i,
   },
-  // `@[A]da](ada)` reads back as no mention: the display holds the closing bracket.
+  // `@[A](da](ada)` reads back with the id `da](ada`: the `](` in the display ends it.
   inline: {
     value: 'hi @a there',
     caret: 5,
-    children: <Mention trigger="@" data={[{ id: 'ada', display: 'A]da' }]} />,
+    children: <Mention trigger="@" data={[{ id: 'ada', display: 'A](da' }]} />,
     private: /ada|there/i,
   },
 }
@@ -182,7 +183,7 @@ describe.each([false, true])('a rejected pick (singleLine: %s)', (singleLine) =>
 const suggestion = () => document.querySelector('[data-slot="inline-suggestion"], [role="option"]')
 
 describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (display) => {
-  // `A]da` can't be stored, so its pick is rejected; `Ada` can.
+  // `A](da` can't be stored, so its pick is rejected; `Ada` can.
   const setup = async ({ value, caret }: { value: string; caret: number }, name: string) => {
     const ref = createRef<MentionsInputHandle>()
     const edits: string[] = []
@@ -212,7 +213,7 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
   it('consumes one Tab for a rejected pick, also after insertText', async () => {
     const errors: string[] = []
     await collectingErrors(errors, async () => {
-      const { input, ref } = await setup({ value: '', caret: 0 }, 'A]da')
+      const { input, ref } = await setup({ value: '', caret: 0 }, 'A](da')
       ref.current?.insertText('@a')
       await expect.poll(suggestion).not.toBeNull()
       await userEvent.keyboard('{Tab}')
@@ -226,6 +227,45 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
     expect(errors).toHaveLength(1)
   })
 
+  it('hands a rejected pick to onRejectedPick, and reports no error', async () => {
+    const errors: string[] = []
+    const picks: RejectedPick[] = []
+    const input = await collectingErrors(errors, async () => {
+      await renderBrowser(
+        <MentionsInput
+          defaultValue="hi @a there"
+          suggestionsDisplay={display}
+          onRejectedPick={(pick) => picks.push(pick)}
+        >
+          <Mention trigger="@" data={[{ id: 'ada', display: 'A](da' }]} />
+        </MentionsInput>
+      )
+      const textarea = document.querySelector<HTMLTextAreaElement>('textarea')!
+      textarea.focus()
+      textarea.setSelectionRange(5, 5)
+      textarea.ownerDocument.dispatchEvent(new Event('selectionchange'))
+      await expect.poll(suggestion).not.toBeNull()
+      await userEvent.keyboard('{Enter}')
+      await paint()
+      return textarea
+    })
+
+    expect(errors).toHaveLength(0)
+    expect(picks).toEqual([
+      {
+        kind: '@',
+        choice: { id: 'ada', display: 'A](da' },
+        reason: 'display',
+        error: expect.any(TypeError),
+      },
+    ])
+    expect([input.value, document.activeElement, suggestion()]).toEqual([
+      'hi @a there',
+      input,
+      null,
+    ])
+  })
+
   it.each(['Enter', 'Tab'])(
     'keeps the query that an error handler opens when it rejects the %s',
     async (key) => {
@@ -237,7 +277,9 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
             <Mention
               trigger="@"
               data={async (query: string) => [
-                query === 'ab' ? { id: 'abi', display: 'Abigail' } : { id: 'ada', display: 'A]da' },
+                query === 'ab'
+                  ? { id: 'abi', display: 'Abigail' }
+                  : { id: 'ada', display: 'A](da' },
               ]}
             />
           </MentionsInput>
@@ -270,7 +312,7 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
           // The app uses the Enter itself, so the text and the caret stay.
           onKeyDown={(event) => event.preventDefault()}
         >
-          <Mention trigger="@" data={[{ id: 'ada', display: 'A]da' }]} />
+          <Mention trigger="@" data={[{ id: 'ada', display: 'A](da' }]} />
         </MentionsInput>
       )
       // React still owes a select event for the caret this leaves. The Enter delivers it.
@@ -288,7 +330,7 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
     async (modifier) => {
       const errors: string[] = []
       const keys = await collectingErrors(errors, async () => {
-        const editor = await setup({ value: 'hi @a there', caret: 5 }, 'A]da')
+        const editor = await setup({ value: 'hi @a there', caret: 5 }, 'A](da')
         await expect.poll(suggestion).not.toBeNull()
         await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`)
         await paint()
@@ -315,8 +357,8 @@ describe.each(['overlay', 'inline'] as const)('a key over an %s suggestion', (di
   it.each([
     ['Control', 'Ada'],
     ['Meta', 'Ada'],
-    ['Control', 'A]da'],
-    ['Meta', 'A]da'],
+    ['Control', 'A](da'],
+    ['Meta', 'A](da'],
   ])('leaves %s+Enter to the app, with %s suggested', async (modifier, name) => {
     const errors: string[] = []
     const { input, edits, keys } = await collectingErrors(errors, async () => {
