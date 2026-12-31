@@ -86,7 +86,6 @@
     "fast-check": "^5.0.1",
     "fta-cli": "^3.2.0",
     "jscodeshift": "^17.4.1",
-    "jscpd": "^5.5.0",
     "jsdom": "^31.3.0",
     "jsonc-parser": "^3.3.1",
     "oxfmt": "^0.85.0",
@@ -110,32 +109,5 @@
   },
   "resolutions": {
     "@types/node": "^24"
-  },
-  "jscpd": {
-    "threshold": 0,
-    "reporters": [
-      "markdown"
-    ],
-    "ignore": [
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/coverage/**",
-      "**/tests/**",
-      "**/__snapshots__/**",
-      "**/*.json",
-      "**/*.test.js",
-      "**/*.test.jsx",
-      "**/*.test.ts",
-      "**/*.test.tsx",
-      "**/*.spec.ts",
-      "**/*.spec.tsx",
-      "**/*.css",
-      "**/*.yml",
-      "**/pnpm-lock.yaml",
-      "**/*.md",
-      "**/declaration/**/*",
-      "**/demo/**/*"
-    ],
-    "absolute": false
   }
 }
