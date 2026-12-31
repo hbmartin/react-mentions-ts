@@ -108,6 +108,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     frame: owner.frame,
     props,
     inputElementRef,
+    mounted,
     state,
     stateRef,
     setState,
@@ -204,7 +205,10 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
       inlineSuggestion: isInlineAutocomplete ? suggestionsQuery.inlineSuggestionDetails : null,
       isSuggestionsOpened:
         suggestionsQuery.isOpened &&
-        (isInlineAutocomplete || suggestionsQuery.visible.length === 0 || hasOption),
+        (suggestionsQuery.visible.length === 0
+          ? suggestionsQuery.suggestionsStatusContent.statusType !== null ||
+            (suggestionsQuery.loadingContent !== null && suggestionsQuery.loadingContent !== false)
+          : hasOption),
       suggestionsOverlayId: caretLayout.suggestionsOverlayId,
       inlineAutocompleteLiveRegionId: caretLayout.inlineAutocompleteLiveRegionId,
       focusIndex:
@@ -244,7 +248,7 @@ const MentionsInput = <Extra extends Record<string, unknown> = Record<string, un
     }
 
     const { position, left, top, right, width } = state.suggestionsPosition
-    const portalTarget = caretLayout.resolvePortalHost()
+    const portalTarget = caretLayout.portalHost
     const overlayId = caretLayout.suggestionsOverlayId
     const { statusContent, statusType } = suggestionsQuery.suggestionsStatusContent
 

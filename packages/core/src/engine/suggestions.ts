@@ -102,7 +102,7 @@ function sameRule<Extra extends Fields>(left: Rule<Extra>, right: Rule<Extra>) {
     left.query.regex.source === right.query.regex.source &&
     left.query.regex.flags === right.query.regex.flags &&
     left.query.ignoreAccents === right.query.ignoreAccents &&
-    left.definition?.kind === right.definition?.kind &&
+    kindOf(left) === kindOf(right) &&
     left.displayTransform === right.displayTransform &&
     left.definition?.serializer === right.definition?.serializer
   )

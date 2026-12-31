@@ -374,7 +374,7 @@ function SuggestionsOverlay<Extra extends Record<string, unknown> = Record<strin
   return (
     <div
       className={className}
-      data-open="true"
+      data-open={unseen ? undefined : 'true'}
       data-slot="suggestions"
       aria-live="polite"
       aria-relevant="additions text"

@@ -129,9 +129,14 @@ describe('smallestChange, for text whose caret is not known', () => {
     })
   })
 
-  it('leaves a change inside a mention where it is', () => {
-    expect(change('Hi @[Ada](7)', 'Hi Adda')).toEqual([5, 5, 6])
-    expect(change('Hi @[Ada](7)', 'Hi Aa')).toEqual([4, 5, 4])
+  it('grows a change that ends inside an atomic mention to the mention bounds', () => {
+    expect(change('Hi @[Ada](7)', 'Hi Adda')).toEqual([3, 6, 7])
+    expect(change('Hi @[Ada](7)', 'Hi Aa')).toEqual([3, 6, 5])
+    expect(change('Hi @[Ada](7)', 'Hi Alex')).toEqual([3, 6, 7])
+    expect(change('Hi @[Ada](7)', 'Hi Anna')).toEqual([3, 6, 7])
+    expect(change('Hi @[Ada](7)', 'Hi a')).toEqual([3, 6, 4])
+    expect(change('Hi @[Ada](7)', 'Hi da')).toEqual([3, 6, 5])
+    expect(change('Hi @[Ada](7)', 'Hi AAda!')).toEqual([3, 6, 8])
   })
 
   it('looks no further than the first place that replaces only text', () => {

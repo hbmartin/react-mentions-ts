@@ -207,18 +207,35 @@ describe('text typed before hydration', () => {
       expect(changes.map((change) => change.value)).toEqual(['x@[Ada Lovelace](ada)'])
     })
 
-    it('replaces a mention that was typed into, as typing into one does later', async () => {
-      const changes: Changes = []
-      const { control } = await hydrate(
-        <Controlled singleLine initial={initial} changes={changes} />,
-        (input) => {
-          input.value = 'Hi Ada Lovelace, meet Grace M. Hopper'
-        }
-      )
+    it('keeps the edited text as plain text when a mention was typed into', async () => {
+      const change = await edited('Hi Ada Lovelace, meet Grace M. Hopper')
 
-      expect(changes.map((change) => change.value)).toEqual(['Hi @[Ada Lovelace](ada), meet M. '])
-      expect(ids(changes[0].removedAtomic)).toEqual(['grace'])
-      expect(control.value).toBe('Hi Ada Lovelace, meet M. ')
+      expect(change.value).toBe('Hi @[Ada Lovelace](ada), meet Grace M. Hopper')
+      expect(ids(change.mentions)).toEqual(['ada'])
+      expect(ids(change.removedAtomic)).toEqual(['grace'])
+    })
+
+    it.each([
+      ['Alex', 'Hi Alex, meet @[Grace Hopper](grace)'],
+      ['Anna', 'Hi Anna, meet @[Grace Hopper](grace)'],
+      ['a', 'Hi a, meet @[Grace Hopper](grace)'],
+      ['da', 'Hi da, meet @[Grace Hopper](grace)'],
+    ])(
+      'keeps all text when a mention is replaced with %s sharing its letters',
+      async (replacement, expectedValue) => {
+        const change = await edited(`Hi ${replacement}, meet Grace Hopper`)
+
+        expect(change.value).toBe(expectedValue)
+        expect(ids(change.removedAtomic)).toEqual(['ada'])
+      }
+    )
+
+    it('keeps all text when letters are typed on both sides of a mention sharing its first letter', async () => {
+      const change = await edited('Hi AAda Lovelace!, meet Grace Hopper')
+
+      expect(change.value).toBe('Hi AAda Lovelace!, meet @[Grace Hopper](grace)')
+      expect(ids(change.mentions)).toEqual(['grace'])
+      expect(ids(change.removedAtomic)).toEqual(['ada'])
     })
   })
 
@@ -338,5 +355,20 @@ describe('a control that shows other text than its value on a client mount', () 
 
     expect(screen.getByRole('combobox')).toHaveValue('saved text')
     expect(onMentionsChange).not.toHaveBeenCalled()
+  })
+
+  it('does not call a suggestionsPortalHost function during server rendering', () => {
+    const getHost = vi.fn(() => {
+      throw new Error('should not be called on the server')
+    })
+
+    expect(() =>
+      renderToString(
+        <MentionsInput value="" suggestionsPortalHost={getHost}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>
+      )
+    ).not.toThrow()
+    expect(getHost).not.toHaveBeenCalled()
   })
 })

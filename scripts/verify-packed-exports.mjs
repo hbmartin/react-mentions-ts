@@ -135,9 +135,15 @@ try {
     throw new Error(`${CORE}/dist contains a default class; the core must add no classes`)
   }
 
-  // The builds are minified, so each ships a map with its sources for an app's debugger.
+  // The builds are minified, so each chunk with code ships a map with its sources for an
+  // app's debugger. Pure re-export stubs (`markup.{js,cjs}`) emit no map of their own; the
+  // shared chunk they re-export is checked here too.
   for (const name of [CORE, STYLED]) {
-    for (const file of builtFiles(name).filter((built) => !built.startsWith('markup.'))) {
+    for (const file of builtFiles(name)) {
+      const content = readFileSync(distPath(name, file), 'utf8')
+      if (file.startsWith('markup.') && !content.includes('sourceMappingURL=')) {
+        continue
+      }
       const map = distPath(name, `${file}.map`)
       if (
         !existsSync(map) ||

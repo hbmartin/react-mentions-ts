@@ -157,8 +157,9 @@ export function inferReplacement(
  * known: the selection before it and the caret after it that `edit` reads that change from.
  * The same change can often stand in several places, as an `A` typed before `Ada` could
  * have gone in on either side of the first `A`. It stands where it touches no mention if it
- * can, and otherwise where it ends inside none: there the mention would go with it. Null
- * when the text is as it was.
+ * can, and otherwise where it ends inside none. If every equivalent place ends inside an
+ * atomic mention, it grows to that mention's bounds so `edit` keeps the user's text instead
+ * of dropping the matched prefix or suffix letters. Null when the text is as it was.
  */
 export function smallestChange(view: Projection, next: string) {
   const old = view.text
@@ -187,9 +188,14 @@ export function smallestChange(view: Projection, next: string) {
     // One place to the left is the same change when the character that it passes is the
     // one that the change ends with.
     if (cost === 0 || from === 0 || old[to - 1] !== next[caret - shift - 1]) {
+      const fromBest = start - best
+      const toBest = end - best
+      const expanded = least === 2 ? resolveRange(view, selection(fromBest, toBest), 'edit') : null
+      const left = expanded ? toControl(view, expanded.plain.start) : fromBest
+      const right = expanded ? toControl(view, expanded.plain.end) : toBest
       return {
-        selection: selection(start - best, end - best),
-        selectionAfter: selection(caret - best),
+        selection: selection(left, right),
+        selectionAfter: selection(caret - best + right - toBest),
       }
     }
   }

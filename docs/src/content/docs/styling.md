@@ -80,17 +80,21 @@ Three slots also take a function of the slot's state:
 </MentionsInput>
 ```
 
-A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand:
+A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand. With `react-mentions-ts`, the default mention tint stays when the function returns `undefined`, so pass a class merger such as `twMerge` and clear the background on the mentions you do not want highlighted (in `react-mentions-ts-core`, returning `undefined` leaves no class at all):
 
 ```tsx
+import { twMerge } from 'tailwind-merge'
+
 const usernames = createPlainTextSerializer('@')
 
-<Mention
-  trigger="@"
-  data={users}
-  definition={{ serializer: usernames }}
-  className={({ id }) => (knownIds.has(id) ? 'bg-indigo-500/25' : undefined)}
-/>
+<MentionsInput mergeClassNames={twMerge} value={value} onMentionsChange={handleChange}>
+  <Mention
+    trigger="@"
+    data={users}
+    definition={{ serializer: usernames }}
+    className={({ id }) => (knownIds.has(id) ? undefined : 'bg-transparent')}
+  />
+</MentionsInput>
 ```
 
 ## Overriding the default classes
