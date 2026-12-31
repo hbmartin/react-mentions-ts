@@ -7,12 +7,15 @@ export type {
   ParseMentionsMarkupOptions,
 } from './parseMentionsMarkup'
 export type {
+  DisplayTransform,
   MentionDefinition,
+  MentionIdentifier,
   MentionInsertion,
   MentionOccurrence,
   MentionRange,
   MentionSerializer,
   MentionSerializerMatch,
+  MentionTrigger,
 } from './storedTypes'
 export { default as createMarkupSerializer } from './utils/createMarkupSerializer'
 export { default as createPlainTextSerializer } from './utils/createPlainTextSerializer'

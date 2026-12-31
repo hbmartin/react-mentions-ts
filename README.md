@@ -294,7 +294,7 @@ const fetchUsers = async (query: string, { signal }: MentionSearchContext): Prom
 ;<Mention trigger="@" data={fetchUsers} debounceMs={150} maxSuggestions={8} />
 ```
 
-While a request is pending, the suggestions show three dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them. Screen readers are told "Loading suggestions" there too, unless a completion is showing, which is read instead. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
+While a request is pending, the suggestions show five dots, and screen readers are told "Loading suggestions". `renderLoading` replaces the dots; return `null` from it to show nothing. The message for screen readers stays either way. Inline suggestions have no loading indicator, and `renderLoading` is not called for them. Screen readers are told "Loading suggestions" there too, unless a completion is showing, which is read instead. To show the indicator for data you load yourself and pass as an array, set `isLoading`.
 
 ```tsx
 <MentionsInput value={value} onMentionsChange={({ value: nextValue }) => setValue(nextValue)}>
@@ -750,17 +750,21 @@ The `classNames` prop takes a class for each part of the input by slot name: `co
 </MentionsInput>
 ```
 
-A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand:
+A `Mention`'s `className` also takes a function, of the id and display of each mention it draws. Use it to mark only some mentions, such as the ones your app knows, when mentions are stored as plain text and an `@alice` can be typed by hand. With `react-mentions-ts`, the default mention tint stays when the function returns `undefined`, so pass a class merger such as `twMerge` and clear the background on the mentions you do not want highlighted (in `react-mentions-ts-core`, returning `undefined` leaves no class at all):
 
 ```tsx
+import { twMerge } from 'tailwind-merge'
+
 const usernames = createPlainTextSerializer('@')
 
-<Mention
-  trigger="@"
-  data={users}
-  definition={{ serializer: usernames }}
-  className={({ id }) => (knownIds.has(id) ? 'bg-indigo-500/25' : undefined)}
-/>
+<MentionsInput mergeClassNames={twMerge} value={value} onMentionsChange={handleChange}>
+  <Mention
+    trigger="@"
+    data={users}
+    definition={{ serializer: usernames }}
+    className={({ id }) => (knownIds.has(id) ? undefined : 'bg-transparent')}
+  />
+</MentionsInput>
 ```
 
 ### Overriding the default classes

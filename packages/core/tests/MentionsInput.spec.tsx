@@ -130,6 +130,7 @@ const MentionsInputInternalsHarness = React.forwardRef<MentionsInputHandle, Ment
       frame: owner.frame,
       props,
       inputElementRef,
+      mounted,
       state,
       stateRef,
       setState,
@@ -4759,6 +4760,67 @@ describe('MentionsInput', () => {
       expect(place).not.toHaveBeenCalled()
       host.remove()
     })
+
+    it('moves the open list on the same render when suggestionsPortalHost switches hosts', async () => {
+      const hostA = document.createElement('div')
+      const hostB = document.createElement('div')
+      document.body.append(hostA, hostB)
+      try {
+        const { rerender } = render(
+          <MentionsInput value="@" suggestionsPortalHost={hostA}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect((await open()).parentElement).toBe(hostA)
+
+        // Even when both hosts yield identical viewport coordinates, the portal moves immediately.
+        rerender(
+          <MentionsInput value="@" suggestionsPortalHost={hostB}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect(document.querySelector('[data-slot="suggestions"]')?.parentElement).toBe(hostB)
+
+        rerender(
+          <MentionsInput value="@" suggestionsPortalHost={() => hostA}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect(document.querySelector('[data-slot="suggestions"]')?.parentElement).toBe(hostA)
+      } finally {
+        hostA.remove()
+        hostB.remove()
+      }
+    })
+
+    it('re-measures when a stable getter returns a new host on re-render', async () => {
+      const host = document.createElement('div')
+      document.body.append(host)
+      const target: { current: HTMLElement | null } = { current: null }
+      const getHost = () => target.current
+      try {
+        const { container, rerender } = render(
+          <MentionsInput aria-label="one" value="@" suggestionsPortalHost={getHost}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        const initial = await open()
+        expect(container.contains(initial)).toBe(true)
+
+        const place = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
+        target.current = host
+        rerender(
+          <MentionsInput aria-label="two" value="@" suggestionsPortalHost={getHost}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+
+        expect(document.querySelector('[data-slot="suggestions"]')?.parentElement).toBe(host)
+        expect(place).toHaveBeenCalledWith(expect.objectContaining({ resolvedPortalHost: host }))
+      } finally {
+        host.remove()
+      }
+    })
   })
 
   it('wires aria-controls to the active suggestions listbox when open.', async () => {
@@ -5276,6 +5338,60 @@ describe('MentionsInput', () => {
           await new Promise(requestAnimationFrame)
         })
         expect(replaced.style.height).toBe('88px')
+
+        rerender(
+          <MentionsInput value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        expect(replaced.style.height).toBe('')
+        expect(replaced.style.overflowY).toBe('')
+      } finally {
+        scrollHeight.mockRestore()
+      }
+    })
+
+    it('takes its height back when a replacement textarea with matching inline style is resized in rAF', async () => {
+      let swap = (): void => undefined
+      const Swapping = React.forwardRef<HTMLTextAreaElement, InputComponentProps>((props, ref) => {
+        const [generation, setGeneration] = React.useState(0)
+        swap = () => setGeneration(1)
+        const style: React.CSSProperties | undefined =
+          generation === 1 ? { ...props.style, height: '88px', overflowY: 'hidden' } : props.style
+        return (
+          <textarea
+            key={generation}
+            ref={ref}
+            {...(props as React.ComponentProps<'textarea'>)}
+            style={style}
+          />
+        )
+      })
+      Swapping.displayName = 'SwappingMatchingStyle'
+      let measured = 88
+      const scrollHeight = vi
+        .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+        .mockImplementation(() => measured)
+
+      try {
+        const { rerender } = render(
+          <MentionsInput autoResize value="draft" inputComponent={Swapping}>
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+        const first = screen.getByRole<InputElement>('combobox')
+        expect(first.style.height).toBe('88px')
+
+        // Swap before the pending rAF runs, keeping identical class/style attributes so only the
+        // queued rAF resizes the replacement textarea.
+        act(() => swap())
+        const replaced = screen.getByRole<InputElement>('combobox')
+        expect(replaced).not.toBe(first)
+        measured = 112
+        await act(async () => {
+          await new Promise(requestAnimationFrame)
+        })
+        expect(replaced.style.height).toBe('112px')
 
         rerender(
           <MentionsInput value="draft" inputComponent={Swapping}>

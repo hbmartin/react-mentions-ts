@@ -240,7 +240,9 @@ describe('renderLoading', () => {
     // The list that is already there stays in sight.
     expect(screen.getAllByRole('option')).toHaveLength(1)
     expect(box?.style.clipPath).toBe('')
+    expect(box).toHaveAttribute('data-open', 'true')
     expect(box).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded', 'true')
   })
 
   // Inline suggestions have no list, and nothing of theirs shows while they load.
@@ -269,8 +271,12 @@ describe('renderLoading', () => {
     )
     await selectEnd()
 
+    const combobox = screen.getByRole('combobox')
     const hidden = parts()
     expect(hidden.box).toContainElement(hidden.message)
+    expect(hidden.box).not.toHaveAttribute('data-open')
+    expect(combobox).toHaveAttribute('aria-expanded', 'false')
+    expect(combobox).not.toHaveAttribute('aria-controls')
     expect(hidden.box?.style).toMatchObject({
       position: 'absolute',
       width: '1px',
@@ -288,6 +294,8 @@ describe('renderLoading', () => {
     const shown = parts()
     expect(shown.indicator).toHaveTextContent('One moment')
     expect(shown.box?.style.clipPath).toBe('')
+    expect(shown.box).toHaveAttribute('data-open', 'true')
+    expect(combobox).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('asks the Mention whose suggestions are loading', async () => {

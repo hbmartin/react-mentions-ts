@@ -287,3 +287,21 @@ describe('the props of a textarea', () => {
     )
   })
 })
+
+describe('the React-free markup entry helper types', () => {
+  it('exports DisplayTransform, MentionIdentifier and MentionTrigger', () => {
+    type CoreMarkup = typeof import('react-mentions-ts-core/markup')
+    type StyledMarkup = typeof import('react-mentions-ts/markup')
+    type CoreDisplayTransform = import('react-mentions-ts-core/markup').DisplayTransform
+    type StyledDisplayTransform = import('react-mentions-ts/markup').DisplayTransform
+    type CoreId = import('react-mentions-ts-core/markup').MentionIdentifier
+    type StyledTrigger = import('react-mentions-ts/markup').MentionTrigger
+
+    expectTypeOf<CoreMarkup['parseMentionsMarkup']>().toEqualTypeOf<
+      StyledMarkup['parseMentionsMarkup']
+    >()
+    expectTypeOf<CoreDisplayTransform>().toEqualTypeOf<StyledDisplayTransform>()
+    expectTypeOf<CoreId>().toEqualTypeOf<string | number>()
+    expectTypeOf<StyledTrigger>().toEqualTypeOf<string | RegExp>()
+  })
+})

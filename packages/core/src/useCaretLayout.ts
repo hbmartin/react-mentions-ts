@@ -45,6 +45,7 @@ interface UseCaretLayoutArgs<Extra extends Record<string, unknown>> {
   props: MentionsInputProps<Extra>
   // Owned by the caller, which reads the control's kind before this hook runs.
   inputElementRef: React.RefObject<InputElement | null>
+  mounted: InputElement | null
   state: MentionsInputState
   stateRef: React.RefObject<MentionsInputState>
   setState: SetMentionsInputState
@@ -65,6 +66,15 @@ const isDocumentLike = (value: unknown): value is Document =>
   (value as { nodeType: number }).nodeType === 9 &&
   'body' in value
 
+const resolvePortalHostValue = (
+  host: MentionsInputProps['suggestionsPortalHost'],
+  fallback: Element | null
+): Element | null => {
+  // A function is read each time, so it can name an element that mounts after the input.
+  const target = typeof host === 'function' ? host() : host
+  return target === null ? null : isDocumentLike(target) ? target.body : (target ?? fallback)
+}
+
 const readInputAttributes = (input: InputElement | null): string | null =>
   input === null ? null : `${input.className}\n${input.getAttribute('style') ?? ''}`
 
@@ -78,13 +88,21 @@ const hasScrollDrift = (input: InputElement | null, highlighter: HTMLDivElement 
 export const useCaretLayout = <Extra extends Record<string, unknown>>(
   args: UseCaretLayoutArgs<Extra>
 ) => {
-  const argsRef = useCommittedRef(args)
+  // Resolved during render from current props once mounted (never during SSR) so the portal
+  // target and layout measurement always agree when suggestionsPortalHost changes.
+  const portalHost =
+    args.mounted && !args.isInlineAutocomplete
+      ? resolvePortalHostValue(
+          args.props.suggestionsPortalHost,
+          args.mounted.ownerDocument.body ?? null
+        )
+      : null
+  const argsRef = useCommittedRef({ ...args, portalHost })
 
   const containerElementRef = useRef<HTMLDivElement | null>(null)
   const { inputElementRef } = args
   const highlighterElementRef = useRef<HTMLDivElement | null>(null)
   const suggestionsElementRef = useRef<HTMLDivElement | null>(null)
-  const defaultSuggestionsPortalHostRef = useRef<HTMLElement | null>(null)
   const measuredCaret = useRef<CaretCoordinates | null>(null)
   const queuedMeasurement = useRef<MeasurementKey | null>(null)
   const pendingViewSyncRef = useRef<PendingViewSync>(createPendingViewSync())
@@ -136,26 +154,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     (): boolean => argsRef.current.isInlineAutocomplete && argsRef.current.frame.selection !== null
   )
 
-  const resolvePortalHost = useEventCallback((): Element | null => {
-    const host = argsRef.current.props.suggestionsPortalHost
-    // A function is read each time, so it can name an element that mounts after the input.
-    const suggestionsPortalHost = typeof host === 'function' ? host() : host
-
-    if (suggestionsPortalHost === null) {
-      return null
-    }
-
-    if (isDocumentLike(suggestionsPortalHost)) {
-      return suggestionsPortalHost.body
-    }
-
-    if (suggestionsPortalHost) {
-      return suggestionsPortalHost
-    }
-
-    return inputElementRef.current?.ownerDocument.body ?? defaultSuggestionsPortalHostRef.current
-  })
-
   // Below the caret, the list's height cannot affect placement. A page or
   // loading indicator changing inside the same node needs no new portal probe.
   // Above and auto placement depend on the height of the current content.
@@ -167,7 +165,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   })
 
   const measurementKey = useEventCallback((): MeasurementKey => {
-    const { frame, isInlineAutocomplete: inline } = argsRef.current
+    const { frame, isInlineAutocomplete: inline, portalHost: currentPortalHost } = argsRef.current
     return {
       frame,
       inline,
@@ -176,7 +174,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       overlay: suggestionsElementRef.current,
       target: inline
         ? (highlighterElementRef.current?.parentElement ?? null)
-        : (resolvePortalHost() ?? containerElementRef.current),
+        : (currentPortalHost ?? containerElementRef.current),
     }
   })
 
@@ -219,37 +217,35 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     )
   })
 
-  const resetTextareaHeight = useEventCallback((): boolean => {
-    const { props } = argsRef.current
-    const inputElement = inputElementRef.current
-
-    if (!(inputElement instanceof HTMLTextAreaElement)) {
+  const syncTextareaHeight = (input: InputElement | null, props: MentionsInputProps<Extra>) => {
+    if (!(input instanceof HTMLTextAreaElement)) {
       return false
     }
-
-    const resizePatch = getTextareaResizePatch(
-      inputElement,
-      props,
-      autoResizedRef.current === inputElement
+    const didUpdate = applyTextareaResizePatch(
+      input,
+      getTextareaResizePatch(input, props, autoResizedRef.current === input)
     )
-    const didUpdate = applyTextareaResizePatch(inputElement, resizePatch)
-    const autoResizes = props.singleLine !== true && props.autoResize === true
-    autoResizedRef.current = autoResizes ? inputElement : null
+    autoResizedRef.current = props.singleLine !== true && props.autoResize === true ? input : null
+    return didUpdate
+  }
+
+  const resetTextareaHeight = useEventCallback((): boolean => {
+    const input = inputElementRef.current
+    if (!(input instanceof HTMLTextAreaElement)) {
+      return false
+    }
+    const didUpdate = syncTextareaHeight(input, argsRef.current.props)
     cancelScheduledFrame(autoResizeFrameRef)
 
-    if (!autoResizes || !hasAnimationFrame()) {
+    if (autoResizedRef.current !== input || !hasAnimationFrame()) {
       return didUpdate
     }
 
     autoResizeFrameRef.current = globalThis.requestAnimationFrame(() => {
       autoResizeFrameRef.current = null
-      const didResize = applyTextareaResizePatch(
-        inputElementRef.current,
-        getTextareaResizePatch(inputElementRef.current, argsRef.current.props)
-      )
       // The resize observer reports the new height only after this frame is laid out, and its
       // sync runs a frame later. Give the highlighter the height before this frame paints.
-      if (didResize) {
+      if (syncTextareaHeight(inputElementRef.current, argsRef.current.props)) {
         requestViewSync({ syncScroll: true }, { flushNow: true })
       }
     })
@@ -284,7 +280,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
         caretPosition,
         suggestionsPlacement: props.suggestionsPlacement ?? 'below',
         anchorMode: props.anchorMode ?? 'caret',
-        resolvedPortalHost: resolvePortalHost(),
+        resolvedPortalHost: frame.portalHost,
         suggestions,
         highlighter,
         container,
@@ -498,7 +494,6 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
 
   const setInputRef = useEventCallback((element: InputElement | null): void => {
     inputElementRef.current = element
-    defaultSuggestionsPortalHostRef.current = element?.ownerDocument.body ?? null
     const { inputRef } = argsRef.current.props
     if (typeof inputRef === 'function') {
       inputRef(element)
@@ -542,7 +537,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
       anchorMode: props.anchorMode,
       suggestionsPlacement: props.suggestionsPlacement,
       // The host itself: a function that is new on each render still names the same one.
-      suggestionsPortalHost: resolvePortalHost(),
+      suggestionsPortalHost: portalHost,
       isInlineAutocomplete,
       hasInlineSuggestion,
       suggestionsLayoutKey: placementContent(),
@@ -584,13 +579,12 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     args.props.autoResize,
     args.props.singleLine,
     args.props.suggestionsPlacement,
-    args.props.suggestionsPortalHost,
+    portalHost,
     args.state.generatedId,
     args.suggestionsLayoutKey,
     // A ref from the caller: the same object every render.
     inputElementRef,
     placementContent,
-    resolvePortalHost,
     ensureGeneratedId,
     requestViewSync,
   ])
@@ -639,7 +633,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
     suggestionsOverlayId,
     inlineAutocompleteLiveRegionId,
     ensureGeneratedIdIfNeeded: ensureGeneratedId,
-    resolvePortalHost,
+    portalHost,
     requestViewSync,
     flushPendingViewSync,
     resetTextareaHeight,

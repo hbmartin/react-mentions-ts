@@ -98,20 +98,38 @@ describe('smallestChange', () => {
   })
 
   test.prop([changed])(
-    'names the smallest one, in the first place that does the least to the mentions',
+    'names the smallest one, in the first place that does the least to the mentions, grown to atomic bounds',
     ({ view, next }) => {
       const found = places(view.text, next)
       const costs = found.map((place) => cost(view, place.start, place.end))
+      const least = Math.min(...costs)
+      const picked = found[costs.indexOf(least)]
       const { selection: before, selectionAfter } = named(view, next)
 
-      expect({ start: before.start, end: before.end, caret: selectionAfter.end }).toEqual(
-        found[costs.indexOf(Math.min(...costs))]
-      )
+      if (least < 2) {
+        expect({ start: before.start, end: before.end, caret: selectionAfter.end }).toEqual(picked)
+      } else {
+        const mentions = view.doc.occurrences.map((mention) => mention.plain)
+        const startMention = mentions.find(
+          (mention) => mention.start < picked.start && picked.start < mention.end
+        )
+        const endMention = mentions.find(
+          (mention) => mention.start < picked.end && picked.end < mention.end
+        )
+        const expectedStart = startMention ? startMention.start : picked.start
+        const expectedEnd = endMention ? endMention.end : picked.end
+        expect({ start: before.start, end: before.end, caret: selectionAfter.end }).toEqual({
+          start: expectedStart,
+          end: expectedEnd,
+          caret: picked.caret + expectedEnd - picked.end,
+        })
+        expect(cost(view, before.start, before.end)).toBeLessThan(2)
+      }
     }
   )
 
   test.prop([changed])(
-    'gives the new text through `edit` wherever a place ends inside no mention',
+    'always gives the exact new text through `edit`, preserving untouched mentions',
     ({ view, next }) => {
       const least = Math.min(
         ...places(view.text, next).map((place) => cost(view, place.start, place.end))
@@ -125,9 +143,7 @@ describe('smallestChange', () => {
       if (result.type !== 'changed') {
         throw new Error(`The edit was ${result.type}`)
       }
-      if (least < 2) {
-        expect(project(result.doc, false).text).toBe(next)
-      }
+      expect(project(result.doc, false).text).toBe(next)
       if (least === 0) {
         expect(result.removedAtomic).toEqual([])
         expect(result.doc.occurrences).toHaveLength(view.doc.occurrences.length)
