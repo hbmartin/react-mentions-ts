@@ -1433,6 +1433,23 @@ describe('MentionsInput', () => {
       }
     })
 
+    it.each([
+      // A stray `@[note]` or `@[note` takes in no tag whose name holds a pair.
+      ['@[note] #[Ops [West]](ops)', '@[note] Ops [West]'],
+      ['@[note #[Ops [West]](ops)', '@[note Ops [West]'],
+      // A `]` that closes nothing ends no name and is part of none: neither kind reads this.
+      ['@[note] #[Ops] West](ops)', '@[note] #[Ops] West](ops)'],
+    ])('shows %j as %j with a second kind in the same brackets', (value, shown) => {
+      render(
+        <PickInput initialValue={value} onMentionsChange={vi.fn()}>
+          <Mention trigger="@" data={[]} />
+          <Mention trigger="#" data={[]} definition={{ serializer: mentionSerializer3 }} />
+        </PickInput>
+      )
+
+      expect(screen.getByRole<HTMLTextAreaElement>('combobox').value).toBe(shown)
+    })
+
     describe('rejectedPickKey', () => {
       // `#news` + `ice` would read back as `#newsice`; `a-b` reads back as `a`, so insert throws.
       const fixtures = {

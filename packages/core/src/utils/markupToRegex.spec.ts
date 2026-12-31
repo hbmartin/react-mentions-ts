@@ -21,13 +21,19 @@ describe('#markupToRegex', () => {
     expect(id).toEqual('1')
   })
 
-  it('reads the closing character as text when the rest of what ends the placeholder does not follow it', () => {
+  it('stops at a closing character that closes no opening character of the text', () => {
     const regex = markupToRegex('@[__display__](foo:__id__)')
 
-    const [mention, display, id] = regex.exec('Hi @[Foo], how are you ](foo:1)') ?? []
+    expect(regex.exec('Hi @[Foo], how are you ](foo:1)')).toEqual(null)
+  })
 
-    expect(mention).toEqual('@[Foo], how are you ](foo:1)')
-    expect(display).toEqual('Foo], how are you ')
+  it('reads the opening and closing characters as text where they pair up', () => {
+    const regex = markupToRegex('@[__display__](foo:__id__)')
+
+    const [mention, display, id] = regex.exec('Hi @[Foo [x], how are you [y]](foo:1)') ?? []
+
+    expect(mention).toEqual('@[Foo [x], how are you [y]](foo:1)')
+    expect(display).toEqual('Foo [x], how are you [y]')
     expect(id).toEqual('1')
   })
 
@@ -50,12 +56,15 @@ describe('#markupToRegex', () => {
   })
 
   it('builds the group between an opening text and the other placeholder from the template', () => {
+    // The group as it was, or a text with pairs, none followed by the rest of what ends it.
     expect(markupToRegex('@[__display__](__id__)').source).toBe(
-      String.raw`@\[((?!\]\()[^\]]*?(?:\](?!\()(?:(?!@\[)(?:[^\[\]]|(?:\[[^\[\]]*)?\](?!\()))*)?)\]\(([^)]+?)\)`
+      String.raw`@\[([^\]]+?|[^\[\]]*\[[^\[\]]*\](?!\()(?:[^\[\]]|\[[^\[\]]*\](?!\())*)\]\(([^)]+?)\)`
     )
     // An id that comes first is read the same way, and so are characters outside the BMP.
-    expect(markupToRegex('(__id__)[__display__]').exec('(a)b)[Ada]')?.[1]).toBe('a)b')
-    expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a] b]😀(1)')?.[1]).toBe('a] b')
+    expect(markupToRegex('(__id__)[__display__]').exec('(f(x))[Ada]')?.[1]).toBe('f(x)')
+    expect(markupToRegex('(__id__)[__display__]').exec('(a)b)[Ada]')).toBeNull()
+    expect(markupToRegex('😀[__display__]😀(__id__)').exec('😀[a [b] c]😀(1)')?.[1]).toBe('a [b] c')
+    expect(markupToRegex('😀__display__😁(__id__)').exec('😀a 😀b😁 c😁(1)')?.[1]).toBe('a 😀b😁 c')
   })
 
   it('should parse regex that doesn\'t use "display"', () => {

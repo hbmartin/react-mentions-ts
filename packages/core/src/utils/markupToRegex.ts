@@ -38,17 +38,16 @@ const getPlaceholderGroup = (markup: string, placeholder: string): string => {
   }
 
   // Between an opening text and the other placeholder, as the display in
-  // `@[__display__](__id__)`, the closing character can be part of the text when the rest
-  // of what ends the placeholder doesn't follow it: `Price [USD]` and `a] b` are displays.
-  // Up to its first closing character the text is read as above, so a text that was read
-  // before reads the same. From there on it holds no opening text (`@[`), and an opening
-  // character (`[`) is closed before the next one: the mentions after a stray `@[x]` or
-  // `#[x]` stay mentions, and a failed read stops at the next opening text.
-  const closing = `${escapeRegex(close)}(?!${escapeRegex(tail)})`
+  // `@[__display__](__id__)`, the text can hold its opening and closing characters in pairs,
+  // one level deep: `Price [USD]` and `items[0]` are displays. A text with no closing
+  // character is read as above, and first, so what was read before reads the same. A text
+  // with pairs takes in no mention that follows it, of this template or of another with the
+  // same brackets: a pair is never followed by the rest of what ends the placeholder, and no
+  // opening character stays open, as that mention's own would.
   const plain = `[^${escapeRegexClass(open)}${escapeRegexClass(close)}]`
-  const more = `(?!${escapeRegex(opener)})(?:${plain}|(?:${escapeRegex(open)}${plain}*)?${closing})`
+  const pair = `${escapeRegex(open)}${plain}*${escapeRegex(close)}(?!${escapeRegex(tail)})`
 
-  return `((?!${escapeRegex(close + tail)})${upToClose}*?(?:${closing}(?:${more})*)?)`
+  return `(${upToClose}+?|${plain}*${pair}(?:${plain}|${pair})*)`
 }
 
 /**
