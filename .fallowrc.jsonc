@@ -140,6 +140,8 @@
       { "name": "bombadil", "patterns": ["bombadil/**"] },
     ],
     "rules": [
+      // Imports no other zone. It needs this rule: a zone without one may import from any.
+      { "from": "core-types", "allow": [] },
       { "from": "core-utils", "allow": ["core-types"] },
       { "from": "core-engine", "allow": ["core-types", "core-utils"] },
       { "from": "core", "allow": ["core-types", "core-utils", "core-engine"] },
