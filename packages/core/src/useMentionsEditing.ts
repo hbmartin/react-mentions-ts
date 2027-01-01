@@ -59,6 +59,8 @@ interface QueuedInsert<Extra extends Record<string, unknown>> {
   readonly text: string
   readonly before: Frame<Extra>
   readonly result: EditResult<Extra>
+  /** What the control showed when the command was issued, if the command reads its selection. */
+  readonly issued?: CommandSelection
   readonly placed?: CommandSelection
 }
 
@@ -67,7 +69,6 @@ interface Hydration<Extra extends Record<string, unknown>> {
   before: Frame<Extra> | null
   text: string
   commands: QueuedInsert<Extra>[]
-  commandSelection?: CommandSelection
   earlyEdit?: EditResult<Extra> | null
   draft?: Frame<Extra>
 }
@@ -135,26 +136,33 @@ const rememberPlacedCaret = (input: InputElement, placed?: CommandSelection): vo
   }
 }
 
+// Until a command changes the value, the selection to edit is the one in the control, which the
+// owner can move between commands: after one that only placed the caret, or one that was
+// rejected. Each command reads it as it is issued, and replay gives it the same selection,
+// whatever moves it after the call. Later commands go where the change before them ended.
+const readIssued = <Extra extends Record<string, unknown>>({
+  input,
+  commands,
+}: Hydration<Extra>): CommandSelection | undefined =>
+  commands.some((command) => command.result.type === 'changed')
+    ? undefined
+    : { text: input.value, range: readSelection(input) }
+
 const queueInsert = <Extra extends Record<string, unknown>>(
   captured: Hydration<Extra>,
   current: Frame<Extra>,
   text: string
 ): void => {
   const { input, commands, draft } = captured
-  const firstSelection = captured.commandSelection ?? {
-    text: input.value,
-    range: readSelection(input),
-  }
-  const earlier = commands.at(-1)?.placed
-  rememberPlacedCaret(input, earlier)
+  rememberPlacedCaret(input, commands.at(-1)?.placed)
+  const issued = readIssued(captured)
   const early = draft ? null : readEarlyEdit(captured)
   const base =
     draft ??
     (early?.type === 'changed'
       ? { ...current, view: early.view, selection: early.selection }
       : current)
-  const caret = draft ? earlier : firstSelection
-  const before = caret?.text === base.view.text ? { ...base, selection: caret.range } : base
+  const before = issued?.text === base.view.text ? { ...base, selection: issued.range } : base
   const result = edit(before, { type: 'insert-text', text })
   const range = result.type === 'rejected' ? undefined : result.selection
   if (!range && result.type === 'unchanged') {
@@ -165,9 +173,7 @@ const queueInsert = <Extra extends Record<string, unknown>>(
     range && result.type === 'unchanged' && before.view.text === input.value
       ? { text: input.value, range }
       : undefined
-  const command = { text, before, result, placed }
-  captured.commandSelection ??= firstSelection
-  commands.push(command)
+  commands.push({ text, before, result, issued, placed })
   if (!range) {
     captured.draft = before
     return
@@ -407,30 +413,29 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   // A command queued during hydration was issued to an editable field, and took focus then. It
   // comes with `keepFocus` and runs as issued: a lock that the owner set afterwards does not
   // cancel it, nor does it take back focus that the owner has moved since.
-  const applyInsertText = useEventCallback(
-    (text: string, captured?: CommandSelection, queued?: QueuedInsert<Extra>): void => {
-      const current = frame(!!queued, true)
-      if (current) {
-        const before =
-          captured?.text === current.view.text ? { ...current, selection: captured.range } : current
-        // A change handler can issue another edit during replay. Reuse the preview only
-        // if the command still has the same input to the engine.
-        const result =
-          queued && sameEditFrame(queued.before, before)
-            ? queued.result
-            : edit(before, { type: 'insert-text', text })
-        const placed = queued?.placed
-        commit(
-          before,
-          result.type === 'unchanged' && placed?.text === before.view.text
-            ? { ...result, selection: placed.range }
-            : result,
-          undefined,
-          queued ? keepFocus : takeFocus
-        )
-      }
+  const applyInsertText = useEventCallback((text: string, queued?: QueuedInsert<Extra>): void => {
+    const current = frame(!!queued, true)
+    if (current) {
+      const issued = queued?.issued
+      const before =
+        issued?.text === current.view.text ? { ...current, selection: issued.range } : current
+      // A change handler can issue another edit during replay. Reuse the preview only
+      // if the command still has the same input to the engine.
+      const result =
+        queued && sameEditFrame(queued.before, before)
+          ? queued.result
+          : edit(before, { type: 'insert-text', text })
+      const placed = queued?.placed
+      commit(
+        before,
+        result.type === 'unchanged' && placed?.text === before.view.text
+          ? { ...result, selection: placed.range }
+          : result,
+        undefined,
+        queued ? keepFocus : takeFocus
+      )
     }
-  )
+  })
 
   useEffect(() => {
     const captured = hydration.current
@@ -445,14 +450,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     // All owner layout effects have run, and the input ref's update still keeps this in the
     // hydration task. Commands build on the proposed typing before React can overwrite it.
     reportEarlyTyping(captured)
-    let commandSelection = captured.commandSelection
     rememberPlacedCaret(captured.input, captured.commands.at(-1)?.placed)
     for (const command of captured.commands) {
       if (argsRef.current.inputElementRef.current !== captured.input) {
         break
       }
-      applyInsertText(command.text, commandSelection, command)
-      commandSelection = undefined
+      applyInsertText(command.text, command)
     }
   }, [argsRef, reportEarlyTyping, applyInsertText])
 

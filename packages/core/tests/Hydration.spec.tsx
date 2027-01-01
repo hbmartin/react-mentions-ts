@@ -2,10 +2,16 @@ import React, { act } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
+import {
+  Mention,
+  MentionsInput,
+  createMarkupSerializer,
+  createPlainTextSerializer,
+} from '../src/index'
 import type {
   InputComponentProps,
   InputElement,
+  MentionSerializer,
   MentionsInputChangeEvent,
   MentionsInputHandle,
   MentionsInputProps,
@@ -758,6 +764,117 @@ describe('text typed before hydration', () => {
 
       expect(first.value).toBe('!?')
       expect(active).toBe('first')
+    })
+  })
+
+  // A command that a serializer refuses changes nothing, so the next one is issued to the field
+  // as the owner has it by then, as the first command is.
+  describe('a command issued during layout after one that was refused', () => {
+    const markup = createMarkupSerializer('@[__display__](__id__)')
+    const serializer: MentionSerializer = {
+      ...markup,
+      findAll: (value) => {
+        if (value.includes('BOOM')) {
+          throw new RangeError('BOOM')
+        }
+        return markup.findAll(value)
+      },
+    }
+    const definition = { kind: '@', serializer }
+    type Step = (editor: MentionsInputHandle, input: InputElement) => void
+    const issued = async (initial: string, steps: Step, onFocus?: Step) => {
+      const changes: Changes = []
+      const Editor = () => {
+        const editor = React.useRef<MentionsInputHandle>(null)
+        const input = React.useRef<InputElement>(null)
+        const [value, setValue] = React.useState(initial)
+        React.useLayoutEffect(() => {
+          steps(editor.current!, input.current!)
+        }, [])
+        return (
+          <MentionsInput
+            ref={editor}
+            inputRef={input}
+            singleLine
+            value={value}
+            onFocus={(event) => onFocus?.(editor.current!, event.currentTarget)}
+            onMentionsChange={(change) => {
+              changes.push(change)
+              setValue(change.value)
+            }}
+          >
+            <Mention trigger="@" definition={definition} data={data} />
+          </MentionsInput>
+        )
+      }
+      const reportError = vi.fn()
+      vi.stubGlobal('reportError', reportError)
+      try {
+        const { control } = await hydrate(<Editor />, () => {})
+        expect(reportError).toHaveBeenCalledOnce()
+        expect(reportError).toHaveBeenCalledWith(expect.any(RangeError))
+        return { control, values: changes.map((change) => change.value) }
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+
+    it('deletes a selection that the owner made after the refusal', async () => {
+      const { control, values } = await issued('abc', (editor, input) => {
+        input.setSelectionRange(3, 3)
+        editor.insertText('BOOM')
+        input.setSelectionRange(0, 3)
+        editor.insertText('')
+      })
+
+      expect(values).toEqual([''])
+      expect(control.value).toBe('')
+      expect(control).toHaveFocus()
+    })
+
+    it('uses that selection even when a later layout step or its onFocus handler moves it', async () => {
+      const { control, values } = await issued(
+        'abc',
+        (editor, input) => {
+          editor.insertText('BOOM')
+          input.setSelectionRange(1, 2)
+          editor.insertText('!')
+          editor.insertText('?')
+          input.setSelectionRange(0, 0)
+        },
+        (_editor, input) => input.setSelectionRange(3, 3)
+      )
+
+      expect(values).toEqual(['a!c', 'a!?c'])
+      expect(control.value).toBe('a!?c')
+      expect([control.selectionStart, control.selectionEnd]).toEqual([3, 3])
+    })
+
+    it('reads the selection made after a refusal that followed a caret-only command', async () => {
+      const { control, values } = await issued('abc', (editor, input) => {
+        input.setSelectionRange(0, 3)
+        editor.insertText('abc')
+        editor.insertText('BOOM')
+        input.setSelectionRange(0, 1)
+        editor.insertText('')
+      })
+
+      expect(values).toEqual(['bc'])
+      expect(control.value).toBe('bc')
+      expect([control.selectionStart, control.selectionEnd]).toEqual([0, 0])
+    })
+
+    // The field still shows the label that the mention replaced, with the selection it had then.
+    it('stays at the caret of an earlier command that changed the value but not the text', async () => {
+      const { control, values } = await issued('Hi Ada Lovelace', (editor, input) => {
+        input.setSelectionRange(3, 15)
+        editor.insertText('@[Ada Lovelace](ada)')
+        editor.insertText('BOOM')
+        editor.insertText('!')
+      })
+
+      expect(values).toEqual(['Hi @[Ada Lovelace](ada)', 'Hi @[Ada Lovelace](ada)!'])
+      expect(control.value).toBe('Hi Ada Lovelace!')
     })
   })
 
