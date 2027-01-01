@@ -340,6 +340,91 @@ describe('a server-rendered composer', () => {
     }
   })
 
+  it('keeps the provider idle when the caret moves in a natively locked field after replay', async () => {
+    const provide = vi.fn(() => users)
+    const LockedComposer = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const input = useRef<InputElement>(null)
+      useLayoutEffect(() => {
+        input.current!.setSelectionRange(0, 3)
+        editor.current!.insertText('@al')
+        input.current!.readOnly = true
+      }, [])
+      return (
+        <MentionsInput aria-label="Composer" ref={editor} inputRef={input} value="@al">
+          <Mention trigger="@" data={provide} />
+        </MentionsInput>
+      )
+    }
+    const app = <LockedComposer />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+    const input = slot('input') as HTMLTextAreaElement
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.element(composer()).toHaveAttribute('readonly')
+      await expect.element(composer()).toHaveFocus()
+      await expect.poll(() => [input.selectionStart, input.selectionEnd]).toEqual([3, 3])
+
+      // Apps can still move the selection of a read-only field through its DOM ref.
+      for (const offset of [2, 3]) {
+        input.setSelectionRange(offset, offset)
+        input.dispatchEvent(new Event('selectionchange', { bubbles: true }))
+      }
+      expect(provide).not.toHaveBeenCalled()
+      await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  it.each([
+    ['caret', 1],
+    ['selection', 3],
+  ] as const)(
+    'preserves the %s set by the focus handler after a selection-only command',
+    async (_name, end) => {
+      const provide = vi.fn(() => users)
+      const Form = () => {
+        const editor = useRef<MentionsInputHandle>(null)
+        const input = useRef<InputElement>(null)
+        useLayoutEffect(() => {
+          input.current!.setSelectionRange(0, 3)
+          editor.current!.insertText('@al')
+        }, [])
+        return (
+          <MentionsInput
+            aria-label="Composer"
+            ref={editor}
+            inputRef={input}
+            value="@al"
+            onFocus={({ currentTarget }) => currentTarget.setSelectionRange(1, end)}
+          >
+            <Mention trigger="@" data={provide} />
+          </MentionsInput>
+        )
+      }
+      const container = document.createElement('div')
+      document.body.append(container)
+      container.innerHTML = renderToString(<Form />)
+      const root = hydrateRoot(container, <Form />)
+      try {
+        await expect.element(composer()).toHaveFocus()
+        const input = slot('input') as HTMLTextAreaElement
+        expect([input.selectionStart, input.selectionEnd]).toEqual([1, end])
+        if (end !== 1) {
+          expect(provide).not.toHaveBeenCalled()
+          await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+        }
+      } finally {
+        root.unmount()
+        container.remove()
+      }
+    }
+  )
+
   // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
   // pulled focus back from the field that the owner focused after the command.
   it('leaves focus where the owner moves it after a command issued during hydration', async () => {

@@ -55,21 +55,135 @@ interface CommandSelection {
   range: Frame['selection']
 }
 
+interface QueuedInsert<Extra extends Record<string, unknown>> {
+  readonly text: string
+  readonly before: Frame<Extra>
+  readonly result: EditResult<Extra>
+  readonly placed?: CommandSelection
+}
+
 interface Hydration<Extra extends Record<string, unknown>> {
   input: InputElement
   before: Frame<Extra> | null
   text: string
-  commands: string[]
+  commands: QueuedInsert<Extra>[]
   commandSelection?: CommandSelection
+  earlyEdit?: EditResult<Extra> | null
+  draft?: Frame<Extra>
 }
 
-const isEditable = (
-  input: InputElement,
-  props: Pick<MentionsInputProps, 'disabled' | 'readOnly'>
-) => !input.disabled && !input.readOnly && props.disabled !== true && props.readOnly !== true
+type Editability = Pick<MentionsInputProps, 'disabled' | 'readOnly'>
+
+const isEditable = (input: InputElement, props: Editability) =>
+  !input.disabled && !input.readOnly && props.disabled !== true && props.readOnly !== true
+
+const canQuerySelection = (input: InputElement, view: Projection, props: Editability) =>
+  input.value === view.text && isEditable(input, props)
+
+const publishCommandSelection = <Extra extends Record<string, unknown>>(
+  args: UseMentionsEditingArgs<Extra>,
+  view: Projection,
+  { start, end }: Frame['selection']
+): void => {
+  const patch = { selectionStart: start, selectionEnd: end }
+  if (start !== end) {
+    args.clearSuggestions(patch)
+    return
+  }
+  args.setState(patch)
+  args.updateMentionsQueries(view, end, 'edit')
+}
 
 const readSelection = (input: InputElement): Frame['selection'] =>
   selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
+
+const sameEditFrame = <Extra extends Record<string, unknown>>(
+  left: Frame<Extra>,
+  right: Frame<Extra>
+) =>
+  left.view === right.view &&
+  left.config === right.config &&
+  left.selection.start === right.selection.start &&
+  left.selection.end === right.selection.end
+
+const readEarlyEdit = <Extra extends Record<string, unknown>>(
+  snapshot: Hydration<Extra>
+): EditResult<Extra> | null => {
+  if (snapshot.earlyEdit === undefined) {
+    const { before, text } = snapshot
+    // Where the caret was is unknown, so take the smallest change: one found from the caret
+    // can cover a mention that the typing did not touch.
+    const change = before && smallestChange(before.view, text)
+    snapshot.earlyEdit = change
+      ? edit(
+          { ...before, selection: change.selection },
+          {
+            type: 'input',
+            textAfter: text,
+            selectionAfter: change.selectionAfter,
+            composing: false,
+          }
+        )
+      : null
+  }
+  return snapshot.earlyEdit
+}
+
+const rememberPlacedCaret = (input: InputElement, placed?: CommandSelection): void => {
+  if (placed?.text === input.value) {
+    placed.range = readSelection(input)
+  }
+}
+
+const queueInsert = <Extra extends Record<string, unknown>>(
+  captured: Hydration<Extra>,
+  current: Frame<Extra>,
+  text: string
+): void => {
+  const { input, commands, draft } = captured
+  const firstSelection = captured.commandSelection ?? {
+    text: input.value,
+    range: readSelection(input),
+  }
+  const earlier = commands.at(-1)?.placed
+  rememberPlacedCaret(input, earlier)
+  const early = draft ? null : readEarlyEdit(captured)
+  const base =
+    draft ??
+    (early?.type === 'changed'
+      ? { ...current, view: early.view, selection: early.selection }
+      : current)
+  const caret = draft ? earlier : firstSelection
+  const before = caret?.text === base.view.text ? { ...base, selection: caret.range } : base
+  const result = edit(before, { type: 'insert-text', text })
+  const range = result.type === 'rejected' ? undefined : result.selection
+  if (!range && result.type === 'unchanged') {
+    return
+  }
+
+  const placed =
+    range && result.type === 'unchanged' && before.view.text === input.value
+      ? { text: input.value, range }
+      : undefined
+  const command = { text, before, result, placed }
+  captured.commandSelection ??= firstSelection
+  commands.push(command)
+  if (!range) {
+    captured.draft = before
+    return
+  }
+  captured.draft = {
+    ...before,
+    view: result.type === 'changed' ? result.view : before.view,
+    selection: range,
+  }
+  // The queue is already advanced when focus reenters insertText. A caret-only command
+  // can also put the caret in the actual control before giving the owner its focus event.
+  if (placed) {
+    input.setSelectionRange(range.start, range.end)
+  }
+  input.focus()
+}
 
 // How a pick or an insertText takes focus as it is committed. A command queued during
 // hydration took focus when it was issued, and is committed with `keepFocus`.
@@ -218,8 +332,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
             next.selection.start === start &&
             next.selection.end === end
           ) {
-            setState({ selectionStart: start, selectionEnd: end })
-            updateMentionsQueries(before.view, end, 'edit')
+            publishCommandSelection(argsRef.current, before.view, result.selection)
           }
           return true
         }
@@ -277,22 +390,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     }
   }, [hydrating, argsRef, frame])
 
-  const reportEarlyTyping = useEventCallback(({ before, input, text }: Hydration<Extra>): void => {
-    // Where the caret was is unknown, so take the smallest change: one found from the caret
-    // can cover a mention that the typing did not touch.
-    const change = before && smallestChange(before.view, text)
-    if (!change) {
+  const reportEarlyTyping = useEventCallback((captured: Hydration<Extra>): void => {
+    const { before, input, text } = captured
+    const result = readEarlyEdit(captured)
+    if (!before || !result) {
       return
     }
-    const result = edit(
-      { ...before, selection: change.selection },
-      {
-        type: 'input',
-        textAfter: text,
-        selectionAfter: change.selectionAfter,
-        composing: false,
-      }
-    )
     commit(
       before,
       result.type === 'changed' && !result.restoreSelection
@@ -305,12 +408,26 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   // comes with `keepFocus` and runs as issued: a lock that the owner set afterwards does not
   // cancel it, nor does it take back focus that the owner has moved since.
   const applyInsertText = useEventCallback(
-    (text: string, captured?: CommandSelection, queued?: typeof keepFocus): void => {
+    (text: string, captured?: CommandSelection, queued?: QueuedInsert<Extra>): void => {
       const current = frame(!!queued, true)
       if (current) {
         const before =
           captured?.text === current.view.text ? { ...current, selection: captured.range } : current
-        commit(before, edit(before, { type: 'insert-text', text }), undefined, queued)
+        // A change handler can issue another edit during replay. Reuse the preview only
+        // if the command still has the same input to the engine.
+        const result =
+          queued && sameEditFrame(queued.before, before)
+            ? queued.result
+            : edit(before, { type: 'insert-text', text })
+        const placed = queued?.placed
+        commit(
+          before,
+          result.type === 'unchanged' && placed?.text === before.view.text
+            ? { ...result, selection: placed.range }
+            : result,
+          undefined,
+          queued ? keepFocus : takeFocus
+        )
       }
     }
   )
@@ -329,11 +446,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     // hydration task. Commands build on the proposed typing before React can overwrite it.
     reportEarlyTyping(captured)
     let commandSelection = captured.commandSelection
-    for (const text of captured.commands) {
+    rememberPlacedCaret(captured.input, captured.commands.at(-1)?.placed)
+    for (const command of captured.commands) {
       if (argsRef.current.inputElementRef.current !== captured.input) {
         break
       }
-      applyInsertText(text, commandSelection, keepFocus)
+      applyInsertText(command.text, commandSelection, command)
       commandSelection = undefined
     }
   }, [argsRef, reportEarlyTyping, applyInsertText])
@@ -341,17 +459,9 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const insertText = useEventCallback((text: string): void => {
     const captured = hydration.current
     if (captured !== null && captured !== 'reported') {
-      const { input } = captured
-      if (
-        argsRef.current.inputElementRef.current === input &&
-        isEditable(input, argsRef.current.props)
-      ) {
-        captured.commandSelection ??= { text: input.value, range: readSelection(input) }
-        captured.commands.push(text)
-        // As after hydration, a command takes focus when it is issued. Taken when it runs, it
-        // would pull focus back from what the owner focused in the meantime. The command is
-        // queued first, so one that an onFocus handler issues runs after it.
-        input.focus()
+      const current = frame(false, true)
+      if (current && argsRef.current.inputElementRef.current === captured.input) {
+        queueInsert(captured, current, text)
       }
       return
     }
@@ -509,7 +619,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           return
         }
         dismissedRef.current = null
-        if (input.value === projection.text) {
+        if (canQuerySelection(input, projection, argsRef.current.props)) {
           updateMentionsQueries(projection, selectionStart, 'move')
         }
       } else {

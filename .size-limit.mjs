@@ -29,10 +29,10 @@ const entries = (name, directory, limits) => [
 
 export default [
   ...entries('react-mentions-ts', 'react-mentions-ts', {
-    components: '32 kB',
-    everything: '32.9 kB',
+    components: '32.4 kB',
+    everything: '33.4 kB',
   }),
-  ...entries('react-mentions-ts-core', 'core', { components: '30.4 kB', everything: '31.3 kB' }),
+  ...entries('react-mentions-ts-core', 'core', { components: '30.9 kB', everything: '31.8 kB' }),
   // What a server gains from the entry that reads and writes the stored text. React is not
   // left out of this one, so a build that imported it would be many times the limit.
   {
