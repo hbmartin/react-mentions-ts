@@ -2,8 +2,13 @@ import { useCallback, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { commands, page, userEvent } from 'vitest/browser'
-import { Mention, MentionsInput } from '../../src'
-import type { MentionsInputChangeEvent, MentionsInputHandle, MentionsInputProps } from '../../src'
+import { Mention, MentionsInput, createMarkupSerializer } from '../../src'
+import type {
+  MentionSerializer,
+  MentionsInputChangeEvent,
+  MentionsInputHandle,
+  MentionsInputProps,
+} from '../../src'
 import type { InputElement } from '../../src/types'
 import { renderBrowser } from './render'
 
@@ -424,6 +429,66 @@ describe('a server-rendered composer', () => {
       }
     }
   )
+
+  // A command that a serializer refuses changes nothing, so the next one is issued to the field
+  // as the owner has it by then. Read where the refused command was issued, it was dropped.
+  it('deletes a selection that the owner made after a command was refused during hydration', async () => {
+    const markup = createMarkupSerializer('@[__display__](__id__)')
+    const serializer: MentionSerializer = {
+      ...markup,
+      findAll: (value) => {
+        if (value.includes('BOOM')) {
+          throw new RangeError('BOOM')
+        }
+        return markup.findAll(value)
+      },
+    }
+    const definition = { kind: '@', serializer }
+    const changes: MentionsInputChangeEvent[] = []
+    const Form = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const input = useRef<InputElement>(null)
+      const [value, setValue] = useState('abc')
+      useLayoutEffect(() => {
+        input.current!.setSelectionRange(3, 3)
+        editor.current!.insertText('BOOM')
+        input.current!.setSelectionRange(0, 3)
+        editor.current!.insertText('')
+      }, [])
+      return (
+        <MentionsInput
+          aria-label="Composer"
+          ref={editor}
+          inputRef={input}
+          value={value}
+          onMentionsChange={(change) => {
+            changes.push(change)
+            setValue(change.value)
+          }}
+        >
+          <Mention trigger="@" definition={definition} data={users} />
+        </MentionsInput>
+      )
+    }
+    // Kept from the window, where the runner would take the report for a failure.
+    const reportError = vi.fn()
+    vi.stubGlobal('reportError', reportError)
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(<Form />)
+    const root = hydrateRoot(container, <Form />)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual([''])
+      await expect.element(composer()).toHaveValue('')
+      await expect.element(composer()).toHaveFocus()
+      expect(reportError).toHaveBeenCalledOnce()
+      expect(reportError).toHaveBeenCalledWith(expect.any(RangeError))
+    } finally {
+      vi.unstubAllGlobals()
+      root.unmount()
+      container.remove()
+    }
+  })
 
   // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
   // pulled focus back from the field that the owner focused after the command.
