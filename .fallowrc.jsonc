@@ -286,7 +286,7 @@
       {
         "files": ["packages/core/src/useMentionsEditing.ts"],
         "functions": ["commit"],
-        "maxCyclomatic": 35,
+        "maxCyclomatic": 34,
         "maxCognitive": 37,
         "reason": "Predates the gate",
       },

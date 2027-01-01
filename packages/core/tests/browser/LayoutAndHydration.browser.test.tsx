@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { commands, page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
-import type { MentionsInputChangeEvent, MentionsInputProps } from '../../src'
+import type { MentionsInputChangeEvent, MentionsInputHandle, MentionsInputProps } from '../../src'
 import type { InputElement } from '../../src/types'
 import { renderBrowser } from './render'
 
@@ -53,6 +53,7 @@ const classNames = {
 }
 
 type ComposerProps = Partial<MentionsInputProps> & {
+  readonly ref?: Ref<MentionsInputHandle>
   readonly initialValue?: string
   readonly onChanged?: (change: MentionsInputChangeEvent) => void
 }
@@ -297,6 +298,45 @@ describe('a server-rendered composer', () => {
       await expect.element(composer()).toHaveValue('@al')
       await expect.element(composer()).toHaveAttribute('readonly')
       await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
+  // pulled focus back from the field that the owner focused after the command.
+  it('leaves focus where the owner moves it after a command issued during hydration', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const Form = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const title = useRef<HTMLInputElement>(null)
+      useLayoutEffect(() => {
+        editor.current!.insertText('draft')
+        title.current!.focus()
+      }, [])
+      return (
+        <>
+          <input ref={title} aria-label="Title" />
+          <Composer ref={editor} onChanged={(change) => changes.push(change)} />
+        </>
+      )
+    }
+    const app = <Form />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['draft'])
+      await expect.element(composer()).toHaveValue('draft')
+      await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveFocus()
+
+      // The next key goes to the field that has focus.
+      await userEvent.keyboard('x')
+      await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue('x')
+      await expect.element(composer()).toHaveValue('draft')
     } finally {
       root.unmount()
       container.remove()

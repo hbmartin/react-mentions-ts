@@ -5164,6 +5164,35 @@ describe('MentionsInput', () => {
       }
     })
 
+    // The selector engine of jsdom 26 and older can throw on `:modal`, and an app's tests run
+    // on it. A dialog that cannot be asked is read as not modal.
+    it('opens in the document body inside a dialog when the selector engine rejects :modal', async () => {
+      const matches = Element.prototype.matches
+      const asked = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+        this: Element,
+        selectors: string
+      ) {
+        if (selectors === ':modal') {
+          throw new SyntaxError("unknown pseudo-class selector ':modal'")
+        }
+        return matches.call(this, selectors)
+      })
+      try {
+        render(
+          <dialog open>
+            <MentionsInput value="@">
+              <Mention trigger="@" data={data} />
+            </MentionsInput>
+          </dialog>
+        )
+
+        expect((await open()).parentElement).toBe(document.body)
+        expect(asked).toHaveBeenCalledWith(':modal')
+      } finally {
+        asked.mockRestore()
+      }
+    })
+
     // An app that does not check its types can pass the false of `isOpen && element`.
     it.each([
       ['false', false],

@@ -67,15 +67,20 @@ const isDocumentLike = (value: unknown): value is Document =>
   'body' in value
 
 const inModalDialog = (input: Element): boolean => {
-  for (let node: Element | null = input; node;) {
-    if (node.localName === 'dialog' && node.matches(':modal')) {
-      return true
+  try {
+    for (let node: Element | null = input; node;) {
+      if (node.localName === 'dialog' && node.matches(':modal')) {
+        return true
+      }
+      node =
+        node.assignedSlot ??
+        node.parentElement ??
+        (node.getRootNode() as Partial<ShadowRoot>).host ??
+        null
     }
-    node =
-      node.assignedSlot ??
-      node.parentElement ??
-      (node.getRootNode() as Partial<ShadowRoot>).host ??
-      null
+  } catch {
+    // A selector engine that does not know `:modal` throws on it, as the one in jsdom 26 and
+    // older can. A dialog it cannot ask has no top layer to keep the list in.
   }
   return false
 }
