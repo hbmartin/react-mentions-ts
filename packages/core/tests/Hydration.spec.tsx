@@ -49,6 +49,59 @@ const Uncontrolled = ({ initial = '', changes, ...props }: EditorProps) => (
   </MentionsInput>
 )
 
+/** The `useEvent` of React's RFC, which sets its handler in a layout effect and throws sooner. */
+const useEvent = <Args extends unknown[]>(handler: (...args: Args) => void) => {
+  const latest = React.useRef<(...args: Args) => void>(() => {
+    throw new Error('Called before the layout effect that sets the handler')
+  })
+  React.useLayoutEffect(() => {
+    latest.current = handler
+  })
+  return React.useCallback((...args: Args) => latest.current(...args), [])
+}
+
+const HandlerSetInLayoutEffect = ({ changes }: EditorProps) => {
+  const [value, setValue] = React.useState('')
+  const onChange = useEvent((change: MentionsInputChangeEvent) => {
+    changes.push(change)
+    setValue(change.value)
+  })
+  return (
+    <MentionsInput aria-label="Message" value={value} onMentionsChange={onChange}>
+      <Mention trigger="@" data={data} />
+    </MentionsInput>
+  )
+}
+
+/** Renders a second time from a layout effect, which is before any effect of the first. */
+const RendersAgainInLayoutEffect = ({ changes }: EditorProps) => {
+  const [value, setValue] = React.useState('')
+  const [, setMeasured] = React.useState(false)
+  React.useLayoutEffect(() => {
+    setMeasured(true)
+  }, [])
+  return (
+    <MentionsInput
+      aria-label="Message"
+      value={value}
+      onMentionsChange={(change) => {
+        changes.push(change)
+        setValue(change.value)
+      }}
+    >
+      <Mention trigger="@" data={data} />
+    </MentionsInput>
+  )
+}
+
+/** Keeps the thread busy, as a timer would not: React's scheduler yields after 5ms of work. */
+const work = (ms: number): void => {
+  const end = performance.now() + ms
+  while (performance.now() < end) {
+    // Nothing to do but pass the time.
+  }
+}
+
 describe('text typed before hydration', () => {
   const roots: Root[] = []
   const containers: HTMLElement[] = []
@@ -363,6 +416,67 @@ describe('text typed before hydration', () => {
       expect(control).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('option')).not.toBeInTheDocument()
     })
+  })
+
+  // A child's layout effects run before its parent's. Reported from one, the text reached the
+  // parent before it was ready, and a handler that throws then took the whole form down.
+  describe.each([
+    ['', React.Fragment],
+    [' in Strict Mode', React.StrictMode],
+  ])('with a parent that is ready only after its layout effects%s', (_name, Mode) => {
+    it.each([
+      ['sets its handler in one', HandlerSetInLayoutEffect],
+      ['renders again from one', RendersAgainInLayoutEffect],
+    ])('keeps it and reports it once to a parent that %s', async (_parent, Editor) => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Mode>
+          <Editor changes={changes} />
+        </Mode>,
+        (input) => {
+          input.value = 'hello'
+        }
+      )
+
+      expect(control.value).toBe('hello')
+      expect(changes.map((change) => change.value)).toEqual(['hello'])
+    })
+  })
+
+  // React can run an effect a task later than its commit, and a key pressed in between would
+  // be reported ahead of the text typed before it. It is not so here: the input asks for a
+  // render as its ref is set, and React runs a commit's effects before it renders again.
+  it('reports it in the task that hydrates, before another event can reach the input', async () => {
+    const changes: Changes = []
+    const reported: number[] = []
+    const Slow = () => {
+      React.useLayoutEffect(() => {
+        // Long enough that the scheduler leaves what it has left to a later task.
+        work(10)
+        // Runs when this task ends, which is the soonest that an event could be dispatched.
+        queueMicrotask(() => reported.push(changes.length))
+      }, [])
+      return <Controlled changes={changes} />
+    }
+    const container = document.createElement('div')
+    containers.push(container)
+    container.innerHTML = renderToString(<Slow />)
+    document.body.append(container)
+    container.querySelector<HTMLTextAreaElement>('[data-slot="input"]')!.value = 'hello'
+
+    // Without act, which would run the effects itself: React schedules them as it does in an app.
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const acting = environment.IS_REACT_ACT_ENVIRONMENT
+    environment.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      roots.push(hydrateRoot(container, <Slow />))
+      await vi.waitFor(() => expect(reported).toHaveLength(1))
+    } finally {
+      environment.IS_REACT_ACT_ENVIRONMENT = acting
+    }
+
+    expect(reported).toEqual([1])
+    expect(changes.map((change) => change.value)).toEqual(['hello'])
   })
 
   it('reads mentions stored as shown in the text that was typed', async () => {
