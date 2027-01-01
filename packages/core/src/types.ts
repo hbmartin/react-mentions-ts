@@ -336,6 +336,7 @@ export type InputComponent =
     >
 
 export interface MentionsInputHandle {
+  /** Inserts at the selection. Calls during hydration wait until layout effects finish. */
   insertText: (text: string) => void
 }
 
@@ -424,11 +425,10 @@ export interface MentionsInputProps<
   /** A class for each inner slot, such as the input, the highlighter and the suggestions. */
   classNames?: MentionsInputClassNames
   /**
-   * Where the suggestions render. By default that is the body of the input's document. An
-   * element or a document puts them there, and `null` leaves them inside the input's own
-   * container. A function is called each time the suggestions render, so it can return an
-   * element that mounts after the input, such as `() => dialogRef.current`. While it returns
-   * `null` or `undefined`, as that ref does before it has its element, they render in the body.
+   * Where the suggestions render. An element or document supplies the host, and a `null` prop
+   * keeps them in the input's container. A function can return a host that mounts later. With no
+   * host, including `null` or `undefined` from the function, the fallback is the input's document
+   * body, or the input's container inside an open native modal dialog.
    */
   suggestionsPortalHost?: SuggestionsPortalHost | (() => SuggestionsPortalHost | undefined)
   /**

@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server'
 import { commands, page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
 import type { MentionsInputChangeEvent, MentionsInputProps } from '../../src'
+import type { InputElement } from '../../src/types'
 import { renderBrowser } from './render'
 
 // What the first app built on the 7 beta reported, measured in a real browser: the numbers in
@@ -124,6 +125,73 @@ const placedList = async (): Promise<DOMRect> => {
   return suggestions.getBoundingClientRect()
 }
 
+type DialogComposerProps = {
+  readonly modal?: boolean
+  readonly host?: 'pending' | 'mounted'
+}
+
+const DialogComposer = ({ modal = true, host }: DialogComposerProps) => {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [target, setTarget] = useState<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    if (modal) {
+      dialog.current!.showModal()
+    } else {
+      dialog.current!.show()
+    }
+  }, [modal])
+
+  return (
+    <dialog ref={dialog} aria-label="Compose message">
+      <Composer suggestionsPortalHost={host === undefined ? undefined : () => target} />
+      {host === 'mounted' && <div ref={setTarget} data-portal-host />}
+    </dialog>
+  )
+}
+
+describe('suggestions inside a native dialog', () => {
+  it.each([undefined, 'pending'] as const)(
+    'can pick a suggestion in a modal with host %s',
+    async (host) => {
+      addStylesheet(composerCss('20px'))
+      const { container } = await renderBrowser(<DialogComposer host={host} />)
+      await userEvent.type(composer(), '@')
+      await placedList()
+
+      expect(slot('suggestions').parentElement).toBe(container.querySelector('.composer'))
+      await userEvent.click(page.getByRole('option', { name: 'Alice' }))
+      await expect.element(composer()).toHaveValue('Alice')
+    }
+  )
+
+  it('remeasures the open list when its modal host mounts', async () => {
+    addStylesheet(composerCss('20px'))
+    const { container, rerender } = await renderBrowser(<DialogComposer host="pending" />)
+    await userEvent.type(composer(), '@')
+    const before = await placedList()
+    expect(slot('suggestions').parentElement).toBe(container.querySelector('.composer'))
+
+    await rerender(<DialogComposer host="mounted" />)
+    await expect
+      .poll(() => slot('suggestions').parentElement)
+      .toBe(container.querySelector('[data-portal-host]'))
+    const after = await placedList()
+    expect(after.top).toBeCloseTo(before.top, 0)
+    expect(slot('suggestions').style.position).toBe('fixed')
+    await userEvent.click(page.getByRole('option', { name: 'Alice' }))
+    await expect.element(composer()).toHaveValue('Alice')
+  })
+
+  it('keeps the body fallback for a nonmodal dialog', async () => {
+    addStylesheet(composerCss('20px'))
+    await renderBrowser(<DialogComposer modal={false} host="pending" />)
+    await userEvent.type(composer(), '@')
+    await placedList()
+
+    expect(slot('suggestions').parentElement).toBe(document.body)
+  })
+})
+
 describe('suggestions with a max-width, in an input wider than that', () => {
   it('open beside the caret, moved left only as far as the screen asks', async () => {
     await page.viewport(380, 700)
@@ -208,6 +276,33 @@ describe('a textarea that does not resize itself', () => {
 })
 
 describe('a server-rendered composer', () => {
+  it('keeps typing when the owner makes the field read-only during hydration', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const LockedComposer = () => {
+      const input = useRef<InputElement>(null)
+      useLayoutEffect(() => {
+        input.current!.readOnly = true
+      }, [])
+      return <Composer inputRef={input} onChanged={(change) => changes.push(change)} />
+    }
+    const app = <LockedComposer />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), '@al')
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['@al'])
+      await expect.element(composer()).toHaveValue('@al')
+      await expect.element(composer()).toHaveAttribute('readonly')
+      await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
   it('keeps what was typed into it before React hydrated it', async () => {
     const changes: MentionsInputChangeEvent[] = []
     const app = <Composer onChanged={(change) => changes.push(change)} />
@@ -296,6 +391,19 @@ describe('a server-rendered composer', () => {
 })
 
 describe('the accessibility tree', () => {
+  it('contains suggestions while the modal portal host is pending', async () => {
+    addStylesheet(composerCss('20px'))
+    await renderBrowser(<DialogComposer host="pending" />)
+    await userEvent.type(composer(), '@')
+    await placedList()
+
+    const text = await commands.accessibleText()
+    expect(text).toContainEqual({
+      text: 'Alice',
+      within: expect.arrayContaining(['dialog', 'option']),
+    })
+  })
+
   it('has the text of the input once', async () => {
     addStylesheet(composerCss('20px'))
     await renderBrowser(<Composer initialValue="hello @[Alice](alice) and welcome" />)

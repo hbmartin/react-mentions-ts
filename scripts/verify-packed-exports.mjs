@@ -20,6 +20,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
+// Build and pack with the workspace toolchain, then exercise the tarballs with the consumer's Node.
+const consumerNode = process.env.REACT_MENTIONS_CONSUMER_NODE ?? process.execPath
 const scratch = mkdtempSync(join(tmpdir(), 'verify-packed-exports-'))
 // Not inside `scratch`: Node would find the React of the app above it.
 const server = mkdtempSync(join(tmpdir(), 'verify-packed-markup-'))
@@ -295,7 +297,7 @@ for (const css of ${JSON.stringify([`${CORE}/styles/base.css`, `${STYLED}/styles
 `
   )
 
-  execFileSync(process.execPath, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
+  execFileSync(consumerNode, ['check.mjs'], { cwd: scratch, stdio: 'inherit' })
 
   // The `markup` entries, in an app with no React: an import of it anywhere in what they
   // load fails here.
@@ -320,18 +322,22 @@ for (const name of ${JSON.stringify([`${CORE}/markup`, `${STYLED}/markup`])}) {
       throw new Error(\`\${format}('\${name}') is missing \${missing.join(', ')}\`)
     }
     const member = { kind: 'member', serializer: exports.createPlainTextSerializer('@') }
-    const ids = exports
-      .parseMentionsMarkup('Thanks @ada and @grace', { definitions: [member] })
-      .filter((segment) => segment.type === 'mention')
-      .map((segment) => segment.id)
-    if (ids.join() !== 'ada,grace') {
-      throw new Error(\`\${format}('\${name}') read the mentions \${JSON.stringify(ids)}\`)
+    for (const [text, options] of [
+      ['Thanks @[Ada](ada) and @[Grace](grace)'],
+      ['Thanks @ada and @grace', { definitions: [member] }],
+    ]) {
+      const ids = exports.parseMentionsMarkup(text, options)
+        .filter((segment) => segment.type === 'mention')
+        .map((segment) => segment.id)
+      if (ids.join() !== 'ada,grace') {
+        throw new Error(\`\${format}('\${name}') read \${JSON.stringify(ids)} from \${text}\`)
+      }
     }
   }
 }
 `
   )
-  execFileSync(process.execPath, ['check.mjs'], { cwd: server, stdio: 'inherit' })
+  execFileSync(consumerNode, ['check.mjs'], { cwd: server, stdio: 'inherit' })
 
   console.log(
     `${core.filename} and ${styled.filename}: both packages import from their packed tarballs with only React installed, their ESM and CommonJS builds work together, both stylesheets resolve, and their markup entries load with no React.`

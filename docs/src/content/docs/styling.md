@@ -50,7 +50,7 @@ A theme that has a `background` and a `foreground` but no `card`, `popover` or `
 
 Before Tailwind 4.0.15, a color from your theme is built in by its value, so a rule that changes it later, such as `.dark { --color-card: … }`, is not followed. A theme that defines its colors with `@theme inline` and variables of its own, as shadcn/ui does, is followed on every Tailwind 4.
 
-The variables are read on the element that uses them and are not declared on `:root`, so you can set one on any ancestor, for example on a `.dark` container. The suggestions are rendered in `document.body` unless you pass `suggestionsPortalHost`, so they read their variables from there: set those on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render the suggestions next to the input.
+The variables are read on the element that uses them and are not declared on `:root`, so you can set one on any ancestor, for example on a `.dark` container. Suggestions normally render in the input document's body, so they read their variables from there. Set shared variables on `:root` or `body`, or pass `suggestionsPortalHost={null}` to render suggestions next to the input. Suggestions also render next to the input when it is inside an open native modal dialog and no host resolves.
 
 The [base stylesheet](https://github.com/hbmartin/react-mentions-ts/blob/master/packages/core/README.md#the-base-stylesheet) of `react-mentions-ts-core` uses the same variables and the same neutral colors.
 

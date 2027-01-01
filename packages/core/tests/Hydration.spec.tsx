@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
 import type {
   InputComponentProps,
+  InputElement,
   MentionsInputChangeEvent,
   MentionsInputHandle,
   MentionsInputProps,
@@ -96,26 +97,42 @@ const RendersAgainInLayoutEffect = ({ changes }: EditorProps) => {
 }
 
 /** Adds to the text as it mounts, from a layout effect, which is before the input's effects. */
-const InsertsAsItMounts = ({ changes }: EditorProps) => {
+const InsertsAsItMounts = ({
+  changes,
+  selectOnMount = false,
+}: EditorProps & {
+  selectOnMount?: boolean
+}) => {
   const [value, setValue] = React.useState('')
   const input = React.useRef<MentionsInputHandle>(null)
+  const control = React.useRef<InputElement>(null)
   // Strict Mode runs the effect twice, and the command is for once.
   const inserted = React.useRef(false)
   React.useLayoutEffect(() => {
     if (!inserted.current) {
       inserted.current = true
+      if (selectOnMount) {
+        control.current?.setSelectionRange(1, 3)
+      }
       input.current?.insertText('!')
+      input.current?.insertText('?')
+      if (selectOnMount) {
+        control.current?.setSelectionRange(0, 0)
+      }
     }
-  }, [])
+  }, [selectOnMount])
+  // This layout effect publishes the owner callback after the commands above.
+  const onChange = useEvent((change: MentionsInputChangeEvent) => {
+    changes.push(change)
+    setValue(change.value)
+  })
   return (
     <MentionsInput
       ref={input}
+      inputRef={control}
       aria-label="Message"
       value={value}
-      onMentionsChange={(change) => {
-        changes.push(change)
-        setValue(change.value)
-      }}
+      onMentionsChange={onChange}
     >
       <Mention trigger="@" data={data} />
     </MentionsInput>
@@ -470,9 +487,7 @@ describe('text typed before hydration', () => {
       expect(changes.map((change) => change.value)).toEqual(['hello'])
     })
 
-    // The command comes before the effect that reports the typing. Built on the owner's text,
-    // which has none of it, it was refused, and the `!` was lost.
-    it('reports it ahead of a command that the parent issues from one', async () => {
+    it('reports the typing and queued commands after the owner installs its handler', async () => {
       const changes: Changes = []
       const { control } = await hydrate(
         <Mode>
@@ -485,10 +500,77 @@ describe('text typed before hydration', () => {
         }
       )
 
-      expect(control.value).toBe('hello!')
-      expect(changes.map((change) => change.value)).toEqual(['hello', 'hello!'])
+      expect(control.value).toBe('hello!?')
+      expect(changes.map((change) => change.value)).toEqual(['hello', 'hello!', 'hello!?'])
+    })
+
+    it('runs queued commands even when there was no early typing', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Mode>
+          <InsertsAsItMounts changes={changes} />
+        </Mode>,
+        () => {}
+      )
+
+      expect(control.value).toBe('!?')
+      expect(changes.map((change) => change.value)).toEqual(['!', '!?'])
     })
   })
+
+  it('uses the first queued command’s selection even when a later layout step moves it', async () => {
+    const changes: Changes = []
+    const { control } = await hydrate(
+      <InsertsAsItMounts selectOnMount changes={changes} />,
+      (input) => {
+        input.focus()
+        input.value = 'hello'
+        input.setSelectionRange(5, 5)
+      }
+    )
+
+    expect(control.value).toBe('h!?lo')
+    expect([control.selectionStart, control.selectionEnd]).toEqual([3, 3])
+    expect(changes.map((change) => change.value)).toEqual(['hello', 'h!lo', 'h!?lo'])
+  })
+
+  it.each(['readOnly', 'disabled'] as const)(
+    'reports early typing when the owner sets %s during layout',
+    async (lock) => {
+      const changes: Changes = []
+      const Editor = () => {
+        const command = React.useRef<MentionsInputHandle>(null)
+        const control = React.useRef<InputElement>(null)
+        const [value, setValue] = React.useState('')
+        React.useLayoutEffect(() => {
+          command.current?.insertText('!')
+          control.current![lock] = true
+        }, [])
+        return (
+          <MentionsInput
+            ref={command}
+            inputRef={control}
+            value={value}
+            onMentionsChange={(change) => {
+              changes.push(change)
+              setValue(change.value)
+            }}
+          >
+            <Mention trigger="@" data={data} />
+          </MentionsInput>
+        )
+      }
+      const { control } = await hydrate(<Editor />, (input) => {
+        input.focus()
+        input.value = '@a'
+      })
+
+      expect(control[lock]).toBe(true)
+      expect(control.value).toBe('@a')
+      expect(changes.map((change) => change.value)).toEqual(['@a'])
+      expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    }
+  )
 
   // React can run an effect a task later than its commit, and a key pressed in between would
   // be reported ahead of the text typed before it. It is not so here: the input asks for a
