@@ -4,7 +4,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ## 7.0.0-next.4
 
-Not yet published. It answers the second report from an app that built on the beta: a name that holds `]`, and a pick that is refused without a word to the app.
+The fifth beta of 7.0.0 answers the second report from an app that built on the beta: a name that holds `]`, and a pick that is refused without a word to the app.
 
 Fixed:
 

@@ -1,6 +1,6 @@
 {
   "name": "react-mentions-ts-core",
-  "version": "7.0.0-next.3",
+  "version": "7.0.0-next.4",
   "description": "The unstyled core of react-mentions-ts: @mentions and tagging for React textareas and inputs, with no classes of its own.",
   "type": "module",
   "main": "./dist/index.cjs",
