@@ -26,7 +26,7 @@ The `react` range leaves out the releases published before React's security fixe
 
 From 7.0.0-next.1 the package no longer needs `class-variance-authority`, `clsx` or `tailwind-merge`. If your app installed them only for this package, you can uninstall them, unless you pass `tailwind-merge` as the [class merger](../styling/#overriding-the-default-classes).
 
-Both packages require Node 24 or later (`engines.node: ">=24.0.0"`), for installing them and for code that runs on a server.
+Both packages are tested on Node 24. Neither sets `engines.node`, so your package manager does not check the Node version when it installs them.
 
 ### Two packages
 

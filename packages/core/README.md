@@ -14,7 +14,7 @@ The peer dependencies are `react` and `react-dom`, both React 19. `react` must b
 
 The `react` range leaves out the releases published before React's security fixes of December 2025 for React Server Components were complete: 19.0.0 to 19.0.2, 19.1.0 to 19.1.3 and 19.2.0 to 19.2.2. If your package manager reports the peer as unmet, move to the newest patch of your React minor.
 
-The package requires Node 24 or later (`engines.node: ">=24.0.0"`), for installing it and for code that runs on a server.
+The package is tested on Node 24. It does not set `engines.node`, so your package manager does not check the Node version when it installs it.
 
 ## Usage
 
