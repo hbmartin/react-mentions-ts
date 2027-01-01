@@ -235,6 +235,38 @@ describe('a server-rendered composer', () => {
     }
   })
 
+  // The owner's answer to the report must not write the text again: the browser would put the
+  // caret at the end of it, and the next key would land there.
+  it.each([
+    ['a textarea', {}],
+    ['a single-line input', { singleLine: true }],
+  ])('leaves the caret where the typing was, in the middle of %s', async (_control, props) => {
+    const changes: MentionsInputChangeEvent[] = []
+    const app = <Composer {...props} onChanged={(change) => changes.push(change)} />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), 'left right')
+    const input = slot('input') as HTMLTextAreaElement | HTMLInputElement
+    input.setSelectionRange(4, 4)
+    await userEvent.keyboard('!')
+    expect(input.value).toBe('left! right')
+
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['left! right'])
+      expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5])
+
+      await userEvent.keyboard('?')
+      await expect.element(composer()).toHaveValue('left!? right')
+      expect(changes.map((change) => change.value)).toEqual(['left! right', 'left!? right'])
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
   // From the third report. A child's layout effects run before its parent's, so the input
   // reported the typing to a handler that was not set yet: it threw, and the form was gone.
   it('reports that typing to a handler that its parent sets in a layout effect', async () => {
