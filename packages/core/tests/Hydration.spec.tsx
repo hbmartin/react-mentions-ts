@@ -610,21 +610,26 @@ describe('text typed before hydration', () => {
   describe('focus of a command issued during layout', () => {
     type Step = (
       editors: Record<'first' | 'second', MentionsInputHandle>,
-      title: HTMLElement
+      title: HTMLElement,
+      input: InputElement
     ) => void
+    type OnFocus = (editor: MentionsInputHandle, input: InputElement) => void
     const Form = ({
       steps,
       onFocus,
+      initial = '',
     }: {
       steps: Step
-      onFocus?: (editor: MentionsInputHandle) => void
+      onFocus?: OnFocus
+      initial?: string
     }) => {
       const first = React.useRef<MentionsInputHandle>(null)
       const second = React.useRef<MentionsInputHandle>(null)
+      const input = React.useRef<InputElement>(null)
       const title = React.useRef<HTMLInputElement>(null)
-      const [values, setValues] = React.useState({ first: '', second: '' })
+      const [values, setValues] = React.useState({ first: initial, second: '' })
       React.useLayoutEffect(() => {
-        steps({ first: first.current!, second: second.current! }, title.current!)
+        steps({ first: first.current!, second: second.current! }, title.current!, input.current!)
       }, [steps])
       return (
         <>
@@ -633,9 +638,12 @@ describe('text typed before hydration', () => {
             <MentionsInput
               key={name}
               ref={name === 'first' ? first : second}
+              inputRef={name === 'first' ? input : undefined}
               aria-label={name}
               value={values[name]}
-              onFocus={() => onFocus?.((name === 'first' ? first : second).current!)}
+              onFocus={(event) =>
+                onFocus?.((name === 'first' ? first : second).current!, event.currentTarget)
+              }
               onMentionsChange={(change) =>
                 setValues((held) => ({ ...held, [name]: change.value }))
               }
@@ -646,8 +654,11 @@ describe('text typed before hydration', () => {
         </>
       )
     }
-    const focused = async (steps: Step, onFocus?: (editor: MentionsInputHandle) => void) => {
-      const { container } = await hydrate(<Form steps={steps} onFocus={onFocus} />, () => {})
+    const focused = async (steps: Step, onFocus?: OnFocus, initial?: string) => {
+      const { container } = await hydrate(
+        <Form steps={steps} onFocus={onFocus} initial={initial} />,
+        () => {}
+      )
       const [first, second] = container.querySelectorAll<InputElement>('[data-slot="input"]')
       return { first, second, active: document.activeElement?.getAttribute('aria-label') }
     }
@@ -670,6 +681,57 @@ describe('text typed before hydration', () => {
 
       expect(first.value).toBe('draft')
       expect(active).toBe('first')
+    })
+
+    it.each(['', 'draft'])(
+      'keeps focus in the title for an empty insert after %j',
+      async (text) => {
+        const onFocus = vi.fn()
+        const { first, active } = await focused(({ first }, title) => {
+          if (text) {
+            first.insertText(text)
+          }
+          title.focus()
+          first.insertText('')
+        }, onFocus)
+
+        expect(first.value).toBe(text)
+        expect(active).toBe('Title')
+        expect(onFocus).toHaveBeenCalledTimes(text ? 1 : 0)
+      }
+    )
+
+    it('deletes the selection and takes focus when inserting an empty string', async () => {
+      const { first, active } = await focused(
+        ({ first }, title, input) => {
+          title.focus()
+          input.setSelectionRange(0, 2)
+          first.insertText('')
+        },
+        undefined,
+        '@a'
+      )
+
+      expect(first.value).toBe('')
+      expect(active).toBe('first')
+    })
+
+    it('applies a selection-only insert before focus and preserves the handler’s caret', async () => {
+      const observed: Array<[number | null, number | null]> = []
+      const { first } = await focused(
+        ({ first }, _title, input) => {
+          input.setSelectionRange(0, 2)
+          first.insertText('@a')
+        },
+        (_editor, input) => {
+          observed.push([input.selectionStart, input.selectionEnd])
+          input.setSelectionRange(1, 1)
+        },
+        '@a'
+      )
+
+      expect(observed).toEqual([[2, 2]])
+      expect([first.selectionStart, first.selectionEnd]).toEqual([1, 1])
     })
 
     it('ends on the input of the last command, whichever comes first in the tree', async () => {

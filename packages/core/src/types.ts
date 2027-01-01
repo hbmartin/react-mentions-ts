@@ -337,9 +337,9 @@ export type InputComponent =
 
 export interface MentionsInputHandle {
   /**
-   * Inserts at the selection and takes focus. A read-only or disabled field ignores the call.
-   * A call during hydration takes focus at once and inserts when layout effects finish, even
-   * if the field was locked after the call.
+   * Inserts at the selection. A command that changes the text or selection takes focus, and a
+   * read-only or disabled field ignores the call. During hydration, focus happens at once and
+   * the command finishes after layout effects, even if the field was locked after the call.
    */
   insertText: (text: string) => void
 }
