@@ -80,6 +80,20 @@ const isEditable = (input: InputElement, props: Editability) =>
 const canQuerySelection = (input: InputElement, view: Projection, props: Editability) =>
   input.value === view.text && isEditable(input, props)
 
+const publishCommandSelection = <Extra extends Record<string, unknown>>(
+  args: UseMentionsEditingArgs<Extra>,
+  view: Projection,
+  { start, end }: Frame['selection']
+): void => {
+  const patch = { selectionStart: start, selectionEnd: end }
+  if (start !== end) {
+    args.clearSuggestions(patch)
+    return
+  }
+  args.setState(patch)
+  args.updateMentionsQueries(view, end, 'edit')
+}
+
 const readSelection = (input: InputElement): Frame['selection'] =>
   selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
 
@@ -318,8 +332,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
             next.selection.start === start &&
             next.selection.end === end
           ) {
-            setState({ selectionStart: start, selectionEnd: end })
-            updateMentionsQueries(before.view, end, 'edit')
+            publishCommandSelection(argsRef.current, before.view, result.selection)
           }
           return true
         }

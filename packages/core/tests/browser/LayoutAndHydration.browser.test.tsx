@@ -380,36 +380,50 @@ describe('a server-rendered composer', () => {
     }
   })
 
-  it('lets the focus handler move the caret after a selection-only command', async () => {
-    const Form = () => {
-      const editor = useRef<MentionsInputHandle>(null)
-      const input = useRef<InputElement>(null)
-      useLayoutEffect(() => {
-        input.current!.setSelectionRange(0, 3)
-        editor.current!.insertText('@al')
-      }, [])
-      return (
-        <Composer
-          ref={editor}
-          inputRef={input}
-          initialValue="@al"
-          onFocus={({ currentTarget }) => currentTarget.setSelectionRange(1, 1)}
-        />
-      )
+  it.each([
+    ['caret', 1],
+    ['selection', 3],
+  ] as const)(
+    'preserves the %s set by the focus handler after a selection-only command',
+    async (_name, end) => {
+      const provide = vi.fn(() => users)
+      const Form = () => {
+        const editor = useRef<MentionsInputHandle>(null)
+        const input = useRef<InputElement>(null)
+        useLayoutEffect(() => {
+          input.current!.setSelectionRange(0, 3)
+          editor.current!.insertText('@al')
+        }, [])
+        return (
+          <MentionsInput
+            aria-label="Composer"
+            ref={editor}
+            inputRef={input}
+            value="@al"
+            onFocus={({ currentTarget }) => currentTarget.setSelectionRange(1, end)}
+          >
+            <Mention trigger="@" data={provide} />
+          </MentionsInput>
+        )
+      }
+      const container = document.createElement('div')
+      document.body.append(container)
+      container.innerHTML = renderToString(<Form />)
+      const root = hydrateRoot(container, <Form />)
+      try {
+        await expect.element(composer()).toHaveFocus()
+        const input = slot('input') as HTMLTextAreaElement
+        expect([input.selectionStart, input.selectionEnd]).toEqual([1, end])
+        if (end !== 1) {
+          expect(provide).not.toHaveBeenCalled()
+          await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+        }
+      } finally {
+        root.unmount()
+        container.remove()
+      }
     }
-    const container = document.createElement('div')
-    document.body.append(container)
-    container.innerHTML = renderToString(<Form />)
-    const root = hydrateRoot(container, <Form />)
-    try {
-      await expect.element(composer()).toHaveFocus()
-      const input = slot('input') as HTMLTextAreaElement
-      expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1])
-    } finally {
-      root.unmount()
-      container.remove()
-    }
-  })
+  )
 
   // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
   // pulled focus back from the field that the owner focused after the command.
