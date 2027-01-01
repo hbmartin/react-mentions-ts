@@ -5124,9 +5124,7 @@ describe('MentionsInput', () => {
       dialog.current.remove()
     })
 
-    // Only the prop's own null asks for the input's container. From a function it is the ref
-    // that has no element yet, or never gets one, and a list put inside the container then
-    // would be cut off by one that hides its overflow.
+    // Outside a modal, an unresolved ref falls back to the body to avoid clipping.
     it.each([
       ['undefined', undefined],
       ['null, as a ref with no element does', null],
@@ -5140,6 +5138,30 @@ describe('MentionsInput', () => {
       const suggestions = await open()
       expect(suggestions.parentElement).toBe(document.body)
       expect(container.contains(suggestions)).toBe(false)
+    })
+
+    it('uses the input document’s body when no host resolves inside an iframe', async () => {
+      const iframe = document.createElement('iframe')
+      document.body.append(iframe)
+      const body = iframe.contentDocument!.body
+      const container = body.appendChild(iframe.contentDocument!.createElement('div'))
+      const { unmount } = render(
+        <MentionsInput value="@" suggestionsPortalHost={() => null}>
+          <Mention trigger="@" data={data} />
+        </MentionsInput>,
+        { container }
+      )
+      try {
+        const input = within(body).getByRole<InputElement>('combobox')
+        input.focus()
+        input.setSelectionRange(1, 1)
+        fireEvent.select(input)
+        const list = await within(body).findByRole('listbox')
+        expect(list.parentElement?.parentElement).toBe(body)
+      } finally {
+        unmount()
+        iframe.remove()
+      }
     })
 
     // An app that does not check its types can pass the false of `isOpen && element`.

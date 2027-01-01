@@ -50,6 +50,27 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
   requestHighlighterScrollSync: () => void
 }
 
+interface CommandSelection {
+  text: string
+  range: Frame['selection']
+}
+
+interface Hydration<Extra extends Record<string, unknown>> {
+  input: InputElement
+  before: Frame<Extra> | null
+  text: string
+  commands: string[]
+  commandSelection?: CommandSelection
+}
+
+const isEditable = (
+  input: InputElement,
+  props: Pick<MentionsInputProps, 'disabled' | 'readOnly'>
+) => !input.disabled && !input.readOnly && props.disabled !== true && props.readOnly !== true
+
+const readSelection = (input: InputElement): Frame['selection'] =>
+  selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
+
 // Nothing to listen for: the first render of a hydration is the only one that differs.
 const unsubscribed = () => () => undefined
 const onClient = () => false
@@ -115,19 +136,14 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   const frame = useEventCallback((readOnly = false, command = false): Frame<Extra> | null => {
     const { inputElementRef, props, projection, config } = argsRef.current
     const input = inputElementRef.current
-    if (
-      !input ||
-      (!readOnly &&
-        (input.disabled || input.readOnly || props.disabled === true || props.readOnly === true))
-    ) {
+    if (!input || (!readOnly && !isEditable(input, props))) {
       return null
     }
     const proposed = command ? argsRef.current.nextCommand(input) : null
     return {
       view: proposed?.view ?? projection,
       config,
-      selection:
-        proposed?.selection ?? selection(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+      selection: proposed?.selection ?? readSelection(input),
     }
   })
 
@@ -217,7 +233,8 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       // selection and stays closed. An input event can reach a field that never had focus, which
       // text that was there before hydration has not.
       const unfocusedInput = cause.type === 'input' && !!nativeEvent && !isFocused(input)
-      const active = () => unfocusedInput || isFocused(input)
+      const active = () =>
+        isEditable(input, argsRef.current.props) && (unfocusedInput || isFocused(input))
       if (!active()) {
         clearSuggestions({ selectionStart: null, selectionEnd: null })
       } else if (queries !== 'refresh' || range.start !== range.end) {
@@ -236,19 +253,23 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     }
   )
 
-  // Text typed into the server's markup is still in the control when React hydrates it, and the
-  // next render would write the owner's value over it. Report it first, as the edit it is.
+  // Text typed into the server's markup is still in the control when React hydrates it, and
+  // a parent can lock it before the passive effect runs. Capture it while it is still editable.
   const hydrating = useSyncExternalStore(unsubscribed, onClient, onServer)
-  // Strict Mode runs the effect twice as it hydrates, from React 19.3 on, and the second run still
-  // sees the text that the first one reported.
-  const hydrated = useRef(false)
-  const reportEarlyTyping = useEventCallback((): void => {
-    const before = hydrating && !hydrated.current ? frame() : null
-    hydrated.current = true
+  const hydration = useRef<Hydration<Extra> | 'reported' | null>(null)
+  useLayoutEffect(() => {
     const input = argsRef.current.inputElementRef.current
+    if (hydrating && input) {
+      // A Strict Mode replay can queue more commands, but the early typing was already reported.
+      const before = hydration.current === null ? frame() : null
+      hydration.current = { input, before, text: input.value, commands: [] }
+    }
+  }, [hydrating, argsRef, frame])
+
+  const reportEarlyTyping = useEventCallback(({ before, input, text }: Hydration<Extra>): void => {
     // Where the caret was is unknown, so take the smallest change: one found from the caret
     // can cover a mention that the typing did not touch.
-    const change = before && input && smallestChange(before.view, input.value)
+    const change = before && smallestChange(before.view, text)
     if (!change) {
       return
     }
@@ -256,7 +277,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       { ...before, selection: change.selection },
       {
         type: 'input',
-        textAfter: input.value,
+        textAfter: text,
         selectionAfter: change.selectionAfter,
         composing: false,
       }
@@ -264,25 +285,57 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     commit(
       before,
       result.type === 'changed' && !result.restoreSelection
-        ? { ...result, selection: before.selection }
+        ? { ...result, selection: input.value === text ? readSelection(input) : before.selection }
         : result
     )
   })
-  // Not a layout effect: a child's run before its parent's, so the owner's handler could be one
-  // that it has yet to set in its own. React runs this effect before the next render all the
-  // same, and inside the commit here, where the input's ref asks for a render as it mounts.
-  useEffect(() => {
-    reportEarlyTyping()
-  }, [reportEarlyTyping])
 
-  const insertText = useEventCallback((text: string): void => {
-    // A parent can call this from a layout effect of the render that hydrates, which is before
-    // the effect above: what was typed early is reported first, and the command adds to it.
-    reportEarlyTyping()
-    const before = frame(false, true)
-    if (before) {
+  const applyInsertText = useEventCallback((text: string, captured?: CommandSelection): void => {
+    const current = frame(false, true)
+    if (current) {
+      const before =
+        captured?.text === current.view.text ? { ...current, selection: captured.range } : current
       commit(before, edit(before, { type: 'insert-text', text }))
     }
+  })
+
+  useEffect(() => {
+    const captured = hydration.current
+    hydration.current = 'reported'
+    if (
+      captured === null ||
+      captured === 'reported' ||
+      argsRef.current.inputElementRef.current !== captured.input
+    ) {
+      return
+    }
+    // All owner layout effects have run, and the input ref's update still keeps this in the
+    // hydration task. Commands build on the proposed typing before React can overwrite it.
+    reportEarlyTyping(captured)
+    let commandSelection = captured.commandSelection
+    for (const text of captured.commands) {
+      if (argsRef.current.inputElementRef.current !== captured.input) {
+        break
+      }
+      applyInsertText(text, commandSelection)
+      commandSelection = undefined
+    }
+  }, [argsRef, reportEarlyTyping, applyInsertText])
+
+  const insertText = useEventCallback((text: string): void => {
+    const captured = hydration.current
+    if (captured !== null && captured !== 'reported') {
+      const { input } = captured
+      if (
+        argsRef.current.inputElementRef.current === input &&
+        isEditable(input, argsRef.current.props)
+      ) {
+        captured.commandSelection ??= { text: input.value, range: readSelection(input) }
+        captured.commands.push(text)
+      }
+      return
+    }
+    applyInsertText(text)
   })
   const saveSelectionToClipboard = useEventCallback(
     (event: ClipboardEvent, cut = false): boolean => {

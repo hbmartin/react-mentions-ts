@@ -4,22 +4,17 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ## 7.0.0-next.5
 
-Not yet published. It answers the third report from an app that built on the beta: early typing that took a form down as it hydrated, a ref with no element yet as the host of the suggestions, and the Node minimum.
+Not yet published. This beta fixes hydration timing and suggestions in native modal dialogs, and restores the consumer Node minimum.
 
 Fixed:
 
-- Text typed into a server-rendered input before React hydrates it is reported once every layout effect of that render has run. Before, the input reported it from its own layout effect, and a child's layout effects run before its parent's, so `onMentionsChange` could reach a parent that was not ready for it. A handler that the parent sets in a layout effect, as the `useEvent` of React's RFC does, was not set yet, and one that throws when it is called that early unmounted the form, and the typed text with it. The text is still reported once, in the task that hydrates the input and before React renders it again, so it stays as before. An `insertText` that the parent calls from a layout effect still adds to the typed text, which is reported just ahead of it.
+- Text entered into a server-rendered input is captured while the field is still editable. It is reported once after layout effects, even if the parent made the field read-only or disabled during that commit. A call to `insertText` during hydration waits until layout effects finish, then runs after the captured typing has been reported. Commands run in call order, and calls after hydration are synchronous.
+- Suggestions stay inside the input's container in an open native modal dialog when no portal host resolves, so they stay accessible and can be picked. Pass a host inside the dialog if suggestions need to escape clipping by the input's container.
 
 Changed:
 
-- **Migration:** a `suggestionsPortalHost` function that returns `null` puts the suggestions in the body of the input's document, as one that returns `undefined` does. In 7.0.0-next.3 and 7.0.0-next.4 that `null` left them inside the input's own container. That is where `() => dialogRef.current` put them until the ref had its element, and for good in a component that is in no dialog, where a container that hides its overflow cut the list off. `null` as the prop's own value still leaves the suggestions inside the container: pass `suggestionsPortalHost={null}` for that. A `?? undefined` after the ref is no longer needed.
-- Neither package sets `engines.node`, so a package manager no longer warns or refuses to install on a Node older than 24. 7.0.0-next.4 had raised the minimum from 22.12 to 24 as the packages' own tooling moved to Node 24. The packages are tested on Node 24.
-- The bundle sizes are those of 7.0.0-next.4: an app's bundle gains about 30.1 kB gzipped from the core's `MentionsInput` and `Mention`, and about 31.6 kB from `react-mentions-ts`.
-
-Docs:
-
-- The `suggestionsPortalHost` row of the props tables says where the suggestions render while its function returns `null` or `undefined`.
-- The install steps name the Node version that the packages are tested on, in place of a minimum, and the migration table has no row for Node.
+- **Migration:** outside a modal, a `suggestionsPortalHost` function returning `null` now falls back to the input document's body, just like `undefined`. In 7.0.0-next.3 and 7.0.0-next.4 that `null` kept suggestions inside the input's container, where overflow could clip them. Passing `suggestionsPortalHost={null}` still selects the input's container.
+- Both published packages require Node 22.12.0 or later. 7.0.0-next.4 required Node 24. The repository's build and test tooling uses Node 24.
 
 ## 7.0.0-next.4
 

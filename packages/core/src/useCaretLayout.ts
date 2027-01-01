@@ -66,20 +66,36 @@ const isDocumentLike = (value: unknown): value is Document =>
   (value as { nodeType: number }).nodeType === 9 &&
   'body' in value
 
+const inModalDialog = (input: Element): boolean => {
+  for (let node: Element | null = input; node;) {
+    if (node.localName === 'dialog' && node.matches(':modal')) {
+      return true
+    }
+    node =
+      node.assignedSlot ??
+      node.parentElement ??
+      (node.getRootNode() as Partial<ShadowRoot>).host ??
+      null
+  }
+  return false
+}
+
 const resolvePortalHostValue = (
   host: MentionsInputProps['suggestionsPortalHost'],
-  fallback: Element | null
+  input: InputElement
 ): Element | null => {
-  // Only null as the prop's own value asks for the input's own container.
+  // A null prop always asks for the input's own container.
   if (host === null) {
     return null
   }
   // A function is read each time, so it can name an element that mounts after the input. The
   // null it returns is the ref with no element yet, which names no host.
   const target = typeof host === 'function' ? host() : host
-  // Anything that names no host falls back as undefined does, such as the false of
-  // `isOpen && element` in an app without type checks.
-  return isDocumentLike(target) ? target.body : target || fallback
+  // The body is outside a modal dialog's interactive content. Keep the fallback in the
+  // input's own tree there so the list stays interactive and its ARIA references resolve.
+  return isDocumentLike(target)
+    ? target.body
+    : target || (inModalDialog(input) ? null : input.ownerDocument.body)
 }
 
 const readInputAttributes = (input: InputElement | null): string | null =>
@@ -99,7 +115,7 @@ export const useCaretLayout = <Extra extends Record<string, unknown>>(
   // target and layout measurement always agree when suggestionsPortalHost changes.
   const portalHost =
     args.mounted && !args.isInlineAutocomplete
-      ? resolvePortalHostValue(args.props.suggestionsPortalHost, args.mounted.ownerDocument.body)
+      ? resolvePortalHostValue(args.props.suggestionsPortalHost, args.mounted)
       : null
   const argsRef = useCommittedRef({ ...args, portalHost })
 
