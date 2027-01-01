@@ -70,11 +70,16 @@ const resolvePortalHostValue = (
   host: MentionsInputProps['suggestionsPortalHost'],
   fallback: Element | null
 ): Element | null => {
-  // A function is read each time, so it can name an element that mounts after the input.
+  // Only null as the prop's own value asks for the input's own container.
+  if (host === null) {
+    return null
+  }
+  // A function is read each time, so it can name an element that mounts after the input. The
+  // null it returns is the ref with no element yet, which names no host.
   const target = typeof host === 'function' ? host() : host
-  // Only null asks for the input's own container. Anything else that names no host falls back
-  // as undefined does, such as the false of `isOpen && element` in an app without type checks.
-  return target === null ? null : isDocumentLike(target) ? target.body : target || fallback
+  // Anything that names no host falls back as undefined does, such as the false of
+  // `isOpen && element` in an app without type checks.
+  return isDocumentLike(target) ? target.body : target || fallback
 }
 
 const readInputAttributes = (input: InputElement | null): string | null =>

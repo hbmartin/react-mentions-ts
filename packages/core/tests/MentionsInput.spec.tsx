@@ -5124,10 +5124,13 @@ describe('MentionsInput', () => {
       dialog.current.remove()
     })
 
+    // Only the prop's own null asks for the input's container. From a function it is the ref
+    // that has no element yet, or never gets one, and a list put inside the container then
+    // would be cut off by one that hides its overflow.
     it.each([
-      ['the document body for undefined', undefined, true],
-      ['its own container for null', null, false],
-    ])('reads the result as it reads a value: %s', async (_, host, inBody) => {
+      ['undefined', undefined],
+      ['null, as a ref with no element does', null],
+    ])('opens in the document body when the function returns %s', async (_, host) => {
       const { container } = render(
         <MentionsInput value="@" suggestionsPortalHost={() => host}>
           <Mention trigger="@" data={data} />
@@ -5135,8 +5138,8 @@ describe('MentionsInput', () => {
       )
 
       const suggestions = await open()
-      expect(suggestions.parentElement === document.body).toBe(inBody)
-      expect(container.contains(suggestions)).toBe(!inBody)
+      expect(suggestions.parentElement).toBe(document.body)
+      expect(container.contains(suggestions)).toBe(false)
     })
 
     // An app that does not check its types can pass the false of `isOpen && element`.
@@ -5222,7 +5225,8 @@ describe('MentionsInput', () => {
           </MentionsInput>
         )
         const initial = await open()
-        expect(container.contains(initial)).toBe(true)
+        expect(initial.parentElement).toBe(document.body)
+        expect(container.contains(initial)).toBe(false)
 
         const place = vi.spyOn(mentionsInputLayout, 'calculateSuggestionsPosition')
         target.current = host

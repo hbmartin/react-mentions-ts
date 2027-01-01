@@ -1,5 +1,5 @@
 import { eventFor, type BoundFrame, type Proposal } from './engine/adapter'
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type {
   ChangeEvent,
   FocusEvent as ReactFocusEvent,
@@ -242,7 +242,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   // Strict Mode runs the effect twice as it hydrates, from React 19.3 on, and the second run still
   // sees the text that the first one reported.
   const hydrated = useRef(false)
-  useLayoutEffect(() => {
+  const reportEarlyTyping = useEventCallback((): void => {
     const before = hydrating && !hydrated.current ? frame() : null
     hydrated.current = true
     const input = argsRef.current.inputElementRef.current
@@ -267,9 +267,18 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
         ? { ...result, selection: before.selection }
         : result
     )
-  }, [hydrating, frame, commit, argsRef])
+  })
+  // Not a layout effect: a child's run before its parent's, so the owner's handler could be one
+  // that it has yet to set in its own. React runs this effect before the next render all the
+  // same, and inside the commit here, where the input's ref asks for a render as it mounts.
+  useEffect(() => {
+    reportEarlyTyping()
+  }, [reportEarlyTyping])
 
   const insertText = useEventCallback((text: string): void => {
+    // A parent can call this from a layout effect of the render that hydrates, which is before
+    // the effect above: what was typed early is reported first, and the command adds to it.
+    reportEarlyTyping()
     const before = frame(false, true)
     if (before) {
       commit(before, edit(before, { type: 'insert-text', text }))

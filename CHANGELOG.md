@@ -2,6 +2,25 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 7.0.0-next.5
+
+Not yet published. It answers the third report from an app that built on the beta: early typing that took a form down as it hydrated, a ref with no element yet as the host of the suggestions, and the Node minimum.
+
+Fixed:
+
+- Text typed into a server-rendered input before React hydrates it is reported once every layout effect of that render has run. Before, the input reported it from its own layout effect, and a child's layout effects run before its parent's, so `onMentionsChange` could reach a parent that was not ready for it. A handler that the parent sets in a layout effect, as the `useEvent` of React's RFC does, was not set yet, and one that throws when it is called that early unmounted the form, and the typed text with it. The text is still reported once, in the task that hydrates the input and before React renders it again, so it stays as before. An `insertText` that the parent calls from a layout effect still adds to the typed text, which is reported just ahead of it.
+
+Changed:
+
+- **Migration:** a `suggestionsPortalHost` function that returns `null` puts the suggestions in the body of the input's document, as one that returns `undefined` does. In 7.0.0-next.3 and 7.0.0-next.4 that `null` left them inside the input's own container. That is where `() => dialogRef.current` put them until the ref had its element, and for good in a component that is in no dialog, where a container that hides its overflow cut the list off. `null` as the prop's own value still leaves the suggestions inside the container: pass `suggestionsPortalHost={null}` for that. A `?? undefined` after the ref is no longer needed.
+- Neither package sets `engines.node`, so a package manager no longer warns or refuses to install on a Node older than 24. 7.0.0-next.4 had raised the minimum from 22.12 to 24 as the packages' own tooling moved to Node 24. The packages are tested on Node 24.
+- The bundle sizes are those of 7.0.0-next.4: an app's bundle gains about 30.1 kB gzipped from the core's `MentionsInput` and `Mention`, and about 31.6 kB from `react-mentions-ts`.
+
+Docs:
+
+- The `suggestionsPortalHost` row of the props tables says where the suggestions render while its function returns `null` or `undefined`.
+- The install steps name the Node version that the packages are tested on, in place of a minimum, and the migration table has no row for Node.
+
 ## 7.0.0-next.4
 
 The fifth beta of 7.0.0 answers the second report from an app that built on the beta: a name that holds `]`, and a pick that is refused without a word to the app.

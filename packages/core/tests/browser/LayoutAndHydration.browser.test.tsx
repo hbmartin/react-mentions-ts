@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { commands, page, userEvent } from 'vitest/browser'
@@ -70,6 +70,37 @@ const Composer = ({ initialValue = '', onChanged, ...props }: ComposerProps) => 
         setValue(change.value)
       }}
       {...props}
+    >
+      <Mention trigger="@" data={users} />
+    </MentionsInput>
+  )
+}
+
+/** The `useEvent` of React's RFC, which sets its handler in a layout effect and throws sooner. */
+const useEvent = <Args extends unknown[]>(handler: (...args: Args) => void) => {
+  const latest = useRef<(...args: Args) => void>(() => {
+    throw new Error('Called before the layout effect that sets the handler')
+  })
+  useLayoutEffect(() => {
+    latest.current = handler
+  })
+  return useCallback((...args: Args) => latest.current(...args), [])
+}
+
+const ComposerWithEventHandler = ({ onChanged }: Pick<ComposerProps, 'onChanged'>) => {
+  const [value, setValue] = useState('')
+  const onChange = useEvent((change: MentionsInputChangeEvent) => {
+    onChanged?.(change)
+    setValue(change.value)
+  })
+
+  return (
+    <MentionsInput
+      aria-label="Composer"
+      className="composer"
+      classNames={classNames}
+      value={value}
+      onMentionsChange={onChange}
     >
       <Mention trigger="@" data={users} />
     </MentionsInput>
@@ -195,6 +226,65 @@ describe('a server-rendered composer', () => {
       await expect.element(composer()).toHaveValue('hi @alice')
 
       // The owner's value has caught up, so later renders keep the text too.
+      await userEvent.type(composer(), '!')
+      await expect.element(composer()).toHaveValue('hi @alice!')
+      expect(changes).toHaveLength(2)
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  // The owner's answer to the report must not write the text again: the browser would put the
+  // caret at the end of it, and the next key would land there.
+  it.each([
+    ['a textarea', {}],
+    ['a single-line input', { singleLine: true }],
+  ])('leaves the caret where the typing was, in the middle of %s', async (_control, props) => {
+    const changes: MentionsInputChangeEvent[] = []
+    const app = <Composer {...props} onChanged={(change) => changes.push(change)} />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), 'left right')
+    const input = slot('input') as HTMLTextAreaElement | HTMLInputElement
+    input.setSelectionRange(4, 4)
+    await userEvent.keyboard('!')
+    expect(input.value).toBe('left! right')
+
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['left! right'])
+      expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5])
+
+      await userEvent.keyboard('?')
+      await expect.element(composer()).toHaveValue('left!? right')
+      expect(changes.map((change) => change.value)).toEqual(['left! right', 'left!? right'])
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  // From the third report. A child's layout effects run before its parent's, so the input
+  // reported the typing to a handler that was not set yet: it threw, and the form was gone.
+  it('reports that typing to a handler that its parent sets in a layout effect', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const app = <ComposerWithEventHandler onChanged={(change) => changes.push(change)} />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), 'hi @alice')
+    const errors: unknown[] = []
+    const root = hydrateRoot(container, app, { onUncaughtError: (error) => errors.push(error) })
+    try {
+      await expect.poll(() => changes).toHaveLength(1)
+      expect(errors).toEqual([])
+      expect(changes[0]).toMatchObject({ value: 'hi @alice', cause: { type: 'input' } })
+      await expect.element(composer()).toHaveValue('hi @alice')
+
       await userEvent.type(composer(), '!')
       await expect.element(composer()).toHaveValue('hi @alice!')
       expect(changes).toHaveLength(2)
