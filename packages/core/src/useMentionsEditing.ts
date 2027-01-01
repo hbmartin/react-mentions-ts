@@ -71,6 +71,11 @@ const isEditable = (
 const readSelection = (input: InputElement): Frame['selection'] =>
   selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
 
+// How a pick or an insertText takes focus as it is committed. A command queued during
+// hydration took focus when it was issued, and is committed with `keepFocus`.
+const takeFocus = (input: InputElement): void => input.focus()
+const keepFocus = (): void => undefined
+
 // Nothing to listen for: the first render of a hydration is the only one that differs.
 const unsubscribed = () => () => undefined
 const onClient = () => false
@@ -148,7 +153,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
   })
 
   const commit = useEventCallback(
-    (before: Frame<Extra>, result: EditResult<Extra>, nativeEvent?: Event): boolean => {
+    (
+      before: Frame<Extra>,
+      result: EditResult<Extra>,
+      nativeEvent?: Event,
+      focus = takeFocus
+    ): boolean => {
       const {
         cacheSnapshot,
         inputElementRef,
@@ -196,11 +206,12 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           // Like a change, only insertText takes focus, and only once the caret is
           // placed, so an onFocus handler's command reads it.
           if (result.cause?.type === 'insert-text') {
-            input.focus()
+            focus(input)
           }
-          // A field that lost focus, as an onPaste handler can make it, stays closed.
-          // An onFocus handler's edit or caret, rendered already or not, stands.
-          const next = frame(true, true)
+          // A field that lost focus, as an onPaste handler can make it, stays closed. So does
+          // one that was locked, before a queued command ran or by an onFocus handler: it has
+          // no frame to edit. An onFocus handler's edit or caret, rendered already or not, stands.
+          const next = frame(false, true)
           if (
             isFocused(input) &&
             next?.view === before.view &&
@@ -223,7 +234,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       const isCurrent = argsRef.current.propose(result, input)
       cacheSnapshot(doc)
       if (cause.type === 'pick' || cause.type === 'insert-text') {
-        inputElementRef.current?.focus()
+        focus(input)
       }
       dismissedRef.current =
         cause.type === 'pick'
@@ -290,14 +301,19 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     )
   })
 
-  const applyInsertText = useEventCallback((text: string, captured?: CommandSelection): void => {
-    const current = frame(false, true)
-    if (current) {
-      const before =
-        captured?.text === current.view.text ? { ...current, selection: captured.range } : current
-      commit(before, edit(before, { type: 'insert-text', text }))
+  // A command queued during hydration was issued to an editable field, and took focus then. It
+  // comes with `keepFocus` and runs as issued: a lock that the owner set afterwards does not
+  // cancel it, nor does it take back focus that the owner has moved since.
+  const applyInsertText = useEventCallback(
+    (text: string, captured?: CommandSelection, queued?: typeof keepFocus): void => {
+      const current = frame(!!queued, true)
+      if (current) {
+        const before =
+          captured?.text === current.view.text ? { ...current, selection: captured.range } : current
+        commit(before, edit(before, { type: 'insert-text', text }), undefined, queued)
+      }
     }
-  })
+  )
 
   useEffect(() => {
     const captured = hydration.current
@@ -317,7 +333,7 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       if (argsRef.current.inputElementRef.current !== captured.input) {
         break
       }
-      applyInsertText(text, commandSelection)
+      applyInsertText(text, commandSelection, keepFocus)
       commandSelection = undefined
     }
   }, [argsRef, reportEarlyTyping, applyInsertText])
@@ -332,6 +348,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
       ) {
         captured.commandSelection ??= { text: input.value, range: readSelection(input) }
         captured.commands.push(text)
+        // As after hydration, a command takes focus when it is issued. Taken when it runs, it
+        // would pull focus back from what the owner focused in the meantime. The command is
+        // queued first, so one that an onFocus handler issues runs after it.
+        input.focus()
       }
       return
     }

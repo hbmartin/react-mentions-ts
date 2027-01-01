@@ -534,43 +534,170 @@ describe('text typed before hydration', () => {
     expect(changes.map((change) => change.value)).toEqual(['hello', 'h!lo', 'h!?lo'])
   })
 
-  it.each(['readOnly', 'disabled'] as const)(
-    'reports early typing when the owner sets %s during layout',
-    async (lock) => {
-      const changes: Changes = []
-      const Editor = () => {
-        const command = React.useRef<MentionsInputHandle>(null)
-        const control = React.useRef<InputElement>(null)
-        const [value, setValue] = React.useState('')
-        React.useLayoutEffect(() => {
-          command.current?.insertText('!')
-          control.current![lock] = true
-        }, [])
-        return (
-          <MentionsInput
-            ref={command}
-            inputRef={control}
-            value={value}
-            onMentionsChange={(change) => {
-              changes.push(change)
-              setValue(change.value)
-            }}
-          >
-            <Mention trigger="@" data={data} />
-          </MentionsInput>
-        )
+  // What happened while the field was editable is reported, typed or commanded.
+  describe.each(['readOnly', 'disabled'] as const)(
+    'when the owner sets %s during layout',
+    (lock) => {
+      const locked = async (issued: 'before' | 'after', text = '!', select = false) => {
+        const changes: Changes = []
+        const Editor = () => {
+          const command = React.useRef<MentionsInputHandle>(null)
+          const control = React.useRef<InputElement>(null)
+          const [value, setValue] = React.useState('')
+          React.useLayoutEffect(() => {
+            if (issued === 'before') {
+              command.current?.insertText(text)
+            }
+            control.current![lock] = true
+            if (issued === 'after') {
+              command.current?.insertText(text)
+            }
+          }, [])
+          return (
+            <MentionsInput
+              ref={command}
+              inputRef={control}
+              value={value}
+              onMentionsChange={(change) => {
+                changes.push(change)
+                setValue(change.value)
+              }}
+            >
+              <Mention trigger="@" data={data} />
+            </MentionsInput>
+          )
+        }
+        const { control } = await hydrate(<Editor />, (input) => {
+          input.focus()
+          input.value = '@a'
+          if (select) {
+            input.setSelectionRange(0, 2)
+          }
+        })
+        expect(control[lock]).toBe(true)
+        expect(screen.queryByRole('option')).not.toBeInTheDocument()
+        return { control, values: changes.map((change) => change.value) }
       }
-      const { control } = await hydrate(<Editor />, (input) => {
-        input.focus()
-        input.value = '@a'
+
+      it('reports early typing and a command issued before the lock', async () => {
+        const { control, values } = await locked('before')
+
+        expect(values).toEqual(['@a', '@a!'])
+        expect(control.value).toBe('@a!')
       })
 
-      expect(control[lock]).toBe(true)
-      expect(control.value).toBe('@a')
-      expect(changes.map((change) => change.value)).toEqual(['@a'])
-      expect(screen.queryByRole('option')).not.toBeInTheDocument()
+      // Text put in place of the same text changes nothing, and leaves the caret after it: here
+      // after a mention query, which a field that can no longer take a pick must not answer.
+      it('moves the caret for a command issued before the lock, and opens no suggestions', async () => {
+        const { control, values } = await locked('before', '@a', true)
+
+        expect(values).toEqual(['@a'])
+        expect([control.selectionStart, control.selectionEnd]).toEqual([2, 2])
+        fireEvent.select(control)
+        expect(screen.queryByRole('option')).not.toBeInTheDocument()
+      })
+
+      it('reports early typing, and drops a command issued after the lock', async () => {
+        const { control, values } = await locked('after')
+
+        expect(values).toEqual(['@a'])
+        expect(control.value).toBe('@a')
+      })
     }
   )
+
+  // A command takes focus as it is issued, as it does after hydration, not when it runs.
+  describe('focus of a command issued during layout', () => {
+    type Step = (
+      editors: Record<'first' | 'second', MentionsInputHandle>,
+      title: HTMLElement
+    ) => void
+    const Form = ({
+      steps,
+      onFocus,
+    }: {
+      steps: Step
+      onFocus?: (editor: MentionsInputHandle) => void
+    }) => {
+      const first = React.useRef<MentionsInputHandle>(null)
+      const second = React.useRef<MentionsInputHandle>(null)
+      const title = React.useRef<HTMLInputElement>(null)
+      const [values, setValues] = React.useState({ first: '', second: '' })
+      React.useLayoutEffect(() => {
+        steps({ first: first.current!, second: second.current! }, title.current!)
+      }, [steps])
+      return (
+        <>
+          <input ref={title} aria-label="Title" />
+          {(['first', 'second'] as const).map((name) => (
+            <MentionsInput
+              key={name}
+              ref={name === 'first' ? first : second}
+              aria-label={name}
+              value={values[name]}
+              onFocus={() => onFocus?.((name === 'first' ? first : second).current!)}
+              onMentionsChange={(change) =>
+                setValues((held) => ({ ...held, [name]: change.value }))
+              }
+            >
+              <Mention trigger="@" data={data} />
+            </MentionsInput>
+          ))}
+        </>
+      )
+    }
+    const focused = async (steps: Step, onFocus?: (editor: MentionsInputHandle) => void) => {
+      const { container } = await hydrate(<Form steps={steps} onFocus={onFocus} />, () => {})
+      const [first, second] = container.querySelectorAll<InputElement>('[data-slot="input"]')
+      return { first, second, active: document.activeElement?.getAttribute('aria-label') }
+    }
+
+    it('stays where the owner moves it after the command', async () => {
+      const { first, active } = await focused(({ first }, title) => {
+        first.insertText('draft')
+        title.focus()
+      })
+
+      expect(first.value).toBe('draft')
+      expect(active).toBe('Title')
+    })
+
+    it('goes to the input when the owner focused something before the command', async () => {
+      const { first, active } = await focused(({ first }, title) => {
+        title.focus()
+        first.insertText('draft')
+      })
+
+      expect(first.value).toBe('draft')
+      expect(active).toBe('first')
+    })
+
+    it('ends on the input of the last command, whichever comes first in the tree', async () => {
+      const { first, second, active } = await focused(({ first, second }) => {
+        second.insertText('b')
+        first.insertText('a')
+      })
+
+      expect([first.value, second.value]).toEqual(['a', 'b'])
+      expect(active).toBe('first')
+    })
+
+    it('runs a command that an onFocus handler issues after the one that took focus', async () => {
+      let issued = false
+      const { first, active } = await focused(
+        ({ first }) => first.insertText('!'),
+        (editor) => {
+          if (!issued) {
+            issued = true
+            editor.insertText('?')
+          }
+        }
+      )
+
+      expect(first.value).toBe('!?')
+      expect(active).toBe('first')
+    })
+  })
 
   // React can run an effect a task later than its commit, and a key pressed in between would
   // be reported ahead of the text typed before it. It is not so here: the input asks for a

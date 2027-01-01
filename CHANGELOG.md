@@ -8,8 +8,8 @@ Not yet published. This beta fixes hydration timing and suggestions in native mo
 
 Fixed:
 
-- Text entered into a server-rendered input is captured while the field is still editable. It is reported once after layout effects, even if the parent made the field read-only or disabled during that commit. A call to `insertText` during hydration waits until layout effects finish, then runs after the captured typing has been reported. Commands run in call order, and calls after hydration are synchronous.
-- Suggestions stay inside the input's container in an open native modal dialog when no portal host resolves, so they stay accessible and can be picked. Pass a host inside the dialog if suggestions need to escape clipping by the input's container.
+- Text entered into a server-rendered input is captured while the field is still editable. It is reported once after layout effects, even if the parent made the field read-only or disabled during that commit. A call to `insertText` during hydration takes focus at once, waits until layout effects finish, then runs after the captured typing has been reported. It runs even if the parent locked the field after the call, and focus that the parent moved after the call stays where it was put. Each input runs its commands in call order, and calls after hydration are synchronous.
+- Suggestions stay inside the input's container in an open native modal dialog when no portal host resolves, so they stay accessible and can be picked. Pass a host inside the dialog if suggestions need to escape clipping by the input's container. Where the selector engine does not know `:modal`, as in tests on jsdom 26 and older, a dialog is read as not modal.
 
 Changed:
 

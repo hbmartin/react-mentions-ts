@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
 import { commands, page, userEvent } from 'vitest/browser'
 import { Mention, MentionsInput } from '../../src'
-import type { MentionsInputChangeEvent, MentionsInputProps } from '../../src'
+import type { MentionsInputChangeEvent, MentionsInputHandle, MentionsInputProps } from '../../src'
 import type { InputElement } from '../../src/types'
 import { renderBrowser } from './render'
 
@@ -53,6 +53,7 @@ const classNames = {
 }
 
 type ComposerProps = Partial<MentionsInputProps> & {
+  readonly ref?: Ref<MentionsInputHandle>
   readonly initialValue?: string
   readonly onChanged?: (change: MentionsInputChangeEvent) => void
 }
@@ -297,6 +298,81 @@ describe('a server-rendered composer', () => {
       await expect.element(composer()).toHaveValue('@al')
       await expect.element(composer()).toHaveAttribute('readonly')
       await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  // Text put in place of the same text changes nothing and leaves the caret after it. The
+  // browser reports that move in a later task, to a field that can no longer take a pick.
+  it('opens no suggestions when a command issued before the lock leaves the caret after a query', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const LockedComposer = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const input = useRef<InputElement>(null)
+      useLayoutEffect(() => {
+        editor.current!.insertText('@al')
+        input.current!.readOnly = true
+      }, [])
+      return <Composer ref={editor} inputRef={input} onChanged={(change) => changes.push(change)} />
+    }
+    const app = <LockedComposer />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), '@al')
+    const input = slot('input') as HTMLTextAreaElement
+    input.setSelectionRange(0, 3)
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['@al'])
+      await expect.poll(() => [input.selectionStart, input.selectionEnd]).toEqual([3, 3])
+      await expect.element(composer()).toHaveAttribute('readonly')
+      // Long enough for the select and selectionchange events that the caret's move queued.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+      expect(page.getByRole('option').elements()).toHaveLength(0)
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
+  // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
+  // pulled focus back from the field that the owner focused after the command.
+  it('leaves focus where the owner moves it after a command issued during hydration', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const Form = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const title = useRef<HTMLInputElement>(null)
+      useLayoutEffect(() => {
+        editor.current!.insertText('draft')
+        title.current!.focus()
+      }, [])
+      return (
+        <>
+          <input ref={title} aria-label="Title" />
+          <Composer ref={editor} onChanged={(change) => changes.push(change)} />
+        </>
+      )
+    }
+    const app = <Form />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['draft'])
+      await expect.element(composer()).toHaveValue('draft')
+      await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveFocus()
+
+      // The next key goes to the field that has focus.
+      await userEvent.keyboard('x')
+      await expect.element(page.getByRole('textbox', { name: 'Title' })).toHaveValue('x')
+      await expect.element(composer()).toHaveValue('draft')
     } finally {
       root.unmount()
       container.remove()
