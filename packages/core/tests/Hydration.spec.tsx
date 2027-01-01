@@ -538,7 +538,7 @@ describe('text typed before hydration', () => {
   describe.each(['readOnly', 'disabled'] as const)(
     'when the owner sets %s during layout',
     (lock) => {
-      const locked = async (issued: 'before' | 'after') => {
+      const locked = async (issued: 'before' | 'after', text = '!', select = false) => {
         const changes: Changes = []
         const Editor = () => {
           const command = React.useRef<MentionsInputHandle>(null)
@@ -546,11 +546,11 @@ describe('text typed before hydration', () => {
           const [value, setValue] = React.useState('')
           React.useLayoutEffect(() => {
             if (issued === 'before') {
-              command.current?.insertText('!')
+              command.current?.insertText(text)
             }
             control.current![lock] = true
             if (issued === 'after') {
-              command.current?.insertText('!')
+              command.current?.insertText(text)
             }
           }, [])
           return (
@@ -570,6 +570,9 @@ describe('text typed before hydration', () => {
         const { control } = await hydrate(<Editor />, (input) => {
           input.focus()
           input.value = '@a'
+          if (select) {
+            input.setSelectionRange(0, 2)
+          }
         })
         expect(control[lock]).toBe(true)
         expect(screen.queryByRole('option')).not.toBeInTheDocument()
@@ -581,6 +584,17 @@ describe('text typed before hydration', () => {
 
         expect(values).toEqual(['@a', '@a!'])
         expect(control.value).toBe('@a!')
+      })
+
+      // Text put in place of the same text changes nothing, and leaves the caret after it: here
+      // after a mention query, which a field that can no longer take a pick must not answer.
+      it('moves the caret for a command issued before the lock, and opens no suggestions', async () => {
+        const { control, values } = await locked('before', '@a', true)
+
+        expect(values).toEqual(['@a'])
+        expect([control.selectionStart, control.selectionEnd]).toEqual([2, 2])
+        fireEvent.select(control)
+        expect(screen.queryByRole('option')).not.toBeInTheDocument()
       })
 
       it('reports early typing, and drops a command issued after the lock', async () => {

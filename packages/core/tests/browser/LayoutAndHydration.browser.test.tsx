@@ -304,6 +304,42 @@ describe('a server-rendered composer', () => {
     }
   })
 
+  // Text put in place of the same text changes nothing and leaves the caret after it. The
+  // browser reports that move in a later task, to a field that can no longer take a pick.
+  it('opens no suggestions when a command issued before the lock leaves the caret after a query', async () => {
+    const changes: MentionsInputChangeEvent[] = []
+    const LockedComposer = () => {
+      const editor = useRef<MentionsInputHandle>(null)
+      const input = useRef<InputElement>(null)
+      useLayoutEffect(() => {
+        editor.current!.insertText('@al')
+        input.current!.readOnly = true
+      }, [])
+      return <Composer ref={editor} inputRef={input} onChanged={(change) => changes.push(change)} />
+    }
+    const app = <LockedComposer />
+    const container = document.createElement('div')
+    document.body.append(container)
+    container.innerHTML = renderToString(app)
+
+    await userEvent.type(composer(), '@al')
+    const input = slot('input') as HTMLTextAreaElement
+    input.setSelectionRange(0, 3)
+    const root = hydrateRoot(container, app)
+    try {
+      await expect.poll(() => changes.map((change) => change.value)).toEqual(['@al'])
+      await expect.poll(() => [input.selectionStart, input.selectionEnd]).toEqual([3, 3])
+      await expect.element(composer()).toHaveAttribute('readonly')
+      // Long enough for the select and selectionchange events that the caret's move queued.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await expect.element(composer()).toHaveAttribute('aria-expanded', 'false')
+      expect(page.getByRole('option').elements()).toHaveLength(0)
+    } finally {
+      root.unmount()
+      container.remove()
+    }
+  })
+
   // A command takes focus as it is issued. Taken when it ran, after every layout effect, it
   // pulled focus back from the field that the owner focused after the command.
   it('leaves focus where the owner moves it after a command issued during hydration', async () => {

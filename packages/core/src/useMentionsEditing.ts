@@ -208,9 +208,10 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
           if (result.cause?.type === 'insert-text') {
             focus(input)
           }
-          // A field that lost focus, as an onPaste handler can make it, stays closed.
-          // An onFocus handler's edit or caret, rendered already or not, stands.
-          const next = frame(true, true)
+          // A field that lost focus, as an onPaste handler can make it, stays closed. So does
+          // one that was locked, before a queued command ran or by an onFocus handler: it has
+          // no frame to edit. An onFocus handler's edit or caret, rendered already or not, stands.
+          const next = frame(false, true)
           if (
             isFocused(input) &&
             next?.view === before.view &&
