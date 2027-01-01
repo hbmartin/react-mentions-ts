@@ -6,6 +6,7 @@ import { Mention, MentionsInput, createPlainTextSerializer } from '../src/index'
 import type {
   InputComponentProps,
   MentionsInputChangeEvent,
+  MentionsInputHandle,
   MentionsInputProps,
 } from '../src/types'
 
@@ -82,6 +83,33 @@ const RendersAgainInLayoutEffect = ({ changes }: EditorProps) => {
   }, [])
   return (
     <MentionsInput
+      aria-label="Message"
+      value={value}
+      onMentionsChange={(change) => {
+        changes.push(change)
+        setValue(change.value)
+      }}
+    >
+      <Mention trigger="@" data={data} />
+    </MentionsInput>
+  )
+}
+
+/** Adds to the text as it mounts, from a layout effect, which is before the input's effects. */
+const InsertsAsItMounts = ({ changes }: EditorProps) => {
+  const [value, setValue] = React.useState('')
+  const input = React.useRef<MentionsInputHandle>(null)
+  // Strict Mode runs the effect twice, and the command is for once.
+  const inserted = React.useRef(false)
+  React.useLayoutEffect(() => {
+    if (!inserted.current) {
+      inserted.current = true
+      input.current?.insertText('!')
+    }
+  }, [])
+  return (
+    <MentionsInput
+      ref={input}
       aria-label="Message"
       value={value}
       onMentionsChange={(change) => {
@@ -440,6 +468,25 @@ describe('text typed before hydration', () => {
 
       expect(control.value).toBe('hello')
       expect(changes.map((change) => change.value)).toEqual(['hello'])
+    })
+
+    // The command comes before the effect that reports the typing. Built on the owner's text,
+    // which has none of it, it was refused, and the `!` was lost.
+    it('reports it ahead of a command that the parent issues from one', async () => {
+      const changes: Changes = []
+      const { control } = await hydrate(
+        <Mode>
+          <InsertsAsItMounts changes={changes} />
+        </Mode>,
+        (input) => {
+          input.focus()
+          input.value = 'hello'
+          input.setSelectionRange(5, 5)
+        }
+      )
+
+      expect(control.value).toBe('hello!')
+      expect(changes.map((change) => change.value)).toEqual(['hello', 'hello!'])
     })
   })
 

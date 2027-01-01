@@ -8,7 +8,7 @@ Not yet published. It answers the third report from an app that built on the bet
 
 Fixed:
 
-- Text typed into a server-rendered input before React hydrates it is reported once every layout effect of that render has run. Before, the input reported it from its own layout effect, and a child's layout effects run before its parent's, so `onMentionsChange` could reach a parent that was not ready for it. A handler that the parent sets in a layout effect, as the `useEvent` of React's RFC does, was not set yet, and one that throws when it is called that early unmounted the form, and the typed text with it. The text is still reported once, in the task that hydrates the input and before React renders it again, so it stays as before.
+- Text typed into a server-rendered input before React hydrates it is reported once every layout effect of that render has run. Before, the input reported it from its own layout effect, and a child's layout effects run before its parent's, so `onMentionsChange` could reach a parent that was not ready for it. A handler that the parent sets in a layout effect, as the `useEvent` of React's RFC does, was not set yet, and one that throws when it is called that early unmounted the form, and the typed text with it. The text is still reported once, in the task that hydrates the input and before React renders it again, so it stays as before. An `insertText` that the parent calls from a layout effect still adds to the typed text, which is reported just ahead of it.
 
 Changed:
 
