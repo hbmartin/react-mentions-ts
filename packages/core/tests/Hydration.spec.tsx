@@ -623,10 +623,12 @@ describe('text typed before hydration', () => {
     const Form = ({
       steps,
       onFocus,
+      onChange,
       initial = '',
     }: {
       steps: Step
       onFocus?: OnFocus
+      onChange?: (editor: MentionsInputHandle, change: MentionsInputChangeEvent) => void
       initial?: string
     }) => {
       const first = React.useRef<MentionsInputHandle>(null)
@@ -650,9 +652,12 @@ describe('text typed before hydration', () => {
               onFocus={(event) =>
                 onFocus?.((name === 'first' ? first : second).current!, event.currentTarget)
               }
-              onMentionsChange={(change) =>
+              onMentionsChange={(change) => {
                 setValues((held) => ({ ...held, [name]: change.value }))
-              }
+                if (name === 'first') {
+                  onChange?.(first.current!, change)
+                }
+              }}
             >
               <Mention trigger="@" data={data} />
             </MentionsInput>
@@ -660,9 +665,14 @@ describe('text typed before hydration', () => {
         </>
       )
     }
-    const focused = async (steps: Step, onFocus?: OnFocus, initial?: string) => {
+    const focused = async (
+      steps: Step,
+      onFocus?: OnFocus,
+      initial?: string,
+      onChange?: React.ComponentProps<typeof Form>['onChange']
+    ) => {
       const { container } = await hydrate(
-        <Form steps={steps} onFocus={onFocus} initial={initial} />,
+        <Form steps={steps} onFocus={onFocus} onChange={onChange} initial={initial} />,
         () => {}
       )
       const [first, second] = container.querySelectorAll<InputElement>('[data-slot="input"]')
@@ -765,6 +775,54 @@ describe('text typed before hydration', () => {
       expect(first.value).toBe('!?')
       expect(active).toBe('first')
     })
+    it('puts an insert from a change handler after the commands already waiting', async () => {
+      const values: string[] = []
+      const { first, active } = await focused(
+        ({ first }) => {
+          first.insertText('!')
+          first.insertText('?')
+        },
+        undefined,
+        undefined,
+        (editor, change) => {
+          values.push(change.value)
+          if (change.value === '!') {
+            const title = screen.getByRole('textbox', { name: 'Title' })
+            title.focus()
+            editor.insertText('#')
+            expect(screen.getByRole('combobox', { name: 'first' })).toHaveFocus()
+            title.focus()
+          }
+        }
+      )
+
+      expect(values).toEqual(['!', '!?', '!?#'])
+      expect(first.value).toBe('!?#')
+      expect(active).toBe('Title')
+    })
+
+    it('keeps a same-display mention when onFocus issues an empty insert', async () => {
+      const onFocus = vi.fn<OnFocus>((editor, input) => {
+        screen.getByRole('textbox', { name: 'Title' }).focus()
+        input.setSelectionRange(0, 1)
+        editor.insertText('')
+      })
+      const { first, active } = await focused(
+        ({ first }, _title, input) => {
+          input.setSelectionRange(0, input.value.length)
+          first.insertText('@[Ada Lovelace](ada)')
+        },
+        onFocus,
+        'Ada Lovelace'
+      )
+
+      expect(first.value).toBe('Ada Lovelace')
+      expect(onFocus).toHaveBeenCalledOnce()
+      expect(
+        screen.getByText('Ada Lovelace', { selector: '[data-slot="mention"]' })
+      ).toBeInTheDocument()
+      expect(active).toBe('Title')
+    })
   })
 
   // A command that a serializer refuses changes nothing, so the next one is issued to the field
@@ -786,7 +844,11 @@ describe('text typed before hydration', () => {
       initial: string,
       steps: Step,
       onFocus?: Step,
-      early?: { typed: string; onChange: Step }
+      early?: {
+        typed: string
+        onChange?: (editor: MentionsInputHandle, change: MentionsInputChangeEvent) => void
+        onRefusal?: (input: InputElement) => void
+      }
     ) => {
       const changes: Changes = []
       const Editor = () => {
@@ -806,17 +868,19 @@ describe('text typed before hydration', () => {
             onMentionsChange={(change) => {
               changes.push(change)
               setValue(change.value)
-              early?.onChange(editor.current!, input.current!)
+              early?.onChange?.(editor.current!, change)
             }}
           >
             <Mention trigger="@" definition={definition} data={data} />
           </MentionsInput>
         )
       }
-      const reportError = vi.fn()
+      let serverInput: InputElement
+      const reportError = vi.fn(() => early?.onRefusal?.(serverInput))
       vi.stubGlobal('reportError', reportError)
       try {
         const { control } = await hydrate(<Editor />, (input) => {
+          serverInput = input
           if (early) {
             input.value = early.typed
           }
@@ -904,34 +968,59 @@ describe('text typed before hydration', () => {
       expect([control.selectionStart, control.selectionEnd]).toEqual([1, 1])
     })
 
+    it('keeps a selection set by the refusal handler when early typing commits', async () => {
+      const { control, values } = await issued(
+        '',
+        (editor, input) => {
+          input.setSelectionRange(0, input.value.length)
+          editor.insertText('abc')
+          editor.insertText('BOOM')
+          input.setSelectionRange(1, 1)
+        },
+        undefined,
+        { typed: 'abc', onRefusal: (input) => input.setSelectionRange(2, 3) }
+      )
+
+      expect(values).toEqual(['abc'])
+      expect(control.value).toBe('abc')
+      expect([control.selectionStart, control.selectionEnd]).toEqual([2, 3])
+    })
+
     // The owner answers the report of the typing by putting a mention in its place, which shows
     // the same text. The range that the command read lay in the letters: inside the mention, it
     // would take the whole of it.
     it('goes after a mention that the owner makes of the typing as it is reported', async () => {
-      let linked = false
       const { control, values } = await issued(
         '',
         (editor, input) => {
           editor.insertText('BOOM')
           input.setSelectionRange(0, 1)
           editor.insertText('!')
+          editor.insertText('?')
           // The typing is reported with this selection, which the owner's command replaces.
           input.setSelectionRange(0, 12)
         },
         undefined,
         {
           typed: 'Ada Lovelace',
-          onChange: (editor) => {
-            if (!linked) {
-              linked = true
+          onChange: (editor, { value }) => {
+            if (value === 'Ada Lovelace') {
               editor.insertText('@[Ada Lovelace](ada)')
+            } else if (value === '@[Ada Lovelace](ada)!') {
+              editor.insertText('#')
             }
           },
         }
       )
 
-      expect(values).toEqual(['Ada Lovelace', '@[Ada Lovelace](ada)', '@[Ada Lovelace](ada)!'])
-      expect(control.value).toBe('Ada Lovelace!')
+      expect(values).toEqual([
+        'Ada Lovelace',
+        '@[Ada Lovelace](ada)',
+        '@[Ada Lovelace](ada)!',
+        '@[Ada Lovelace](ada)!?',
+        '@[Ada Lovelace](ada)!?#',
+      ])
+      expect(control.value).toBe('Ada Lovelace!?#')
     })
 
     // The field still shows the label that the mention replaced, with the selection it had then.
