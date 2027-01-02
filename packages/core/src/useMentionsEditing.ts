@@ -51,16 +51,16 @@ interface UseMentionsEditingArgs<Extra extends Record<string, unknown>> {
 }
 
 interface CommandSelection {
-  text: string
+  view: Projection
   range: Frame['selection']
 }
 
 interface QueuedInsert<Extra extends Record<string, unknown>> {
   readonly text: string
-  readonly before: Frame<Extra>
-  readonly result: EditResult<Extra>
+  before: Frame<Extra>
+  result: EditResult<Extra>
   /** The control's selection when the command was issued, if the preview edits there. */
-  readonly issued?: Frame['selection']
+  readonly issued?: CommandSelection
   readonly placed?: CommandSelection
 }
 
@@ -73,6 +73,9 @@ interface Hydration<Extra extends Record<string, unknown>> {
   changed: boolean
   earlyEdit?: EditResult<Extra> | null
   draft?: Frame<Extra>
+  nextIndex?: number
+  /** The expected frame where the remaining commands start. */
+  replayFrame?: Frame<Extra>
 }
 
 type Editability = Pick<MentionsInputProps, 'disabled' | 'readOnly'>
@@ -100,14 +103,16 @@ const publishCommandSelection = <Extra extends Record<string, unknown>>(
 const readSelection = (input: InputElement): Frame['selection'] =>
   selection(input.selectionStart ?? 0, input.selectionEnd ?? 0)
 
+const sameSelection = (left: Frame['selection'] | undefined, right: Frame['selection']) =>
+  left?.start === right.start && left.end === right.end
+
 const sameEditFrame = <Extra extends Record<string, unknown>>(
   left: Frame<Extra>,
   right: Frame<Extra>
 ) =>
   left.view === right.view &&
   left.config === right.config &&
-  left.selection.start === right.selection.start &&
-  left.selection.end === right.selection.end
+  sameSelection(left.selection, right.selection)
 
 const readEarlyEdit = <Extra extends Record<string, unknown>>(
   snapshot: Hydration<Extra>
@@ -133,7 +138,7 @@ const readEarlyEdit = <Extra extends Record<string, unknown>>(
 }
 
 const rememberPlacedCaret = (input: InputElement, placed?: CommandSelection): void => {
-  if (placed?.text === input.value) {
+  if (placed?.view.text === input.value) {
     placed.range = readSelection(input)
   }
 }
@@ -148,48 +153,94 @@ const readIssued = <Extra extends Record<string, unknown>>(
 ): Frame['selection'] | undefined =>
   changed || input.value !== view.text ? undefined : readSelection(input)
 
+const editQueued = <Extra extends Record<string, unknown>>(
+  captured: Hydration<Extra>,
+  current: Frame<Extra>,
+  command: QueuedInsert<Extra>
+): EditResult<Extra> => {
+  const { issued, placed } = command
+  // A different projection can show the same text with a mention inside the old range.
+  const before = issued?.view === current.view ? { ...current, selection: issued.range } : current
+  if (!sameEditFrame(command.before, before)) {
+    command.before = before
+    command.result = edit(before, { type: 'insert-text', text: command.text })
+    captured.draft = undefined
+  }
+  const { result } = command
+  if (
+    result.type === 'unchanged' &&
+    placed?.view === before.view &&
+    !sameSelection(result.selection, placed.range)
+  ) {
+    captured.draft = undefined
+    return { ...result, selection: placed.range }
+  }
+  return result
+}
+
+const afterInsert = <Extra extends Record<string, unknown>>(
+  before: Frame<Extra>,
+  result: EditResult<Extra> | null
+): Frame<Extra> =>
+  result && result.type !== 'rejected' && result.selection
+    ? {
+        ...before,
+        view: result.type === 'changed' ? result.view : before.view,
+        selection: result.selection,
+      }
+    : before
+
+// Only rebuild the unplayed suffix if a different frame invalidated its preview.
+const replayDraft = <Extra extends Record<string, unknown>>(
+  captured: Hydration<Extra>,
+  current: Frame<Extra>,
+  next: number
+): Frame<Extra> => {
+  let draft = current
+  for (let index = next; index < captured.commands.length; index++) {
+    draft = afterInsert(draft, editQueued(captured, draft, captured.commands[index]))
+  }
+  captured.draft = draft
+  return draft
+}
+
 const queueInsert = <Extra extends Record<string, unknown>>(
   captured: Hydration<Extra>,
   current: Frame<Extra>,
   text: string
 ): void => {
-  const { input, commands, draft } = captured
+  const { input, commands, nextIndex } = captured
   rememberPlacedCaret(input, commands.at(-1)?.placed)
-  const early = draft ? null : readEarlyEdit(captured)
+  if (captured.replayFrame && !sameEditFrame(captured.replayFrame, current)) {
+    captured.replayFrame = current
+    captured.draft = undefined
+  }
   const base =
-    draft ??
-    (early?.type === 'changed'
-      ? { ...current, view: early.view, selection: early.selection }
-      : current)
-  const issued = readIssued(captured, base.view)
-  const before = issued ? { ...base, selection: issued } : base
+    captured.draft ??
+    (nextIndex === undefined
+      ? afterInsert(current, readEarlyEdit(captured))
+      : replayDraft(captured, current, nextIndex))
+  const range = readIssued(captured, base.view)
+  const issued = range && { view: base.view, range }
+  const before = issued ? { ...base, selection: issued.range } : base
   const result = edit(before, { type: 'insert-text', text })
-  const range = result.type === 'rejected' ? undefined : result.selection
-  if (!range && result.type === 'unchanged') {
+  if (result.type === 'unchanged' && !result.selection) {
     return
   }
-
   const placed =
-    range && result.type === 'unchanged' && before.view.text === input.value
-      ? { text: input.value, range }
+    result.type === 'unchanged' && result.selection && before.view.text === input.value
+      ? { view: before.view, range: result.selection }
       : undefined
   commands.push({ text, before, result, issued, placed })
+  captured.draft = afterInsert(before, result)
   captured.changed ||= result.type === 'changed'
-  if (!range) {
-    captured.draft = before
-    return
-  }
-  captured.draft = {
-    ...before,
-    view: result.type === 'changed' ? result.view : before.view,
-    selection: range,
-  }
-  // The queue is already advanced when focus reenters insertText. A caret-only command
-  // can also put the caret in the actual control before giving the owner its focus event.
+  // Advance the draft before focus can issue another command.
   if (placed) {
-    input.setSelectionRange(range.start, range.end)
+    input.setSelectionRange(placed.range.start, placed.range.end)
   }
-  input.focus()
+  if (result.type !== 'rejected') {
+    input.focus()
+  }
 }
 
 // How a pick or an insertText takes focus as it is committed. A command queued during
@@ -411,33 +462,62 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     )
   })
 
-  // A command queued during hydration was issued to an editable field, and took focus then. It
-  // comes with `keepFocus` and runs as issued: a lock that the owner set afterwards does not
-  // cancel it, nor does it take back focus that the owner has moved since.
-  const applyInsertText = useEventCallback((text: string, queued?: QueuedInsert<Extra>): void => {
-    const current = frame(!!queued, true)
-    if (current) {
-      // The command read its selection in the projection of its preview. A change handler can
-      // issue another edit during replay, and that edit can show the same text with other
-      // mentions: the command then goes where that edit ended.
-      const before =
-        queued?.issued && queued.before.view === current.view
-          ? { ...current, selection: queued.issued }
-          : current
-      // Reuse the preview only if the command still has the same input to the engine.
-      const result =
-        queued && sameEditFrame(queued.before, before)
-          ? queued.result
-          : edit(before, { type: 'insert-text', text })
-      const placed = queued?.placed
-      commit(
-        before,
-        result.type === 'unchanged' && placed?.text === before.view.text
-          ? { ...result, selection: placed.range }
-          : result,
-        undefined,
-        queued ? keepFocus : takeFocus
-      )
+  const replay = useEventCallback((captured: Hydration<Extra>): void => {
+    const { input, commands } = captured
+    const { advanceSelection, inputElementRef, nextCommand, setState } = argsRef.current
+    let restored: Proposal | undefined
+    rememberPlacedCaret(
+      input,
+      commands.findLast((command) => command.result.type !== 'rejected')?.placed
+    )
+    hydration.current = captured
+    try {
+      for (let index = 0; index < commands.length; index++) {
+        const current = frame(true, true)
+        if (!current || inputElementRef.current !== input) {
+          break
+        }
+        // Callbacks can append commands, so publish which entries are still waiting first.
+        captured.nextIndex = index + 1
+        const command = commands[index]
+        const result = editQueued(captured, current, command)
+        captured.changed ||= result.type === 'changed'
+        captured.replayFrame = afterInsert(current, result)
+        if (
+          !commit(command.before, result, undefined, keepFocus) ||
+          result.type !== 'unchanged' ||
+          !result.selection
+        ) {
+          continue
+        }
+        const proposed = nextCommand(input)
+        if (
+          proposed?.view === command.before.view &&
+          proposed.view.text === input.value &&
+          sameSelection(proposed.selection, result.selection)
+        ) {
+          restored = proposed
+        }
+      }
+    } finally {
+      if (hydration.current === captured) {
+        hydration.current = 'reported'
+      }
+    }
+
+    // A rejection handler can move a caret that replay placed on a pending value.
+    if (
+      restored &&
+      inputElementRef.current === input &&
+      nextCommand(input) === restored &&
+      restored.view.text === input.value &&
+      isFocused(input)
+    ) {
+      const range = readSelection(input)
+      if (!sameSelection(range, restored.selection)) {
+        advanceSelection(range, input)
+        setState({ selectionStart: range.start, selectionEnd: range.end })
+      }
     }
   })
 
@@ -451,32 +531,24 @@ export const useMentionsEditing = <Extra extends Record<string, unknown>>(
     ) {
       return
     }
-    // All owner layout effects have run, and the input ref's update still keeps this in the
-    // hydration task. Commands build on the proposed typing before React can overwrite it.
+    // The early-typing handler can edit immediately, before any queued command is replayed.
     reportEarlyTyping(captured)
-    // A refused command places no caret: the one that stands is that of the last one that ran.
-    rememberPlacedCaret(
-      captured.input,
-      captured.commands.findLast((command) => command.result.type !== 'rejected')?.placed
-    )
-    for (const command of captured.commands) {
-      if (argsRef.current.inputElementRef.current !== captured.input) {
-        break
-      }
-      applyInsertText(command.text, command)
-    }
-  }, [argsRef, reportEarlyTyping, applyInsertText])
+    replay(captured)
+  }, [argsRef, reportEarlyTyping, replay])
 
   const insertText = useEventCallback((text: string): void => {
-    const captured = hydration.current
-    if (captured !== null && captured !== 'reported') {
-      const current = frame(false, true)
-      if (current && argsRef.current.inputElementRef.current === captured.input) {
-        queueInsert(captured, current, text)
-      }
+    const current = frame(false, true)
+    if (!current) {
       return
     }
-    applyInsertText(text)
+    const captured = hydration.current
+    if (captured !== null && captured !== 'reported') {
+      if (argsRef.current.inputElementRef.current === captured.input) {
+        queueInsert(captured, current, text)
+      }
+    } else {
+      commit(current, edit(current, { type: 'insert-text', text }))
+    }
   })
   const saveSelectionToClipboard = useEventCallback(
     (event: ClipboardEvent, cut = false): boolean => {
