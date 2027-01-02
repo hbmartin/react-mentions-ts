@@ -782,7 +782,12 @@ describe('text typed before hydration', () => {
     }
     const definition = { kind: '@', serializer }
     type Step = (editor: MentionsInputHandle, input: InputElement) => void
-    const issued = async (initial: string, steps: Step, onFocus?: Step) => {
+    const issued = async (
+      initial: string,
+      steps: Step,
+      onFocus?: Step,
+      early?: { typed: string; onChange: Step }
+    ) => {
       const changes: Changes = []
       const Editor = () => {
         const editor = React.useRef<MentionsInputHandle>(null)
@@ -801,6 +806,7 @@ describe('text typed before hydration', () => {
             onMentionsChange={(change) => {
               changes.push(change)
               setValue(change.value)
+              early?.onChange(editor.current!, input.current!)
             }}
           >
             <Mention trigger="@" definition={definition} data={data} />
@@ -810,7 +816,11 @@ describe('text typed before hydration', () => {
       const reportError = vi.fn()
       vi.stubGlobal('reportError', reportError)
       try {
-        const { control } = await hydrate(<Editor />, () => {})
+        const { control } = await hydrate(<Editor />, (input) => {
+          if (early) {
+            input.value = early.typed
+          }
+        })
         expect(reportError).toHaveBeenCalledOnce()
         expect(reportError).toHaveBeenCalledWith(expect.any(RangeError))
         return { control, values: changes.map((change) => change.value) }
@@ -832,7 +842,23 @@ describe('text typed before hydration', () => {
       expect(control).toHaveFocus()
     })
 
-    it('uses that selection even when a later layout step or its onFocus handler moves it', async () => {
+    it('uses that selection even when a later layout step moves it', async () => {
+      const { control, values } = await issued('abc', (editor, input) => {
+        editor.insertText('BOOM')
+        input.setSelectionRange(1, 2)
+        editor.insertText('!')
+        editor.insertText('?')
+        input.setSelectionRange(0, 0)
+      })
+
+      expect(values).toEqual(['a!c', 'a!?c'])
+      expect(control.value).toBe('a!?c')
+      expect([control.selectionStart, control.selectionEnd]).toEqual([3, 3])
+    })
+
+    // The command takes focus as it is issued, so the handler runs after its selection was read.
+    it('uses that selection even when its onFocus handler moves it', async () => {
+      const onFocus = vi.fn<Step>((_editor, input) => input.setSelectionRange(0, 0))
       const { control, values } = await issued(
         'abc',
         (editor, input) => {
@@ -840,11 +866,11 @@ describe('text typed before hydration', () => {
           input.setSelectionRange(1, 2)
           editor.insertText('!')
           editor.insertText('?')
-          input.setSelectionRange(0, 0)
         },
-        (_editor, input) => input.setSelectionRange(3, 3)
+        onFocus
       )
 
+      expect(onFocus).toHaveBeenCalledOnce()
       expect(values).toEqual(['a!c', 'a!?c'])
       expect(control.value).toBe('a!?c')
       expect([control.selectionStart, control.selectionEnd]).toEqual([3, 3])
@@ -862,6 +888,50 @@ describe('text typed before hydration', () => {
       expect(values).toEqual(['bc'])
       expect(control.value).toBe('bc')
       expect([control.selectionStart, control.selectionEnd]).toEqual([0, 0])
+    })
+
+    // The refused command placed nothing, so the caret that replay restores is still that of
+    // the command before it, which the owner has moved since.
+    it('leaves the caret where the owner moved it after a refusal that followed a caret-only command', async () => {
+      const { control, values } = await issued('abc', (editor, input) => {
+        input.setSelectionRange(0, 3)
+        editor.insertText('abc')
+        editor.insertText('BOOM')
+        input.setSelectionRange(1, 1)
+      })
+
+      expect(values).toEqual([])
+      expect([control.selectionStart, control.selectionEnd]).toEqual([1, 1])
+    })
+
+    // The owner answers the report of the typing by putting a mention in its place, which shows
+    // the same text. The range that the command read lay in the letters: inside the mention, it
+    // would take the whole of it.
+    it('goes after a mention that the owner makes of the typing as it is reported', async () => {
+      let linked = false
+      const { control, values } = await issued(
+        '',
+        (editor, input) => {
+          editor.insertText('BOOM')
+          input.setSelectionRange(0, 1)
+          editor.insertText('!')
+          // The typing is reported with this selection, which the owner's command replaces.
+          input.setSelectionRange(0, 12)
+        },
+        undefined,
+        {
+          typed: 'Ada Lovelace',
+          onChange: (editor) => {
+            if (!linked) {
+              linked = true
+              editor.insertText('@[Ada Lovelace](ada)')
+            }
+          },
+        }
+      )
+
+      expect(values).toEqual(['Ada Lovelace', '@[Ada Lovelace](ada)', '@[Ada Lovelace](ada)!'])
+      expect(control.value).toBe('Ada Lovelace!')
     })
 
     // The field still shows the label that the mention replaced, with the selection it had then.
